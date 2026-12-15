@@ -1,0 +1,20 @@
+local.properties
+.gradle/
+app/build/
+build/
+**/build/
+*.iml
+.idea/
+# Signing material — production keystore lives only in GitHub Actions
+# secrets and the owner's secure backup, never in Git.
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.pem
+*.key
+# APK binaries are distributed through GitHub Releases, not Git.
+*.apk
+.env
+.env.*
+!.env.example

@@ -1,0 +1,220 @@
+package com.oneclick.locationfinder.feature.customers
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.oneclick.locationfinder.ui.strings.AppStrings
+import kotlinx.coroutines.launch
+
+/**
+ * Native bottom-sheet form for naming/editing a customer. Used by the
+ * capture flow (coordinates already persisted as a draft before this opens)
+ * and by Saved-screen editing. [showAddress] distinguishes the two.
+ *
+ * [onConfirm] returns true when saved (sheet then dismisses); false keeps
+ * the sheet open with a generic error. [checkDuplicate] powers the
+ * same-coordinates+name confirmation.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomerFormSheet(
+    strings: AppStrings,
+    heading: String,
+    subline: String,
+    initialName: String,
+    initialNotes: String,
+    initialCategory: String,
+    initialAddress: String?,
+    onDismiss: () -> Unit,
+    checkDuplicate: suspend (name: String) -> Boolean,
+    onConfirm: suspend (name: String, notes: String, category: String, address: String) -> Boolean,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var notes by remember { mutableStateOf(initialNotes) }
+    var category by remember { mutableStateOf(initialCategory) }
+    var address by remember { mutableStateOf(initialAddress ?: "") }
+    var nameError by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf(false) }
+    var showDuplicateDialog by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    suspend fun doSave() {
+        saving = true
+        val ok = onConfirm(name.trim(), notes, category, address)
+        saving = false
+        if (ok) {
+            onDismiss()
+        } else {
+            saveError = true
+        }
+    }
+
+    fun requestSave() {
+        if (name.trim().isEmpty()) {
+            nameError = true
+            return
+        }
+        nameError = false
+        saveError = false
+        scope.launch {
+            if (checkDuplicate(name.trim())) {
+                showDuplicateDialog = true
+            } else {
+                doSave()
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Text(heading, style = MaterialTheme.typography.titleLarge)
+            if (subline.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    subline,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    nameError = false
+                },
+                label = { Text(strings.customerNameLabel) },
+                placeholder = { Text(strings.customerNameHint) },
+                singleLine = true,
+                isError = nameError,
+                supportingText = {
+                    if (nameError) {
+                        Text(
+                            strings.nameRequiredError,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text(strings.notesOptional) },
+                placeholder = { Text(strings.notesHint) },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = category,
+                onValueChange = { category = it },
+                label = { Text(strings.categoryOptional) },
+                placeholder = { Text(strings.categoryHint) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (initialAddress != null) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text(strings.addressOptional) },
+                    placeholder = { Text(strings.addressHint) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (saveError) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    strings.errorGeneric,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(strings.cancel)
+                }
+                Spacer(Modifier.padding(horizontal = 6.dp))
+                Button(
+                    onClick = ::requestSave,
+                    enabled = !saving,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(strings.save)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (showDuplicateDialog) {
+        AlertDialog(
+            onDismissRequest = { showDuplicateDialog = false },
+            title = { Text(strings.duplicateTitle) },
+            text = { Text(strings.duplicateMessage) },
+            confirmButton = {
+                Button(onClick = {
+                    showDuplicateDialog = false
+                    scope.launch { doSave() }
+                }) { Text(strings.saveAnyway) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showDuplicateDialog = false }) {
+                    Text(strings.cancel)
+                }
+            },
+        )
+    }
+}

@@ -2,14 +2,27 @@
 node_modules/
 node_modules_old/
 
-# Android build output + signing material (NEVER commit keystores/keys)
+# Android build output + signing material (NEVER commit keystores/keys).
+# Production signing lives only in GitHub Actions secrets / owner backup.
 android/app/build/
 android/build/
 android/.gradle/
-android/local.properties
+**/local.properties
 *.keystore
 *.jks
 keystore.properties
+*.p12
+*.pem
+*.key
+
+# Gradle / build output (APKs are distributed via GitHub Releases only)
+.gradle/
+build/
+**/build/
+*.apk
+
+# Local APK backup archives (binaries stay outside the source repository)
+backups/
 
 # Build output
 dist/
@@ -19,8 +32,10 @@ dist-ssr/
 # Local backend runtime data (SQLite database)
 data/
 
-# Environment (NEVER commit real API keys)
+# Environment (NEVER commit real API keys); the example file stays tracked.
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 

@@ -1,0 +1,127 @@
+package com.oneclick.locationfinder.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Room DAO for customer locations. Room is the single source of truth:
+ * every list, count and map marker is derived from these queries, so markers
+ * survive restarts and only disappear on an explicit delete.
+ */
+@Dao
+interface CustomerLocationDao {
+
+    @Query("SELECT * FROM customers ORDER BY createdAt DESC")
+    fun observeAllNewestFirst(): Flow<List<CustomerLocationEntity>>
+
+    @Query("SELECT * FROM customers ORDER BY createdAt ASC")
+    fun observeAllOldestFirst(): Flow<List<CustomerLocationEntity>>
+
+    @Query("SELECT * FROM customers WHERE isDraft = 1 ORDER BY createdAt DESC")
+    fun observeDrafts(): Flow<List<CustomerLocationEntity>>
+
+    @Query(
+        """
+        SELECT * FROM customers
+        WHERE createdAt BETWEEN :fromMillis AND :toMillis
+          AND (:query = '' OR name LIKE '%' || :query || '%'
+               OR notes LIKE '%' || :query || '%'
+               OR category LIKE '%' || :query || '%'
+               OR address LIKE '%' || :query || '%'
+               OR CAST(latitude AS TEXT) LIKE '%' || :query || '%'
+               OR CAST(longitude AS TEXT) LIKE '%' || :query || '%')
+        ORDER BY createdAt DESC
+        """
+    )
+    fun observeSearchNewestFirst(
+        query: String,
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CustomerLocationEntity>>
+
+    @Query(
+        """
+        SELECT * FROM customers
+        WHERE createdAt BETWEEN :fromMillis AND :toMillis
+          AND (:query = '' OR name LIKE '%' || :query || '%'
+               OR notes LIKE '%' || :query || '%'
+               OR category LIKE '%' || :query || '%'
+               OR address LIKE '%' || :query || '%'
+               OR CAST(latitude AS TEXT) LIKE '%' || :query || '%'
+               OR CAST(longitude AS TEXT) LIKE '%' || :query || '%')
+        ORDER BY createdAt ASC
+        """
+    )
+    fun observeSearchOldestFirst(
+        query: String,
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CustomerLocationEntity>>
+
+    @Query("SELECT COUNT(*) FROM customers")
+    fun observeTotalCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM customers WHERE createdAt >= :sinceMillis")
+    fun observeCountSince(sinceMillis: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM customers WHERE createdAt BETWEEN :fromMillis AND :toMillis")
+    suspend fun countInRange(fromMillis: Long, toMillis: Long): Int
+
+    @Query("SELECT * FROM customers WHERE id = :id")
+    suspend fun getById(id: String): CustomerLocationEntity?
+
+    @Query("SELECT * FROM customers WHERE id = :id")
+    fun observeById(id: String): Flow<CustomerLocationEntity?>
+
+    /** Export order: chronological (oldest first) so serial numbers read naturally. */
+    @Query(
+        "SELECT * FROM customers WHERE createdAt BETWEEN :fromMillis AND :toMillis " +
+            "ORDER BY createdAt ASC"
+    )
+    suspend fun getInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity>
+
+    @Query("SELECT * FROM customers ORDER BY createdAt ASC")
+    suspend fun getAllOnce(): List<CustomerLocationEntity>
+
+    /** Draft-first capture: insert happens the moment a valid fix arrives. */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: CustomerLocationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(entities: List<CustomerLocationEntity>)
+
+    /** Name a draft (or rename any record) without touching coordinates. */
+    @Query(
+        "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
+            "isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun completeDraft(
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        updatedAt: Long,
+    )
+
+    @Query(
+        "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
+            "address = :address, isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
+    )
+    suspend fun updateDetails(
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        address: String,
+        updatedAt: Long,
+    )
+
+    @Query("UPDATE customers SET address = :address, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateAddress(id: String, address: String, updatedAt: Long)
+
+    @Query("DELETE FROM customers WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

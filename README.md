@@ -1,95 +1,121 @@
-# OneClick Location Finder — offline-first mobile edition
+# Plusnet Map Location
 
-A lightweight, privacy-first **location manager** for Android (APK + PWA).
-Click anywhere on Google Maps — or capture a GPS fix — to get exact
-coordinates and a full address, then save the place with notes, search and
-manage your records, and export polished **PDF/CSV** reports or an
-**encrypted backup**.
+A lightweight, privacy-first **customer location manager** for Android.
+One tap captures the phone's real GPS position, the coordinate is saved
+instantly, you add the customer name, and at day's end everything exports
+to a polished **PDF/CSV** report or an optional encrypted **backup**.
+The embedded map is OpenStreetMap (MapLibre + OpenFreeMap) — no Google
+dependency, no API key, no billing.
 
-> **The phone is the server.** There is no backend, cloud database or online
-> account. Users, locations, notes and settings live in IndexedDB on the
-> device and every essential feature works **offline**: login, GPS capture,
-> saving, search, PDF/CSV and backup/restore. Map tiles and live address
-> lookup need the internet (and a Maps API key) and degrade gracefully
-> without it — coordinates are never faked.
+> **The phone is the server.** There is no backend, cloud database,
+> account system or telemetry. Users' records, notes and settings live in
+> the on-device Room database and every essential feature works
+> **offline**: GPS capture, saving, search, PDF/CSV and backup/restore.
+> Map tiles need the internet (via the free OpenFreeMap service) and
+> degrade gracefully without it — coordinates are never faked.
 
-![Stack](https://img.shields.io/badge/React-19-blue) ![Stack](https://img.shields.io/badge/TypeScript-5.9-blue) ![Stack](https://img.shields.io/badge/Capacitor-6-green) ![Stack](https://img.shields.io/badge/Storage-IndexedDB/Dexie-orange) ![Stack](https://img.shields.io/badge/Offline-first-brightgreen)
+- **Repository:** <https://github.com/rafat2003rm/Plusnet-Map-Location> (`main`)
+- **Releases:** <https://github.com/rafat2003rm/Plusnet-Map-Location/releases>
+- **Package:** `com.oneclick.locationfinder` · min Android 7.0 (API 24) · ARM (`arm64-v8a`, `armeabi-v7a`)
 
 ## Features
 
-- **Map & GPS** — full-screen Google Map (lazy-loaded), click-to-select,
-  draggable marker, 6-decimal coordinates, GPS accuracy, reverse geocoding
-  with offline/unavailable states, copy coords, recent-picks history.
-  Native Android GPS via the Capacitor Geolocation plugin also works offline.
-- **Saved locations & notes** — title, address, multi-line notes (Bangla +
-  English), favourite star, category + tags, creation/update dates; search
-  across everything, date-range & category filters, newest/oldest sort,
-  paginated lists, duplicate guard, per-user isolation.
-- **Local accounts** — Super Admin / Admin / User roles enforced in the
-  service layer; PBKDF2 password hashing, lockout after 5 failures, idle
-  auto-lock sessions, forced change of temporary passwords. Production
-  builds use a secure first-run Super Admin setup (no default credential);
-  dev builds seed `admin` / `admin123` for QA only.
-- **Exports** — professional landscape PDF (embedded Bengali font, page
-  numbers, multi-page) and Excel-ready CSV (UTF-8 BOM, Owner column,
-  formula-injection guard), generated entirely on-device.
-- **Backup & restore** — plain or password-encrypted (AES-GCM) backup files
-  with validated preview and non-destructive merge import.
-- **Mobile UI** — Home · Map · Saved · Notes · Export & Backup ·
-  Profile & Settings (+ Dashboard/Users/Activity for permitted roles),
-  light/dark themes, self-hosted Hind Siliguri type, reduced-motion aware.
+- **One-tap GPS capture** — the coordinate is written to the local database
+  *before* the name sheet opens (draft-first), so dismissing the sheet, a
+  crash or a restart can never lose a capture. Platform location only:
+  works offline, with no Play Services requirement.
+- **Saved customers & notes** — name, notes (Bangla + English), category,
+  address, GPS accuracy; search, newest/oldest sort, date filters,
+  duplicate guard, immutable coordinates.
+- **Permanent embedded map** — every saved customer is a marker from the
+  same database, with "© OpenStreetMap contributors" attribution,
+  offline-degraded list fallback, and one-tap navigation into any installed
+  maps app (`geo:` intents). Optional explicit-tap address lookup
+  (Nominatim, coordinates only).
+- **Exports** — landscape PDF (embedded Bengali font, page numbers,
+  multi-page) and Excel-ready CSV (UTF-8 BOM, formula-injection guard),
+  generated entirely on-device and saved/shared from the phone.
+- **Backup & restore** — plain or password-encrypted (PBKDF2/AES-GCM)
+  backup files with validated preview and non-destructive merge import,
+  including legacy v2 web-app backups.
+- **Automatic updates** — the app checks `version.json` on GitHub and, for
+  mandatory releases, blocks normal use until the verified signed update
+  is installed through Android's official installer (see below).
+- **Mobile UI** — Home · Map · Saved · Export (+ Settings/About),
+  Bangla-default with English toggle, light/dark themes, self-hosted
+  fonts, reduced-motion aware. The legacy v2 web/PWA app remains in the
+  repo root (`src/`, Capacitor `android/`) as reference only.
 
-## Quick start
+## Automatic updates & releases
 
-```bash
-npm install
-cp .env.example .env     # optional: add VITE_GOOGLE_MAPS_API_KEY for live maps
-npm run dev              # http://localhost:5173 (seeds admin/admin123 → forced change)
+Releases are published by GitHub Actions from a semver tag
+(`v3.2.0`): tests + lint run first, the APK is signed with the stable
+production key, and only after the GitHub Release asset exists does the
+workflow update [`version.json`](version.json) on `main`
+(`forceUpdate: true`, `minimumSupportedVersionCode` = the new code).
+
+The in-app updater:
+
+1. Fetches and strictly validates `version.json` (application id, versions,
+   trusted GitHub download URL, SHA-256) over HTTPS — no personal data is
+   ever sent.
+2. **Mandatory** (`forceUpdate` and installed below the minimum): the
+   normal UI is replaced by a non-dismissable update gate (new/current
+   version, release notes, download progress, retry, offline messaging).
+3. Downloads with progress, then verifies SHA-256, package id, versionCode
+   and signing certificate. Only a fully verified APK reaches Android's
+   installer — and the user always confirms there. Nothing installs
+   silently (stock Android does not allow that, by design).
+4. **Optional** updates can be skipped for exactly that version.
+
+> ⚠️ **First production release / signing migration:** test builds up to
+> v3.1.0 were signed with the Android *Debug* certificate. The first
+> production-signed release (v3.2.0) therefore **cannot** install over a
+> v3.1.0 test build. Export a backup in the old app first
+> (Settings → Export backup), uninstall the test build, install the new
+> APK, then import the backup (Settings → Import backup). After that
+> one-time migration, all future production updates install in place with
+> every record intact. Details: [RELEASE_GUIDE.md](RELEASE_GUIDE.md).
+
+## Build locally
+
+Prereqs: JDK 17 + Android SDK 34 (this PC keeps them under
+`D:\android-toolchain`, see `native-app/build.ps1`).
+
+```powershell
+cd native-app
+.\build.ps1                      # unit tests + debug APK
+.\build.ps1 testDebugUnitTest    # JVM unit tests
+.\build.ps1 lintRelease assembleRelease
 ```
 
-Production PWA + Android:
+Outputs: `native-app/app/build/outputs/apk/debug/app-debug.apk` and
+`.../release/app-release.apk` (signed only when the release signing
+environment variables are set; unsigned locally otherwise). CI produces
+the signed public APK from a tag push — see
+[RELEASE_GUIDE.md](RELEASE_GUIDE.md).
 
-```bash
-npm run build            # strict TS + PWA bundle → dist/
-npm run build:android    # + cap sync android/   (APK: cd android && ./gradlew assembleRelease — needs JDK 17+ & Android SDK)
-npm test                 # Vitest (local DB via fake-indexeddb)
-npm run typecheck
-```
+Legacy web app (reference only): `npm install && npm run dev` (Node 22).
 
-See [RELEASE_GUIDE.md](RELEASE_GUIDE.md) for signing/versioning/update
-manifests, [ARCHITECTURE.md](ARCHITECTURE.md) for design, and
-[SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) for the honest limits of local auth.
+## Documentation
 
-## Google Maps (optional)
-
-Without `VITE_GOOGLE_MAPS_API_KEY` the Map screen shows a setup guide while
-everything else works. To enable live tiles + reverse geocoding, create a key
-restricted to **Maps JavaScript API + Geocoding API** and your HTTP referrers
-(see `.env.example`). Keys are browser keys — restriction is the control.
-Using the map/geocoder sends those requests to Google; core local features
-never do.
-
-## Project layout
-
-```
-src/core/        Dexie DB, password crypto, local errors, audit
-src/features/    auth (local login + admin), locations, backup services — permission-enforcing
-src/pages/       Home, Map, Saved, Notes, Export & Backup, Dashboard, Users, Activity, Profile
-src/components/  Map/panels/dialogs/navigation/icons
-src/lib/         pure logic: format, geocoding, geolocation, csvExport, pdfExport, savedLocations…
-shared/          role/permission contracts (single source of truth)
-android/         generated Capacitor project (Gradle CLI)
-docs             AGENT.md (AI-agent contract) · ARCHITECTURE.md · SECURITY_PRIVACY.md
-                 TESTING_QA.md · RELEASE_GUIDE.md · CHANGELOG.md
-```
+- [AGENT.md](AGENT.md) — agent/developer contract incl. the **Automated
+  Release Protocol** (the phrases that trigger a release)
+- [RELEASE_GUIDE.md](RELEASE_GUIDE.md) — signing, secrets, tags, workflow,
+  `version.json`, rollback limits, signing migration
+- [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)
+  · [TESTING_QA.md](TESTING_QA.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ## Data & privacy in one paragraph
 
-Everything stays on the device: accounts (PBKDF2 hashes only), locations,
-notes, audit log. No analytics, no sync, no cloud login. Uninstalling the app
-or clearing its data removes the local database — use **Export & Backup** to
-keep an encrypted copy. Local accounts cannot resist a rooted/compromised
-device; see SECURITY_PRIVACY.md before trusting it with secrets.
+Everything stays on the device: customer records, notes, drafts and
+settings in the app-private Room database. No analytics, no sync, no cloud
+login; the update check sends nothing personal (it only reads a public
+JSON file and, when updating, downloads the public APK). Uninstalling the
+app or clearing its data removes the local database — use
+**Settings → Export backup** to keep an (optionally encrypted) copy.
+Local storage cannot resist a rooted/compromised device; see
+SECURITY_PRIVACY.md before trusting it with secrets.
 
 ## License
 

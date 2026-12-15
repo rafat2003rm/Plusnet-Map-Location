@@ -1,324 +1,321 @@
-# AGENT.md — Instructions for AI Coding Agents
+# AGENT.md — Plusnet Map Location: instructions for AI coding agents
 
-> Read this file completely before changing any code. It is the contract for
-> this repository. If a change would violate a rule below, stop and raise it
-> instead of silently deviating.
+> Read this file completely before changing any code. It is the permanent
+> contract for this repository: a future agent must be able to understand
+> the whole project and operate the release process from this file alone,
+> without conversation history. If a change would violate a rule below,
+> stop and raise it instead of silently deviating.
 
 ## 1. What this application is
 
-**OneClick Location Finder** is an offline-first, Android-first *location
-management* app (PWA + Capacitor APK). A user clicks anywhere on Google Maps
-(or captures a GPS fix) to get exact latitude/longitude/address, then saves
-the point with a title, notes, category/tags and favourite flag, searches and
-manages saved records, and exports professional **PDF/CSV** or an encrypted
-**backup**. Multiple local user accounts exist on each device with role-based
-permissions (Super Admin / Admin / User) and per-user data isolation.
+**Plusnet Map Location** (package id `com.oneclick.locationfinder`) is an
+offline-first native Android app for one-tap customer GPS capture. A field
+worker taps **Capture Location**, the GPS coordinate is saved instantly
+(draft-first, before any name is typed), the worker adds the customer name,
+and at day's end everything exports to professional **PDF/CSV** or an
+optional encrypted **backup**. An embedded OpenStreetMap (MapLibre +
+OpenFreeMap, no API key) shows permanent markers; navigation uses standard
+`geo:` intents into whatever maps app the user has.
 
-**Core principle — THE MOBILE DEVICE IS THE SERVER, DATABASE AND PRIMARY
-ENVIRONMENT.** There is no runtime backend, no cloud database, no online
-auth, no telemetry, no sync. All essential features work with the network
-completely disabled. A remote host may only serve *update artefacts*
-(version manifest + signed APK); it must never store user accounts,
-coordinates or notes.
+**Core principle — THE PHONE IS THE SERVER, DATABASE AND PRIMARY
+ENVIRONMENT.** There is no runtime backend, no cloud database, no accounts,
+no telemetry and no sync. All essential features work with the network
+completely disabled. The only remote host serves *update artefacts*
+(`version.json` on GitHub `main` + signed APKs on GitHub Releases); it must
+never store customer names, coordinates, notes or backups.
 
 Target devices: low-end Android phones, limited RAM/storage, older Android
-versions (minSdk 22 via Capacitor 6), slow CPUs, unstable networks. Keep the
-app small and fast; performance is a feature.
+versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
-## 2. Technology stack (do not swap casually)
+### Repository layout — what is the product?
 
-| Concern | Choice |
+| Path | Role |
 |---|---|
-| UI | React 19 + TypeScript (strict) + Vite 6 + Tailwind CSS 3 |
-| Mobile shell | Capacitor 6 (`@capacitor/android`, `@capacitor/app`, `@capacitor/geolocation`) — see §10 for the Node-version note |
-| Local DB | Dexie (IndexedDB) — `src/core/database/db.ts` |
-| Password hashing | PBKDF2-HMAC-SHA256 via Web Crypto (210k iterations, 128-bit salt); bcryptjs fallback loaded dynamically only where `crypto.subtle` is unavailable |
-| Backup encryption | AES-GCM-256, PBKDF2-derived key (Web Crypto) |
-| Maps | Google Maps JS API via `@googlemaps/js-api-loader`, lazy-loaded; Geocoding API for reverse geocoding; browser/Capacitor Geolocation for GPS |
-| PDF | jsPDF + jspdf-autotable, dynamic `import()` (lazy chunk), embedded Hind Siliguri TTF for Bangla |
-| CSV | Hand-rolled RFC 4180 writer, UTF-8 BOM, formula-injection guard (`src/lib/csvExport.ts`) |
-| PWA | Hand-written service worker (`public/sw.js`) + `public/manifest.webmanifest`; no workbox dependency |
-| Tests | Vitest 4 (threads pool) + Testing Library + jsdom + `fake-indexeddb` |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.0 (`versionCode 4`). All feature work belongs here. |
+| Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
+| `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
+| `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
+| `backups/` | Local APK backup archives. Git-ignored; never commit. |
 
-Node ≥ 22 for web/test tooling. Capacitor 7's CLI requires Node ≥ 24; this
-project pins Capacitor **6** so Node 22 works and `minSdkVersion` stays 22.
+Official repository: <https://github.com/rafat2003rm/Plusnet-Map-Location>
+(default branch `main`). History timeline: versionCode 1 = v2 web app, 2 = v3.0.0
+native, 3 = v3.1.0 native (MapLibre/OSM, debug-signed test APK), 4 = v3.2.0
+(this file's release system). `versionCode` only ever increases.
 
-## 3. Project architecture
+## 2. Technology stack (pinned — do not swap casually)
+
+Native app (`native-app/`): Kotlin 1.9.24, Jetpack Compose (BOM 2024.06.00)
++ Material 3, Room 2.6.1 (KSP), platform `LocationManager` GPS (no Play
+Services, no Google dependency), MapLibre Native 11.x rendering OpenStreetMap
+vector tiles from OpenFreeMap (no key, no billing), Android `PdfDocument`
+PDF, hand-rolled CSV writer, pure-Kotlin `MiniJson` JSON, JUnit 4 JVM tests.
+Toolchain: JDK 17, Android SDK 34, Gradle 8.2.1 wrapper, AGP 8.2.1.
+No new dependency without justification (bundle size on low-end phones is a
+feature); the update system deliberately adds **none** (HttpURLConnection +
+`MiniJson` + coroutines already present).
+
+Legacy web app: React 19 + TypeScript + Vite, Capacitor 6, Dexie/IndexedDB.
+See `ARCHITECTURE.md` appendix if you must touch it; its tests
+(`npm test`, `npm run typecheck`) must stay green if it is touched.
+
+## 3. Native architecture & layer rules
 
 ```
-index.html                  PWA/Capacitor entry, theme-init external script
-public/                     manifest.webmanifest, sw.js, icons/, fonts/ (Hind Siliguri TTF)
-capacitor.config.ts         appId com.oneclick.locationfinder, webDir dist
-android/                    generated Capacitor Android project (Gradle CLI builds)
-shared/                     auth.ts (roles/permissions/PublicUser), admin.ts (AdminUser/DashboardData/AuditEntry) — pure contracts, no I/O
-src/
-  main.tsx                  React root + service-worker registration (production http(s) only)
-  App.tsx                   routing, auth gate, first-run gate, forced-password-change gate
-  router.tsx                tiny history router (pushState; deep-linking needs SPA fallback on static hosts)
-  index.css                 Tailwind + self-hosted @font-face (offline fonts)
+native-app/app/src/main/java/com/oneclick/locationfinder/
+  MainActivity.kt            single activity; hosts MainViewModel + UpdateViewModel
+  PlusnetApp.kt              Application singletons (Room repo, location, prefs)
+  app/MainViewModel.kt       capture state machine + screen state
   core/
-    database/db.ts          Dexie schema v1: users, locations, sessions, audit, settings; getDb()/setDbForTests()
-    security/passwordCrypto.ts  PBKDF2/bcrypt hashing, verify, randomId()
-    security/errors.ts      LocalError (= ApiError alias), describeError, isApiError, factories
-    application/audit.ts    logAudit() (best-effort append-only audit)
-  features/
-    auth/authService.ts     bootstrap/seed, first Super Admin, login+lockout, sessions, change password
-    auth/adminService.ts    user CRUD, dashboard aggregates, activity list — permission-enforcing
-    locations/locationService.ts  list/create/update/delete/favorite, scope+ownership enforcement
-    backup/backupService.ts build/parse/preview/import backups, AES-GCM encryption
-  auth/
-    AuthContext.tsx         React context over authService (status incl. 'needs-setup', auto-lock timers)
-    api.ts                  COMPAT SHIM ONLY — re-exports error helpers; NOT an HTTP client anymore
-  hooks/
-    useLocalSavedLocations.ts  local hook used by pages (records CRUD over locationService)
-    useGoogleMaps.ts        lazy Maps JS load (env key or session key), useTheme.ts
-  lib/                      pure logic: format, geocoding, geolocation (Capacitor+native fallback), clipboard,
-                            savedLocations (validation/dup/search/sort), csvExport, pdfExport (lazy jsPDF), download, passwordPolicy, adminFormat
-  types/location.ts         SelectedLocation, SavedLocation (+favorite/category/tags), MapFocusRequest
-  components/               MapView, LocationPanel, SaveLocationForm, SavedLocationsPanel, EditLocationModal,
-                            Header, AppShell, navigation, pages' modals (UserFormModal, ResetPasswordModal…), icons, Toasts…
-  pages/                    LoginPage, FirstRunSetupPage, ChangePasswordPage, LocationPage (Map '/'),
-                            HomePage '/home', RecordsPage '/saved' + '/notes', ExportBackupPage '/export',
-                            DashboardPage, UsersPage, ActivityPage, ProfilePage, StatePages
-  test-utils/               fixtures.ts (factories), localTestDb.ts (fake-indexeddb harness — always reset per test)
-scripts/generate-update-manifest.mjs   static update-manifest generator (see RELEASE_GUIDE.md)
-docs in repo root: ARCHITECTURE.md, SECURITY_PRIVACY.md, TESTING_QA.md, RELEASE_GUIDE.md, CHANGELOG.md
+    common/                  Validation, Format (pure, unit-tested)
+    database/                Room entity/DAO/AppDatabase (schema v1)
+    data/                    CustomerRepository (all business rules)
+    location/                LocationFix, BestFixSelector (pure), LocationProvider
+    permissions/             permission helpers
+    preferences/             AppPreferences (language/theme/map camera)
+    map/                     MapProviderConfig (OSM/OpenFreeMap, User-Agent)
+    address/                 AddressLookup + Nominatim (explicit-tap only, throttled)
+    export/                  CsvExporter (pure), PdfExporter (native)
+    backup/                  MiniJson, BackupCrypto, BackupSerializer (pure*)
+    update/                  UpdateManifest, UpdatePolicy, UpdateRepository,
+                             UpdateChecker, ApkDownloader, ApkVerifier,
+                             PackageInstaller, UpdateViewModel  (see §7)
+  feature/                   home/capture/map/customers/reports/settings/about/update
+  ui/                        theme, strings (Bangla-first AppStrings), components, AppRoot
 ```
 
-Layer rules:
+- **Pure logic** (`core/common`, `BestFixSelector`, `CsvExporter`, `backup/*`,
+  `core/update` policy/manifest/verifier helpers) has no Android imports and
+  stays JVM-unit-testable. Android-only code (`PdfExporter`, installer intent,
+  PackageManager archive inspection) is isolated and thin.
+- **Repository** owns every business rule (draft-first insert, validation,
+  duplicate guard, import merge). Screens call ViewModels; UI never touches
+  the DAO. The updater likewise goes ViewModel → checker/repository/verifier;
+  screens only render `UpdateUiState`.
+- **Room is the only store for records.** Schema changes = new
+  `@Database(version)` + explicit `Migration`. **Never**
+  `fallbackToDestructiveMigration` — it would erase customers.
+- **Capture workflow (do not break):** fix accepted ⇒
+  `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`) *before*
+  the name sheet appears. Dismissing the sheet, a crash or a restart keeps
+  the coordinate. Coordinates are never fabricated, never (0,0), and never
+  changed by edits. Location is requested only on an explicit Capture tap;
+  no background/continuous tracking.
 
-- **Domain/pure logic** (`shared/`, `src/lib/*` pure modules, `types/`) — no
-  I/O, no Dexie, no React. Exhaustively unit-testable.
-- **Services** (`src/features/**`, `src/core/**`) — own all persistence and
-  *all authorization decisions*. Pages/components must go through services;
-  services re-load the acting user from the DB and re-check permissions.
-  Never trust a `PublicUser` object handed in by the UI for role decisions
-  beyond identity (`id`); reload the stored row.
-- **UI** (`pages/`, `components/`, `hooks/`) — rendering + local state only.
-  Hooks may translate service errors to toasts, never invent permissions.
-- No file should exceed ~600 lines; split by responsibility instead of
-  growing mega-files.
+## 4. Offline-first rules (hard constraints)
 
-## 4. Database rules (Dexie / IndexedDB)
+- GPS capture, saving, search, notes, PDF/CSV, backup/restore, themes,
+  settings and the map-area marker list all work with networking disabled.
+- Network surfaces are exactly three, all degradable: (1) OpenFreeMap map
+  tiles (notice + marker list when unavailable), (2) explicit-tap Nominatim
+  reverse geocode (coordinates only, ≤1 req/s, cached into the record),
+  (3) the update check/download in §7 (public static files only).
+- The update check must never send customer names, coordinates, notes,
+  backup files or any personal record anywhere. It is one HTTPS GET of
+  `version.json`, and later one HTTPS GET of the release APK, with a generic
+  User-Agent and no body/cookies/identifiers.
+- Offline update behaviour: check on startup; recheck on foreground with
+  6-hour throttling; always request fresh manifest content (no-cache
+  headers); cache the last *validated* manifest; no manifest ever fetched +
+  offline ⇒ local use proceeds ungated; a previously validated *mandatory*
+  manifest keeps the gate until the update is installed.
 
-- DB name `oneclick-location-finder`, version declared in `db.ts`
-  (`DB_VERSION`, currently 1). Every schema change = new Dexie `.version(n)`
-  block with an **upgrade function** that migrates existing rows. Never
-  drop/recreate tables to "fix" a migration; never silently delete user data.
-- All writes that span tables run inside `db.transaction('rw', …)`.
-- Every location row carries `userId` (owner) — required in storage.
-- Indexes: `locations: id, userId, createdAt, updatedAt, favorite, category`;
-  `users: id, usernameLower, role, isActive, createdAt`. Use indexed queries
-  (`where('userId').equals(...)`) instead of loading whole tables where a
-  scope allows it; `toArray()` on `locations` is acceptable only for the
-  explicitly-admin `scope=all` path and backup.
-- IDs: `crypto.randomUUID()` via `randomId()`; fallbacks must stay unique.
-- Coordinates are stored as numbers as picked; format to 6 decimals only at
-  display/export (`formatCoordinate`). Never round stored values.
-- `requestPersistentStorage()` is called at bootstrap; persistence is
-  best-effort — the *backup feature* is the real durability story.
-- Tests: swap DBs with `setDbForTests(new LocationFinderDB(uniqueName))` via
-  `resetLocalDb()` from `src/test-utils/localTestDb.ts` (fake-indexeddb).
-  Never share one DB across tests.
+## 5. UI / i18n rules
 
-## 5. Authentication rules
+- Material 3, edge-to-edge, bottom nav (Home/Map/Saved/Export), Settings
+  from the top bar. No web-dashboard patterns, no heavy animation.
+- **Bangla is the default language**; English is one toggle away. Every
+  user-visible string lives in `ui/strings/AppStrings.kt` and **must be
+  added to both the Bangla and English instances**. Data digits stay Latin.
+- Touch targets ≥48dp; haptics only where the existing code does (capture
+  success). Keep new screens scrollable and usable one-handed.
 
-- Passwords: **never plaintext, never logged**. Hash = `pbkdf2-sha256$iter$saltB64$hashB64`
-  (210,000 iterations) or fallback `bcrypt$…`. Verify with constant-time-ish
-  comparison (`timingSafeEqual` for PBKDF2 path).
-- Password policy (enforced in `authService.validatePasswordPolicy` via
-  `lib/passwordPolicy.getPasswordChecks`): ≥10 chars, ≥1 letter + ≥1 digit,
-  ≤72 UTF-8 bytes, ≠ username. Temporary/reset passwords must satisfy it too.
-- Login: unknown user / wrong password / inactive account → identical generic
-  `Invalid username or password.` (401). After **5** failures → account lock
-  15 min (`429 ACCOUNT_LOCKED` + `retryAfterSeconds`); successful login resets
-  counters. Failed attempts are audited.
-- Sessions: random ID in IndexedDB `sessions` table; only the ID is kept in
-  `localStorage` (`ocl-session-id`) for restart restore. Standard: 8 h absolute
-  / 30 min idle. Remember-me: 7 d / 24 h idle. Idle expiry = auto-lock.
-  Deactivation, password reset and password change revoke other sessions.
-- `mustChangePassword` accounts can authenticate but the UI gates them to the
-  change-password screen (`App.tsx`); services still treat them as the same
-  user — do not weaken the gate.
-- **Dev seed:** `admin/admin123` is created **only** when the DB is empty AND
-  (`import.meta.env.DEV` OR `MODE==='test'` OR `VITE_ENABLE_DEV_SEED_ADMIN=true`).
-  It forces a password change. Production builds must show
-  `FirstRunSetupPage` instead. **Never add a production backdoor/default
-  credential, never print the seed password in the UI.**
-- First Super Admin (`createFirstSuperAdmin`) is allowed only while zero
-  users exist. Thereafter creation requires Super Admin (adminService).
+## 6. Security rules (non-negotiable)
 
-## 6. Role & permission rules
+- **Never commit secrets:** no tokens (GitHub or otherwise), API keys,
+  keystores (`*.jks`, `*.keystore`, `*.p12`, `*.pem`, `*.key`,
+  `keystore.properties`), passwords, `.env` files, `local.properties`, APK
+  binaries, or customer data. Root `.gitignore` enforces this; `.env.example`
+  is the only tracked env-style file. If a real credential ever appears in
+  the tree or history, stop, do not reproduce it, and report it redacted.
+- Passwords for backups: PBKDF2-HMAC-SHA256 (210k) → AES-256-GCM; never log
+  passwords, coordinates payloads beyond titles, or session data.
+- CSV keeps its formula-injection neutralisation; validation happens at the
+  repository boundary (name ≤120, notes ≤10,000, category ≤60, address ≤500).
+- Be honest about limits (see `SECURITY_PRIVACY.md`): local data cannot
+  resist a rooted/unlocked device; OpenFreeMap has no SLA; **updates are
+  never silently installed** — a third-party app cannot do that on stock
+  Android, and this app must not pretend otherwise.
+- Production release signing secrets exist only as GitHub Actions repository
+  secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`) plus the owner's
+  offline keystore backup. The keystore is generated **once** by the
+  owner — never regenerate per release, never commit it, never print it.
+  Full procedure: `RELEASE_GUIDE.md`.
 
-Roles/permissions live in `shared/auth.ts`: `SUPER_ADMIN` (all permissions),
-`ADMIN` (base own-data + explicitly assigned subset of
-`ADMIN_ASSIGNABLE_PERMISSIONS`), `USER` (base only: own locations/exports/
-profile). `effectivePermissions()`/`sanitizeAssignedPermissions()` are the
-single source of truth — reuse them, don't re-derive.
+## 7. In-app automatic update system (`core/update/`)
 
-Enforcement checklist for any new feature:
+Manifest URL (the only trusted source):
+`https://raw.githubusercontent.com/rafat2003rm/Plusnet-Map-Location/main/version.json`
+(schema in `RELEASE_GUIDE.md` / `version.json`).
 
-1. Check in the **service** by reloading the actor row from Dexie.
-2. Data isolation: `listLocations(user,'mine')` filters by `userId` in the
-   query; `scope=all` requires `locations.view_all`; cross-user edit/delete
-   requires `locations.manage_all` (Super Admin) else return `NOT_FOUND`
-   (do not leak existence — see `loadManageable`).
-3. Exports of others' data require `exports.all`; backup of all accounts
-   (password hashes) requires Super Admin.
-4. Guards: cannot demote/deactivate/delete the **last active Super Admin**;
-   cannot deactivate/delete yourself while signed in (adminService).
-5. UI hiding is cosmetic only — services must still throw
-   `LocalError{status:403,code:'FORBIDDEN'}`.
+- `UpdateManifestParser` (pure): strict validation — `schemaVersion == 1`,
+  applicationId must equal `com.oneclick.locationfinder`, semver versionName,
+  `releaseTag == "v"+latestVersionName`, 64-hex SHA-256, parseable UTC
+  `publishedAt`, and the APK URL must be *exactly* the trusted GitHub
+  Releases URL for this repo+tag
+  (`https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/<tag>/Plusnet-Map-Location-<tag>.apk`).
+  Anything else is rejected whole.
+- `UpdatePolicy` (pure): **mandatory iff** `forceUpdate == true` **and**
+  `installedVersionCode < minimumSupportedVersionCode`. Never force an
+  older/equal version. Expiry policy: a manifest is rejected only if
+  malformed or future-dated by >48 h (it otherwise remains the latest until
+  a newer release replaces it — no age-out).
+- `UpdateRepository` / `UpdateChecker`: HTTPS fetch with no-cache headers,
+  validated-manifest cache fallback, startup + throttled-foreground checks.
+- `ApkDownloader`: HTTPS streaming to `cacheDir/updates/*.part` → atomic
+  rename, progress reporting, size sanity cap; retry = call again.
+- `ApkVerifier`: before any installer intent — SHA-256 equals manifest,
+  package id matches, APK versionCode ≥ manifest latest, and signing-cert
+  SHA-256 equals the *installed* app's cert. Any failure deletes/rejects
+  the file; an unverified APK is never opened.
+- `PackageInstaller`: hands the verified APK to the system installer
+  (`application/vnd.android.package-archive` via FileProvider) and guides
+  the user to Settings → "Install unknown apps" when
+  `canRequestPackageInstalls()` is false. User approval is always required.
+- `UpdateViewModel` + `feature/update/UpdateScreens.kt`: while mandatory,
+  `AppRoot` renders **only** `MandatoryUpdateScreen` (current/new version,
+  release notes, progress, Download/Install/Retry, offline messaging — no
+  dismiss button, Back blocked). Optional releases show a skippable dialog
+  ("Later" stores that exact versionCode in `update_prefs` and does not nag
+  again for it). Settings has a manual "Check for updates" row.
 
-Audit every security-relevant action with `logAudit`
-(`auth.login`, `auth.login_failed`, `auth.password_changed`,
-`admin.user_created/updated/activated/deactivated/deleted`, `admin.password_reset`,
-`location.created/updated/deleted`, `locations.exported`, `backup.created/restored`,
-`system.*`). Never log passwords, hashes, coordinates payloads beyond titles,
-or session IDs.
+## 8. Build, test, run commands
 
-## 7. Offline-first rules (hard constraints)
-
-- No `fetch()` to app backends anywhere. The only network surfaces are
-  Google Maps tiles / Geocoding API / font-free self-hosted assets. Search the
-  codebase for `/api/` — only comments/docs may mention it.
-- GPS capture, saving, search/filter/sort, notes CRUD, PDF, CSV, backup/
-  restore, themes, settings, login/logout must all work with the network off.
-- Google Maps loads **lazily** (`useGoogleMaps` only when the Map page
-  renders / needs it) so startup for notes-only users stays fast. PDF/jsPDF
-  likewise via dynamic import. Do not statically import `jspdf`,
-  `@googlemaps/js-api-loader` into the main chunk path used by non-map pages.
-- Offline ≠ fake data: when Maps/geocoding are unavailable show the setup /
-  offline notice and keep coordinates + saved records fully usable. Never
-  fabricate coordinates, addresses or records.
-- Reverse-geocoding results that are resolved get cached on the saved record
-  (`address` field) — that's the offline address cache.
-- The service worker must never intercept cross-origin requests.
-
-## 8. Performance constraints (low-end devices)
-
-- Budgets (see ARCHITECTURE.md §Performance): initial JS (gzip) target < 250 KB
-  excluding lazy chunks; PDF chunk and Maps loader are separate lazy chunks.
-  Check with `npm run build` output; justify any breach.
-- Paginate long lists (RecordsPage loads 20 + "load more"); prefer indexed
-  Dexie queries; avoid `toArray()` on locations for normal user scopes.
-- Avoid heavy blur/shadows/animations on mobile paths; respect
-  `prefers-reduced-motion` (already in `index.css`).
-- Release listeners/timers (all hooks clean up; AuthContext timers by deps).
-- No chart/analytics/telemetry libraries. No new dependency without asking:
-  bundle impact must be justified (prefer hand-rolled tiny helpers like the
-  existing CSV writer / SW).
-
-## 9. Coding conventions
-
-- TypeScript **strict** (`noUnusedLocals/Parameters` on). `npm run typecheck`
-  must pass; fix types, don't sprinkle `any`/`@ts-ignore`.
-- ESM with extensionless relative imports (bundler resolution); `verbatimModuleSyntax`:
-  use `import type` for type-only imports.
-- Pure logic in `src/lib` (no React), services in `features/`, storage in
-  `core/database`. Components presentational; hooks adapt services to React.
-- Errors: throw `LocalError` (factories in `core/security/errors.ts`) with
-  stable `code`s (`VALIDATION_ERROR`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`,
-  `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `INVALID_CURRENT_PASSWORD`,
-  `UNAUTHENTICATED`, `BACKUP_PASSWORD_REQUIRED`). UI maps codes to copy via
-  `describeError()` / `isApiError()` — keep codes stable, tests depend on them.
-- User-facing copy: clear English UI; Bangla text must round-trip everywhere
-  (search is case-insensitive Unicode; CSV UTF-8 BOM; PDF embedded font).
-  Hind Siliguri is self-hosted — never re-add Google Fonts `<link>`s.
-- Accessibility: labels on inputs, `role="alert"/"status"` for async feedback,
-  focus-visible rings, aria-pressed on toggles (existing patterns in components).
-- Comments: explain *why* (constraints, threat model, format guarantees),
-  keep them concise. Update docs in the same change (see §13).
-
-## 10. Build / test / run commands
-
-```bash
-npm install
-npm run dev            # Vite dev server (http://localhost:5173) — dev-seeds admin/admin123, forced change
-npm run build          # strict tsc + production PWA build → dist/
-npm run preview        # serve dist/ locally (production preview incl. first-run setup)
-npm test               # Vitest (threads pool; jsdom per-file pragmas)
-npm run typecheck      # app + test tsconfigs, strict
-npm run build:android  # build + cap sync android
-npm audit              # must stay clean
+```powershell
+cd native-app
+.\build.ps1                                   # unit tests + debug APK (this PC: JDK17/SDK under D:\android-toolchain)
+.\build.ps1 testDebugUnitTest                 # JVM unit tests only
+.\build.ps1 lintRelease assembleRelease       # lint + release APK (unsigned locally without signing env)
 ```
+CI equivalents: `:app:testDebugUnitTest`, `:app:lintRelease`,
+`:app:assembleRelease` (signed when the four env vars in §6 are present;
+see `app/build.gradle.kts`). Legacy web (only when touching it):
+`npm test`, `npm run typecheck`, `npm run build` (Node 22).
 
-Android (CLI only, no emulator/Studio required):
-```bash
-npm run build:android  # needs JDK 17+ and Android SDK for Gradle (see RELEASE_GUIDE.md)
-cd android && ./gradlew assembleDebug   # or assembleRelease with signing config
-```
-Windows/WSL note: in WSL use `node` from the WSL environment; `npx cap …`
-needs Node ≥ 18 for Capacitor 6 (this repo pins Capacitor 6, see §2).
+Testing rules: new pure logic ⇒ JVM tests in `app/src/test/...` (see
+`core/update/*Test.kt` for the pattern: manifest rejection matrix, policy
+gate matrix, checker offline/cache behaviour with fakes, SHA-256 vectors).
+Never weaken/delete tests to go green. Never claim device/emulator/GitHub
+Actions verification you did not actually perform — distinguish local runs
+from hosted runs in every report.
 
-## 11. Security requirements (non-negotiable)
+## AUTOMATED RELEASE PROTOCOL
 
-- No secrets in source: Maps key only via `VITE_GOOGLE_MAPS_API_KEY` env or
-  the session-only setup field (`sessionStorage`). Never commit `.env`,
-  keystores (`*.jks/*.keystore`, `keystore.properties` — git-ignored), or
-  signing passwords. The release docs own the signing workflow.
-- localStorage holds only the random session ID + theme + recent-picks history
-  (per-user key). Passwords/hashes live only in IndexedDB rows.
-- Backup files may contain password hashes ⇒ warn in UI (done), prefer
-  encrypted backups, validate imports server-style in `parseBackup`
-  (app/version/shape checks) before `previewBackup`/`importBackup`.
-- CSV: keep formula-injection neutralization for all text fields; numeric
-  fields untouched. PDF/CSV are generated only from records the actor may see.
-- Input validation at service boundary (username pattern/lengths from
-  `shared/auth.ts` constants, title ≤120, address ≤500, notes ≤10,000 chars —
-  `src/lib/savedLocations.ts`).
-- Be honest in docs/UI about limits: local auth cannot resist a rooted/
-  fully-controlled device (SECURITY_PRIVACY.md). Never claim offline Google
-  Maps, cloud sync, or device attestation that doesn't exist.
+The following exact user phrases activate the release workflow:
 
-## 12. Testing instructions
+1. `"নতুন ভার্সন রিলিজ করো"`
+2. `"Release new testing version"`
 
-- New service logic ⇒ tests in `src/features/**/*.test.ts` using
-  `resetLocalDb()`; new pure logic ⇒ `src/lib/*.test.ts`; new hooks/components
-  ⇒ `*.test.tsx` with `// @vitest-environment jsdom`.
-- Always reset the DB in `beforeEach` (`await resetLocalDb()`), never reuse a
-  singleton across tests. PBKDF2 makes auth tests slower — keep hashing calls
-  per test modest.
-- Never delete/weaken tests to make the suite pass. When behaviour changes by
-  design (e.g. CSV gained the Owner column), update the expectation *and* say
-  why in the commit/PR description.
-- Manual QA matrix: TESTING_QA.md (offline with network disabled, throttled
-  CPU/network, small screen, forced-change flow, export round-trips).
-  Browser-test the production build (`npm run preview`) in a real browser;
-  record honestly what was / wasn't verified (no API key ⇒ setup screen, no GPS).
+When either phrase is used, interpret it as a request to prepare and publish
+the next version following the configured public release protocol
+(`.github/workflows/release-apk.yml` + this section). A bare "testing
+version" request still means the production-signed public release pipeline
+below unless the user explicitly asks only for a local debug APK (see the
+distinction at the end of this section).
 
-## 13. Documentation sync rule
+Required steps, in order:
+
+1. Inspect current Git status (`git status`, uncommitted user work is
+   sacred — never silently discard it; ask or commit it with approval).
+2. Inspect current `main` branch (local + `origin/main` via fetch/ls-remote;
+   never force-push over remote work).
+3. Review all changes (diffstat + full diff of anything non-trivial).
+4. Determine the appropriate semantic version bump (MAJOR.MINOR.PATCH).
+5. Increment Android `versionCode` monotonically (never reuse a code).
+6. Update `versionName` in `native-app/app/build.gradle.kts` to match.
+7. Update `CHANGELOG.md` with a `## [X.Y.Z]` section for the new version.
+8. Update release documentation if necessary (`RELEASE_GUIDE.md`, this
+   file, README/ARCHITECTURE/SECURITY/TESTING_QA when behaviour changed).
+9. Run tests (`testDebugUnitTest`; plus web tests if legacy code changed).
+10. Run lint (`lintRelease`).
+11. Run typecheck if applicable (web: `npm run typecheck`).
+12. Run a production release build locally when possible (`assembleRelease`;
+    unsigned locally is fine — CI produces the signed artifact).
+13. Check for committed secrets or sensitive data (staged-file list,
+    `.gitignore` coverage, token/keystore/APK scan — redacted reporting).
+14. Commit approved changes with a clear message.
+15. Push `main` (plain push; reconcile divergence by rebase/merge, never force).
+16. Create an annotated Git tag such as `v3.2.0` (strict semver, never reuse
+    an existing tag).
+17. Push the tag (`git push origin vX.Y.Z`).
+18. Monitor the matching GitHub Actions workflow run to completion.
+19. Verify signed APK creation (workflow badging + `apksigner` steps pass;
+    capture the signing-certificate SHA-256 from the log).
+20. Verify GitHub Release publication (title `Plusnet Map Location vX.Y.Z`,
+    assets `Plusnet-Map-Location-vX.Y.Z.apk` + `SHA256.txt`).
+21. Verify the updated `version.json` on `main` (workflow commits it only
+    after the release assets exist; `forceUpdate=true`,
+    `minimumSupportedVersionCode` = the new code, real APK URL + SHA-256).
+22. Verify the public APK URL downloads and its SHA-256 matches
+    `version.json`/`SHA256.txt`; verify the raw `version.json` URL returns
+    valid JSON (the workflow's final step does this — confirm it).
+23. Report the final release URL and results honestly, including anything
+    not verified and any blocker (e.g. missing signing secrets).
+
+Never:
+
+- Reuse an existing release tag or an existing `versionCode`.
+- Force-push (any ref, any reason) or rewrite published history.
+- Commit signing keys, passwords, tokens, `.env`, APK binaries or customer data.
+- Publish when mandatory tests/lint fail, when the tag ≠ `versionName`, or
+  when signing secrets are missing (the workflow fails safely instead).
+- Claim release success while GitHub Actions is still running or failing,
+  or claim a hosted run happened when only local validation ran.
+- Silently discard uncommitted user work.
+
+If a security-sensitive signing credential or an essential manual approval
+is missing, clearly identify the blocker and stop at the safe point (exact
+owner commands are in `RELEASE_GUIDE.md` §One-time signing setup).
+
+### Local debug/testing APK vs signed public production APK vs mandatory update
+
+- **Local debug/testing APK** (`assembleDebug`, `Testing-APK/`): signed with
+  the machine's Android Debug certificate, for development/on-phone QA only.
+  The v3.1.0 test APK's signer SHA-256 is
+  `51:18:0C:11:57:2C:AA:B1:3D:48:70:81:F7:3A:CC:09:A6:6E:62:1B:E1:BA:2B:40:15:1E:2D:1B:32:BA:EE:B5`.
+  Same-signer test builds upgrade in place; a debug build is **not** a
+  production release and must never be attached to a GitHub Release.
+- **Signed public production APK** (tag push → `release-apk.yml`): signed
+  with the stable production keystore from GitHub secrets, verified
+  (signature, package, version, SHA-256), published as a GitHub Release
+  asset. The **first** production release cannot install over the
+  debug-signed v3.1.0 test build (Android signature-mismatch rule): users
+  must export a backup, uninstall the test build, install this APK, then
+  import the backup — see `RELEASE_GUIDE.md` §Signing migration. From then
+  on, same-signer production upgrades install in place with all data intact.
+- **Publishing a mandatory update**: after the production release exists,
+  the workflow sets `version.json` `forceUpdate=true` and
+  `minimumSupportedVersionCode` = the new `versionCode`. Installed builds
+  below that minimum then show the non-dismissable gate (§7) until the user
+  installs the verified update through Android's installer. To make an
+  *optional* release instead, the workflow would have to be changed — do
+  not hand-edit `version.json` to circumvent the pipeline; if a manual
+  manifest fix is ever unavoidable, keep every other field valid and say
+  so in the commit/PR description.
+
+### Documentation sync rule
 
 Every behaviour/architecture change updates the affected docs in the same
-change: `ARCHITECTURE.md` (design/flow/schema), `SECURITY_PRIVACY.md`
-(threats/limits), `TESTING_QA.md` (coverage/manual steps), `RELEASE_GUIDE.md`
-(build/signing/update manifest), `CHANGELOG.md` (Unreleased entry), this file
-when rules change, and `README.md` when user-visible behaviour changes.
+change: `ARCHITECTURE.md`, `SECURITY_PRIVACY.md`, `TESTING_QA.md`,
+`RELEASE_GUIDE.md`, `CHANGELOG.md`, this file when rules change, `README.md`
+when user-visible behaviour changes, and the matching `docs/` mirror when
+it would otherwise contradict them.
 
-## 14. Prohibited architectural changes
-
-Do **not** without explicit user approval + doc updates:
-
-1. Reintroducing any runtime backend, remote DB, cloud auth, sync, telemetry,
-   or analytics (update hosting may only serve versioned static artefacts).
-2. Replacing Dexie/IndexedDB, React, or the permission model in `shared/auth.ts`.
-3. Shipping a default/fallback credential in production builds, or storing
-   plaintext passwords / session secrets in localStorage.
-4. Eagerly bundling Google Maps or jsPDF into the startup chunk; adding heavy
-   UI/chart/animation dependencies.
-5. Claiming features that don't exist (offline map tiles, cross-device
-   accounts, encrypted-at-rest DB beyond backup encryption).
-6. Silently installing APK updates, or an update flow that stores user data
-   remotely / wipes local data on upgrade.
-7. Committing `.env`, keystores, or real API keys.
-
-## 15. Concise task checklist for agents
+### Concise task checklist for agents
 
 1. Inspect the touched area + its tests first; preserve unrelated behaviour.
-2. Implement in the right layer (pure → service → hook → UI), enforce
-   permissions in the service, validate at the boundary.
-3. Add/extend tests (service or pure-logic first), run `npm test` +
-   `npm run typecheck` + `npm run build`.
-4. Browser-verify PWA flow when UI changed (incl. offline reload).
-5. Sync docs + CHANGELOG. Report honestly: what was tested, what couldn't be
-   (no Maps key / no Android SDK / no physical device), and any blockers.
+2. Implement in the right layer (pure → repository → ViewModel → UI),
+   validate at the boundary, mirror every string in Bangla + English.
+3. Add/extend tests, run unit tests + lint (+ typecheck/build if web touched).
+4. Verify builds honestly (local vs device vs hosted CI — say which).
+5. Sync docs + CHANGELOG. Report what was tested, what was not, and blockers.

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "applicationId": "com.oneclick.locationfinder",
+  "latestVersionName": "3.2.0",
+  "latestVersionCode": 4,
+  "minimumSupportedVersionCode": 4,
+  "forceUpdate": false,
+  "releaseTag": "v3.2.0",
+  "releaseNotes": "Initial manifest for the updater-bearing v3.2.0 build. The release workflow replaces the placeholder checksum only after the signed APK is published.",
+  "apkUrl": "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/v3.2.0/Plusnet-Map-Location-v3.2.0.apk",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "publishedAt": "2026-12-16T00:00:00Z"
+}

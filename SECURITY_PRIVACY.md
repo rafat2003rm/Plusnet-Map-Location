@@ -1,94 +1,143 @@
-# SECURITY_PRIVACY.md — threat model, local-security limits, data handling
+# SECURITY_PRIVACY.md — threat model, update security, data handling
 
 ## What protects what (honest summary)
 
-- **Accounts & passwords live only on the device** (IndexedDB). Passwords are
-  stored as PBKDF2-HMAC-SHA256 hashes (210,000 iterations, unique 128-bit salt;
-  bcryptjs fallback where Web Crypto is unavailable). Plaintext passwords,
-  password hashes and session secrets are never logged.
-- **Sessions** are random IDs in IndexedDB; only the current session ID is in
-  `localStorage`. Idle sessions auto-lock (30 min standard, 24 h remembered);
-  absolute caps 8 h / 7 d. Password changes/resets and deactivation revoke
-  other sessions.
-- **Brute force**: per-account lockout after 5 failures for 15 minutes;
-  generic `Invalid username or password.` for unknown users, wrong passwords
-  and disabled accounts alike.
-- **Backups** are the only export of account material. A backup containing
-  users includes password *hashes* (never plaintext) — the UI warns about this
-  and encrypted backups (AES-GCM-256 + PBKDF2) are recommended. Treat backup
-  files like password vaults: anyone holding the file + password can restore
-  the accounts on any device.
-- **Permissions are enforced in services**, not just hidden in the UI
-  (`src/features/**` reloads the actor from the DB). Cross-user reads need
-  `locations.view_all`; cross-user edits need Super Admin; exports are
-  audit-logged locally.
+- **Records live only on the device** (app-private Room/SQLite database in
+  the native app). Customer names, coordinates, notes, drafts and settings
+  never leave the phone except through user-initiated export, share or
+  backup actions. There is no account system in the native app.
+- **Backups** are the only bulk export of record data. Plain backups are
+  just JSON — treat them as sensitive. Password-protected backups use
+  PBKDF2-HMAC-SHA256 (210,000 iterations, random salt) + AES-256-GCM;
+  prefer them, use a long unique password, and remember losing it means
+  losing that backup. Legacy v1 web backups may contain old password
+  *hashes*; the native import ignores the users section entirely.
+- **Exports** are generated locally. CSV keeps formula-injection
+  neutralisation for text fields; files leave the device only via the
+  user's chosen SAF location or share target (FileProvider, per-intent
+  URI grants).
+- **Input validation** happens at the repository boundary (coordinate
+  ranges, (0,0) rejection, name/notes/category/address length caps) on
+  every write path including backup import; invalid rows are skipped and
+  counted, never silently stored.
 
-## Hard limits of local authentication (read this)
+## Automatic-update security (the remote surface)
 
-Accounts exist **only on that device**. There is no server looking after them,
-and that has consequences:
+The updater is the only feature that trusts anything off-device, and it is
+built to distrust it:
 
-1. Anyone who controls the device (unlocked phone, rooted device, forensic
-   image of storage, shared-device access) can read the local database —
-   including hashes to crack offline and all saved locations/notes. Local
-   auth protects against *casual* access by others using the same install,
-   not against a hostile device owner or malware with storage access.
-2. There is no password recovery from the vendor: forget the Super Admin
-   password and (without a backup containing that account) the device's
-   accounts cannot be recovered — by design, since there is no cloud.
-3. `mustChangePassword` gating, lockouts and role checks run in client code +
-   local DB; a modified app binary could bypass UI gates. Services still
-   enforce the model for the *unmodified* app, which is the supported
-   configuration.
-4. Backup encryption uses a user-chosen password with PBKDF2 (210k) +
-   AES-GCM. A weak backup password can be brute-forced offline from a stolen
-   backup file. Use a long, unique password. Losing it = losing the backup.
-5. IndexedDB is *not* encrypted at rest by this app. Android file-based
-   encryption / device lock screen encryption remain your protection there.
+1. **Source pinning.** The manifest is fetched only from
+   `https://raw.githubusercontent.com/rafat2003rm/Plusnet-Map-Location/main/version.json`
+   over HTTPS with no-cache headers. The APK is downloaded only from the
+   *exact* expected URL
+   `https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/<tag>/Plusnet-Map-Location-<tag>.apk`
+   — the parser rejects any other URL (host, repo, tag or filename drift
+   included) before any download starts.
+2. **Strict manifest validation.** JSON shape, `schemaVersion == 1`,
+   applicationId must equal `com.oneclick.locationfinder`, semver
+   versionName, `releaseTag == "v" + latestVersionName`, 64-hex SHA-256,
+   sane versionCode ordering, parseable UTC `publishedAt`, and rejection
+   of future-dated (>48 h) manifests. Malformed or mismatched manifests
+   are rejected whole and never gate or download anything.
+3. **Full APK verification before install.** SHA-256 must equal the
+   manifest checksum; the archive's package id must match this app; its
+   versionCode must be at least the manifest's latest; and its signing
+   certificate SHA-256 must equal the *installed* app's certificate.
+   Unverified files are deleted and never opened.
+4. **User-approved installation only.** The verified APK is handed to
+   Android's official system installer. On Android 8+ the user must also
+   have allowed installs from this app (`REQUEST_INSTALL_PACKAGES` +
+   Settings → "Install unknown apps" guidance). A normal third-party app
+   cannot silently install updates on stock Android — "forced" here means
+   *normal use stays gated until the user completes the official
+   install*, never a bypass of Android installation security.
+5. **Nothing personal is sent.** The update check is a single HTTPS GET of
+   a public JSON file (generic User-Agent, no body, no cookies, no
+   identifiers); the download is a single HTTPS GET of a public APK.
+   Standard server logs (IP, User-Agent, requested file) are the only
+   trace — the same as any static-file hosting. Customer names,
+   coordinates, notes and backup files are never transmitted.
+6. **Release pipeline integrity.** The workflow uses only the built-in
+   `GITHUB_TOKEN` with `contents: write`, pins third-party actions to
+   immutable commit SHAs, runs tests + lint before signing, verifies the
+   APK signature/badging/checksum before publishing, deletes the decoded
+   keystore from the runner when finished, and updates `version.json`
+   only *after* the release asset exists (with a downgrade guard, no
+   force-push, and run serialization). Signing secrets are never printed
+   or committed; the keystore itself lives only in GitHub secrets and the
+   owner's offline backup.
 
-## Data handling & privacy
+### Signing identity change (debug test builds → production)
 
-- **On-device only**: users, sessions, locations (coordinates, addresses,
-  notes), audit entries and settings stay in IndexedDB on the phone. No
-  analytics, no telemetry, no remote logging, no sync, no cloud backup by the
-  app. Audit entries contain actions/titles, never passwords or hashes.
-- **What leaves the device, only when you use the feature online**:
-  - Google Maps tiles and the Geocoding API receive map/coordinate requests
-    from your device (Google's privacy policy applies to those requests).
-  - Downloading app updates / PWA assets from the static host you installed
-    from (standard web-server logs: IP, user agent, requested files).
-- **Core features never require those requests**: login, GPS capture (device
-  hardware), saving/searching notes, PDF/CSV generation and backup/restore
-  are fully local. The offline pill on the Map screen states when tiles are
-  unavailable; no fake map/address data is ever shown.
-- **Google Maps API key**: supplied via `VITE_GOOGLE_MAPS_API_KEY` at build
-  time (or pasted per-session into the setup card → `sessionStorage` only).
-  Restrict it (HTTP referrers + Maps JS & Geocoding APIs only). A browser/
-  WebView key is public by nature — restriction, not secrecy, is the control.
-  Never commit real keys or signing keystores (git-ignored).
-- **CSV safety**: all user text fields are neutralised against spreadsheet
-  formula injection (`'=`/`+`/`-`/`@` prefixes after optional whitespace);
-  coordinates/dates remain numeric. UTF-8 BOM keeps Bangla correct in Excel.
-- **Imports**: backup files are validated (app marker, version ≤ supported,
-  row shapes) and previewed before merge; restore never deletes existing
-  rows by default. Malformed files are rejected with an explanation.
-- **Retention**: data persists across restarts and signed APK updates (same
-  `applicationId` + signing key). Uninstalling the app or clearing its data
-  deletes the local database — export a backup if that matters to you.
+Test builds up to v3.1.0 are debug-signed (signer SHA-256
+`51:18:0C:11:57:2C:AA:B1:3D:48:70:81:F7:3A:CC:09:A6:6E:62:1B:E1:BA:2B:40:15:1E:2D:1B:32:BA:EE:B5`).
+The first production release uses a different, stable release key, so
+Android refuses an in-place upgrade over the test build — this is an
+Android security rule, not an app bug, and the updater's signer check
+will (correctly) reject a mismatched-signer APK. The safe one-time
+migration is: **export a backup in the old app → uninstall the test
+build → install the production APK → import the backup**
+(Settings → Import backup, preview first, duplicates skipped). Never
+silently delete customer data to "make the upgrade work"; never claim
+the two signers are compatible. From the first production release on,
+same-signer upgrades install in place with all records intact. Losing
+the production keystore permanently ends in-place upgrades — back it up
+like a crown jewel (RELEASE_GUIDE.md).
 
-## Roles & sensitive actions
+## Data handling & privacy (native app)
 
-`SUPER_ADMIN` holds every permission locally, including user management and
-reading all device-local records. `ADMIN` gets only explicitly assigned,
-non-protected permissions and can never promote themselves. `USER` sees only
-their own records. The last active Super Admin cannot be demoted, deactivated
-or deleted. All security-relevant actions are written to the local audit log
-(viewable by `audit.view` holders) — the log itself is device-local.
+- **On-device only:** customers, drafts, notes, addresses, settings and
+  the (non-personal) update-manifest cache live on the phone. No
+  analytics, telemetry, remote logging, sync or cloud backup by the app.
+- **What leaves the device, only when you use the feature online:**
+  OpenFreeMap tile requests when viewing the map; Nominatim reverse-geocode
+  requests (coordinates only, ≤1 req/s) when you explicitly tap
+  "Find address"; the public manifest/APK GETs described above.
+- **Core features never require those requests:** GPS capture (device
+  hardware), saving/searching, PDF/CSV and backup/restore are fully local.
+  When tiles/geocoding are unavailable the app says so and keeps working —
+  no fake map or address data is ever shown or stored.
+- **Permissions (least privilege):** fine/coarse location (foreground,
+  requested at capture time only; no background location, no foreground
+  service), INTERNET/ACCESS_NETWORK_STATE (tiles + updates), and
+  `REQUEST_INSTALL_PACKAGES` (verified updates via the system installer,
+  user-approved; see above). Storage permissions are not used — saves use
+  the system file picker (SAF) and cache shares use FileProvider.
+- **Retention:** records persist across restarts and same-signer signed
+  updates. Uninstall/clear-data deletes the local database — export a
+  backup if that matters to you.
+
+## Hard limits (read this)
+
+1. Anyone who controls the device (unlocked phone, rooted device,
+   forensic storage image, shared-device access) can read the local
+   database. The Room database is not encrypted at rest beyond Android's
+   per-app sandbox and device encryption (where enabled); the encrypted
+   *backup file* is the protected transport/storage option.
+2. There is no password recovery from the vendor for backup passwords,
+   and no cloud account to recover records from — by design.
+3. OpenFreeMap is a free public service without an SLA. Tiles may be slow
+   or unavailable; the app's offline features and records do not depend
+   on it.
+4. Update security depends on the release key staying secret and backed
+   up, and on `version.json` being served from the official repository.
+   A compromised GitHub account or leaked keystore would undermine the
+   channel — which is why secrets never enter Git, logs or URLs, and why
+   the workflow token is short-lived and minimally scoped.
+
+## Legacy web app note
+
+The v2 PWA/WebView app (repo root `src/`) keeps its own model: IndexedDB
+storage, PBKDF2-hashed local accounts, role enforcement in services, and
+no runtime server. Its limits (local auth vs. a hostile device, backup
+files containing password hashes) are unchanged; the native app is the
+product surface and the stricter reference above applies to it. Do not
+mix the two trust models.
 
 ## Reporting
 
 Found a security issue? Do not post exploits publicly against installed
-copies with real user data. Preserve a copy of the affected version, and
-report privately to the project maintainer with reproduction steps, affected
-version/build, and whether user data was exposed. Local-only issues (e.g.
-"rooted device can read DB") are documented limitations above, not bugs.
+copies with real customer data. Preserve the affected version, and report
+privately to the project maintainer with reproduction steps, affected
+version/build, and whether user data was exposed. Documented limitations
+above (e.g. "rooted device can read the DB") are not bugs.

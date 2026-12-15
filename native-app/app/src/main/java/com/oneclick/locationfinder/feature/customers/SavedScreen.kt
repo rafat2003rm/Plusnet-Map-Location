@@ -1,0 +1,258 @@
+package com.oneclick.locationfinder.feature.customers
+
+import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.oneclick.locationfinder.app.MainViewModel
+import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.ui.components.Intents
+import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.MessageKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private enum class DateFilter { ALL, TODAY, WEEK }
+
+/**
+ * Saved customers: Room-backed search (name/notes/category/address/
+ * coordinates), newest/oldest sort and date filtering. Every row can be
+ * navigated to, edited, named (drafts) or deleted with confirmation.
+ */
+@Composable
+fun SavedScreen(
+    strings: AppStrings,
+    locale: Locale,
+    viewModel: MainViewModel,
+    contentPadding: PaddingValues,
+) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var newestFirst by remember { mutableStateOf(true) }
+    var dateFilter by remember { mutableStateOf(DateFilter.ALL) }
+    var selectedCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
+    var editingCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
+    var customerToDelete by remember { mutableStateOf<CustomerLocationEntity?>(null) }
+
+    val now = System.currentTimeMillis()
+    val (fromMillis, toMillis) = remember(dateFilter) {
+        when (dateFilter) {
+            DateFilter.ALL -> 0L to Long.MAX_VALUE
+            DateFilter.TODAY -> Format.startOfDay(now) to Format.endOfDay(now)
+            DateFilter.WEEK -> Format.startOfDay(now - 6 * 86_400_000L) to Format.endOfDay(now)
+        }
+    }
+
+    val customers by remember(query, newestFirst, fromMillis, toMillis) {
+        viewModel.searchFlow(query, newestFirst, fromMillis, toMillis)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(strings.searchHint) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            FilterChip(
+                selected = newestFirst,
+                onClick = { newestFirst = true },
+                label = { Text(strings.sortNewest) },
+            )
+            Spacer(Modifier.width(8.dp))
+            FilterChip(
+                selected = !newestFirst,
+                onClick = { newestFirst = false },
+                label = { Text(strings.sortOldest) },
+            )
+            Spacer(Modifier.width(16.dp))
+            FilterChip(
+                selected = dateFilter == DateFilter.ALL,
+                onClick = { dateFilter = DateFilter.ALL },
+                label = { Text(strings.filterAll) },
+            )
+            Spacer(Modifier.width(8.dp))
+            FilterChip(
+                selected = dateFilter == DateFilter.TODAY,
+                onClick = { dateFilter = DateFilter.TODAY },
+                label = { Text(strings.filterToday) },
+            )
+            Spacer(Modifier.width(8.dp))
+            FilterChip(
+                selected = dateFilter == DateFilter.WEEK,
+                onClick = { dateFilter = DateFilter.WEEK },
+                label = { Text(strings.filterWeek) },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (customers.isEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (query.isBlank()) strings.noCustomersYet else strings.noResults,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(18.dp),
+                )
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                items(customers, key = { it.id }) { customer ->
+                    CustomerCard(
+                        customer = customer,
+                        strings = strings,
+                        locale = locale,
+                        onClick = { selectedCustomer = customer },
+                        onNavigate = { Intents.navigate(context, customer) },
+                        onEdit = { editingCustomer = customer },
+                        onDelete = { customerToDelete = customer },
+                        onAddName = { viewModel.openDraftForNaming(customer.id) },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    selectedCustomer?.let { customer ->
+        CustomerDetailSheet(
+            customer = customer,
+            strings = strings,
+            locale = locale,
+            onDismiss = { selectedCustomer = null },
+            onNavigate = { Intents.navigate(context, customer) },
+            onOpenInMaps = { Intents.openInMaps(context, customer) },
+            onCopyCoordinates = {
+                Intents.copyCoordinates(context, customer)
+                Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
+            },
+            onEdit = {
+                editingCustomer = customer
+                selectedCustomer = null
+            },
+            onDelete = { customerToDelete = customer },
+            onAddName = if (customer.isDraft) {
+                {
+                    selectedCustomer = null
+                    viewModel.openDraftForNaming(customer.id)
+                }
+            } else {
+                null
+            },
+            onGetAddress = {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { viewModel.fetchAddress(customer) }
+                    if (ok) {
+                        selectedCustomer = viewModel.repository.getById(customer.id) ?: customer
+                    } else {
+                        Toast.makeText(context, strings.addressLookupFailed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+        )
+    }
+
+    editingCustomer?.let { customer ->
+        CustomerFormSheet(
+            strings = strings,
+            heading = strings.edit,
+            subline = Format.coordinatePair(customer.latitude, customer.longitude),
+            initialName = customer.name,
+            initialNotes = customer.notes,
+            initialCategory = customer.category,
+            initialAddress = customer.address,
+            onDismiss = { editingCustomer = null },
+            checkDuplicate = { name ->
+                viewModel.findDuplicate(name, customer.latitude, customer.longitude, customer.id) != null
+            },
+            onConfirm = { name, notes, category, address ->
+                viewModel.updateCustomer(customer.id, name, notes, category, address) == null
+            },
+        )
+    }
+
+    customerToDelete?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { customerToDelete = null },
+            title = { Text(strings.deleteTitle) },
+            text = {
+                Text(
+                    (if (customer.name.isBlank()) strings.unnamedLocation else customer.name) +
+                        "\n" + strings.deleteMessage,
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteCustomer(customer.id)
+                    customerToDelete = null
+                    selectedCustomer = null
+                }) { Text(strings.delete) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { customerToDelete = null }) {
+                    Text(strings.cancel)
+                }
+            },
+        )
+    }
+}

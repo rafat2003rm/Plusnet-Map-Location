@@ -1,0 +1,76 @@
+package com.oneclick.locationfinder.core.common
+
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Pure domain validation shared by capture, editing, backup import and tests.
+ * Ported from the v2 web app's `savedLocations.ts` rules so existing backups
+ * validate identically. Never fabricates coordinates: (0, 0) and out-of-range
+ * values are rejected everywhere.
+ */
+object Validation {
+    const val MAX_NAME_LENGTH = 120
+    const val MAX_NOTES_LENGTH = 10_000
+    const val MAX_CATEGORY_LENGTH = 60
+    const val MAX_ADDRESS_LENGTH = 500
+
+    fun newId(): String = UUID.randomUUID().toString()
+
+    fun isValidLatitude(lat: Double): Boolean = lat.isFinite() && lat in -90.0..90.0
+
+    fun isValidLongitude(lng: Double): Boolean = lng.isFinite() && lng in -180.0..180.0
+
+    /** A real fix is never exactly (0, 0) and always in range. */
+    fun isValidCoordinate(lat: Double, lng: Double): Boolean =
+        isValidLatitude(lat) && isValidLongitude(lng) && !(lat == 0.0 && lng == 0.0)
+
+    fun requireValidCoordinate(lat: Double, lng: Double) {
+        require(isValidCoordinate(lat, lng)) { "Invalid coordinates: $lat, $lng" }
+    }
+
+    /** Trim and collapse repeated whitespace (keeps Bangla text intact). */
+    fun normalizeName(name: String): String = name.trim().replace(Regex("\\s+"), " ")
+
+    fun validateName(name: String): String {
+        val normalized = normalizeName(name)
+        require(normalized.isNotEmpty()) { "Customer name is required." }
+        require(normalized.length <= MAX_NAME_LENGTH) {
+            "Customer name must be $MAX_NAME_LENGTH characters or fewer."
+        }
+        return normalized
+    }
+
+    /** Notes/category/address are optional but length-capped. Returns the trimmed value. */
+    fun validateOptional(value: String, maxLength: Int, label: String): String {
+        val trimmed = value.trim()
+        require(trimmed.length <= maxLength) { "$label must be $maxLength characters or fewer." }
+        return trimmed
+    }
+
+    /** Stable key at display precision (6 decimals ≈ 11 cm), as in v2. */
+    fun coordinateKey(lat: Double, lng: Double): String =
+        String.format(Locale.US, "%.6f,%.6f", lat, lng)
+
+    /**
+     * Accidental-duplicate guard (same rule as v2): same coordinates at
+     * display precision AND same name ignoring case/whitespace. The same
+     * place under a genuinely different name stays allowed.
+     */
+    fun findDuplicate(
+        records: List<CustomerLocationEntity>,
+        name: String,
+        lat: Double,
+        lng: Double,
+        excludeId: String? = null,
+    ): CustomerLocationEntity? {
+        val key = coordinateKey(lat, lng)
+        val normalized = normalizeName(name).lowercase(Locale.ROOT)
+        return records.firstOrNull { record ->
+            record.id != excludeId &&
+                coordinateKey(record.latitude, record.longitude) == key &&
+                normalizeName(record.name).lowercase(Locale.ROOT) == normalized
+        }
+    }
+}

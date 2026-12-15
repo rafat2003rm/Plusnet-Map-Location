@@ -1,0 +1,298 @@
+# Plusnet Map Location — automated signed public release.
+#
+# Trigger: push a strict semver tag (vMAJOR.MINOR.PATCH, e.g. v3.2.0).
+# The job runs the unit tests and Android lint, verifies that the tag
+# matches versionName and that versionCode increased, builds the release
+# APK signed with the stable production keystore (GitHub repository
+# secrets — never committed), verifies signature/package/checksum,
+# publishes a GitHub Release with the APK + SHA256.txt, and only then
+# updates version.json on main (forceUpdate=true, minimumSupported =
+# the new versionCode). Any failed mandatory step stops publication.
+#
+# Third-party actions are pinned to immutable commit SHAs (version in
+# the trailing comment). Only the built-in GITHUB_TOKEN is used, with
+# the minimum contents:write permission. No PAT, no force push.
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+# Serialize releases so two runs can never update version.json at once.
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tagged commit (with tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node (release tooling scripts)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Set up Android SDK 34
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: Set up Gradle (dependency/build caching)
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Validate tag and Android version
+        id: meta
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "::error::Tag '$tag' is not strict semver vMAJOR.MINOR.PATCH (e.g. v3.2.0)."
+            exit 1
+          fi
+          version="${tag#v}"
+          gradle_file="native-app/app/build.gradle.kts"
+          gradle_name="$(grep -oP 'versionName\s*=\s*"\K[^"]+' "$gradle_file" | head -n 1)"
+          gradle_code="$(grep -oP 'versionCode\s*=\s*\K[0-9]+' "$gradle_file" | head -n 1)"
+          if [ -z "$gradle_name" ] || [ -z "$gradle_code" ]; then
+            echo "::error::Could not read versionName/versionCode from $gradle_file"
+            exit 1
+          fi
+          if [ "$version" != "$gradle_name" ]; then
+            echo "::error::Tag $tag does not match versionName $gradle_name in $gradle_file"
+            exit 1
+          fi
+
+          # versionCode must exceed every previously published release:
+          # (a) the previous semver tag's gradle file, and (b) the published
+          # version.json on this commit (an all-zero placeholder checksum
+          # means "nothing published yet" and is ignored).
+          prev_code=0
+          prev_tag="$(git tag --merged HEAD --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | grep -vx "$tag" | head -n 1 || true)"
+          if [ -n "${prev_tag:-}" ]; then
+            prev_gradle="$(git show "$prev_tag:$gradle_file" 2>/dev/null || true)"
+            prev_from_tag="$(printf '%s' "$prev_gradle" | grep -oP 'versionCode\s*=\s*\K[0-9]+' | head -n 1 || true)"
+            if [ -n "${prev_from_tag:-}" ] && [ "$prev_from_tag" -gt "$prev_code" ]; then
+              prev_code="$prev_from_tag"
+            fi
+          fi
+          if [ -f version.json ]; then
+            published_code="$(node -e "const m=require('./version.json'); console.log(m.sha256 === '0'.repeat(64) ? 0 : (m.latestVersionCode || 0))" || echo 0)"
+            if [ "$published_code" -gt "$prev_code" ]; then
+              prev_code="$published_code"
+            fi
+          fi
+          if [ "$gradle_code" -le "$prev_code" ]; then
+            echo "::error::versionCode $gradle_code must be greater than the previous release ($prev_code)."
+            exit 1
+          fi
+
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$gradle_code" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version_code=$gradle_code" >> "$GITHUB_OUTPUT"
+          echo "Validated $tag (versionCode $gradle_code > previous $prev_code)."
+
+      - name: Check release signing secrets are configured
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Repository secret $name is not configured (see RELEASE_GUIDE.md)."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Decode release keystore to the runner temp directory
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+          test -s "$RUNNER_TEMP/release.keystore"
+
+      - name: Run Android unit tests
+        working-directory: native-app
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Run Android lint
+        working-directory: native-app
+        run: ./gradlew :app:lintRelease --stacktrace
+
+      - name: Build signed release APK
+        working-directory: native-app
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify APK signature, package and checksum; stage assets
+        id: verify
+        run: |
+          set -euo pipefail
+          apk="$(find native-app/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$apk" ]; then
+            echo "::error::No release APK was produced."
+            exit 1
+          fi
+          case "$apk" in
+            *unsigned*)
+              echo "::error::Release APK is unsigned ($apk). Signing secrets/environment are incomplete."
+              exit 1
+              ;;
+          esac
+
+          build_tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools/34.0.0"
+          if [ ! -x "$build_tools/aapt" ]; then
+            build_tools="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          fi
+          echo "Using build-tools: $build_tools"
+
+          badging="$("$build_tools/aapt" dump badging "$apk" | head -n 1)"
+          echo "APK badging: $badging"
+          expected_prefix="package: name='com.oneclick.locationfinder' versionCode='$VERSION_CODE' versionName='$VERSION'"
+          case "$badging" in
+            "$expected_prefix"*) ;;
+            *)
+              echo "::error::APK package/version mismatch. Expected: $expected_prefix"
+              exit 1
+              ;;
+          esac
+
+          "$build_tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/apksigner-certs.txt"
+          cert_sha="$(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/apksigner-certs.txt" | head -n 1 | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$cert_sha" ]; then
+            echo "::error::Could not read the APK signing certificate fingerprint."
+            exit 1
+          fi
+          echo "Signing certificate SHA-256: $cert_sha"
+
+          assets="$RUNNER_TEMP/release-assets"
+          mkdir -p "$assets"
+          asset_name="Plusnet-Map-Location-${TAG}.apk"
+          cp "$apk" "$assets/$asset_name"
+          (cd "$assets" && sha256sum "$asset_name" > SHA256.txt)
+          apk_sha="$(awk '{print $1}' "$assets/SHA256.txt")"
+          echo "APK_SHA256=$apk_sha" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=$cert_sha" >> "$GITHUB_ENV"
+          {
+            echo "### Plusnet Map Location $TAG"
+            echo ""
+            echo "- APK: \`$asset_name\`"
+            echo "- SHA-256: \`$apk_sha\`"
+            echo "- Signing certificate SHA-256: \`$cert_sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Compose release notes
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/release-assets"
+          node scripts/extract-changelog-section.mjs --version "$VERSION" \
+            --out "$assets/changelog-section.md" || true
+          node scripts/generate-release-notes.mjs \
+            --tag "$TAG" \
+            --version-code "$VERSION_CODE" \
+            --date "$(date -u +%F)" \
+            --changelog-section "$assets/changelog-section.md" \
+            --cert-sha256 "${CERT_SHA256:-}" \
+            --out "$assets/RELEASE_NOTES.md"
+
+      - name: Publish GitHub Release (APK + SHA256.txt)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/release-assets"
+          title="Plusnet Map Location ${TAG}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$assets/Plusnet-Map-Location-${TAG}.apk" "$assets/SHA256.txt" --clobber
+            gh release edit "$TAG" --title "$title" --notes-file "$assets/RELEASE_NOTES.md"
+          else
+            gh release create "$TAG" \
+              --title "$title" \
+              --notes-file "$assets/RELEASE_NOTES.md" \
+              --verify-tag \
+              "$assets/Plusnet-Map-Location-${TAG}.apk" \
+              "$assets/SHA256.txt"
+          fi
+          gh release view "$TAG" --json url -q .url
+
+      - name: Update version.json on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Fast-forward-safe: switch to the current origin/main tip. If main
+          # has diverged in a way that cannot be reconciled by this checkout,
+          # git fails here and the job stops without touching anything.
+          git fetch origin main
+          git switch -C main origin/main
+          node scripts/generate-version-json.mjs \
+            --tag "$TAG" \
+            --version-code "$VERSION_CODE" \
+            --sha256 "$APK_SHA256" \
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --notes "Plusnet Map Location ${TAG}: security improvements, bug fixes and performance enhancements. See the GitHub Release notes."
+          node scripts/generate-version-json.mjs --check version.json
+          git add version.json
+          if git diff --cached --quiet; then
+            echo "version.json already up to date for ${TAG}."
+          else
+            git commit -m "chore(release): publish version.json for ${TAG}"
+            # Plain push only: a non-fast-forward rejection fails safely.
+            git push origin main
+          fi
+
+      - name: Verify the public version.json
+        run: |
+          set -euo pipefail
+          url="https://raw.githubusercontent.com/rafat2003rm/Plusnet-Map-Location/main/version.json"
+          for attempt in $(seq 1 12); do
+            if curl -fsSL "$url" -o "$RUNNER_TEMP/published-version.json" \
+              && node scripts/generate-version-json.mjs --check "$RUNNER_TEMP/published-version.json" \
+              && grep -q "\"sha256\": \"$APK_SHA256\"" "$RUNNER_TEMP/published-version.json"; then
+              echo "Public version.json verified for ${TAG}."
+              cat "$RUNNER_TEMP/published-version.json"
+              exit 0
+            fi
+            echo "Public version.json not ready (attempt $attempt/12); waiting 10s..."
+            sleep 10
+          done
+          echo "::error::Public version.json did not reflect ${TAG} with SHA-256 $APK_SHA256 in time."
+          exit 1

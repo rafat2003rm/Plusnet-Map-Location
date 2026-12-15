@@ -1,8 +1,84 @@
 # Changelog
 
-All notable changes to OneClick Location Finder are recorded here.
+All notable changes to Plusnet Map Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
-the `package.json` version (Android `versionCode`s increase monotonically).
+the Android `versionName` in `native-app/app/build.gradle.kts`
+(`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
+3 = v3.1.0, 4 = v3.2.0). The native app in `native-app/` is the product;
+the root web app below is the legacy v2 reference line.
+
+## [3.2.0] — 2026-12-16
+
+First production-release-system version of the native app
+(`versionCode 4`). Prepared for the first signed public release via the
+GitHub Actions tag workflow; see `RELEASE_GUIDE.md` for the one-time
+signing setup and the debug→production signing migration.
+
+### Added
+
+- **In-app automatic updates** (`core/update/`): strict `version.json`
+  manifest parsing/validation (application id, semver/tag consistency,
+  trusted GitHub Releases APK URL, SHA-256 shape, UTC timestamp),
+  startup + throttled foreground checks over HTTPS with a
+  validated-manifest offline cache, and a pure mandatory/optional
+  policy (`forceUpdate && installed < minimumSupportedVersionCode`).
+- **Mandatory update gate**: a non-dismissable full-screen gate (current/
+  new version, release notes, download progress, install-permission
+  guidance, retry, offline messaging) replaces the normal UI until the
+  verified update is installed; optional updates use a skippable dialog
+  with a per-version "skip" record. Settings gained a manual
+  "Check for updates" row. No customer data is ever sent by these checks.
+- **Verified downloads**: HTTPS streaming downloader (`.part` file +
+  atomic rename, progress, size cap) and a verifier that requires
+  SHA-256, package id, minimum versionCode **and** signing-certificate
+  match with the installed app before Android's official installer is
+  offered. Installs are always user-approved via the system installer
+  (`REQUEST_INSTALL_PACKAGES` + Settings guidance on Android 8+); nothing
+  installs silently. New Bangla + English strings throughout.
+- **Automated public releases**: `.github/workflows/release-apk.yml`
+  (strict tag validation, version-match + monotonic-versionCode checks,
+  unit tests, lint, production-signed build from GitHub secrets,
+  signature/package/SHA-256 verification, GitHub Release with APK +
+  `SHA256.txt`, then a guarded `version.json` update on `main` and raw
+  URL verification), plus `version.json` at the repo root and the
+  `scripts/generate-version-json.mjs`,
+  `scripts/extract-changelog-section.mjs` and
+  `scripts/generate-release-notes.mjs` tooling.
+- Unit tests for the updater: manifest rejection matrix, policy gate
+  matrix, checker offline/cache behaviour, SHA-256/fingerprint helpers.
+
+### Changed
+
+- Production signing is wired in `native-app/app/build.gradle.kts` from
+  environment variables only (`ANDROID_KEYSTORE_PATH` + the
+  `ANDROID_KEY_*` secrets in CI); local release builds remain unsigned
+  without them and never fall back to the debug key.
+- Documentation consolidated: root `AGENT.md` (incl. the Automated
+  Release Protocol), `README.md`, `ARCHITECTURE.md`,
+  `SECURITY_PRIVACY.md`, `RELEASE_GUIDE.md` and `TESTING_QA.md` now
+  describe the native app and its release/update system; `.gitignore`
+  hardened against secrets, keystores and APK binaries.
+
+### Security
+
+- The update channel trusts only the exact official manifest URL and
+  the exact per-tag GitHub Releases APK URL, verifies checksums and
+  signer identity end-to-end, and rejects malformed/future-dated
+  manifests and downgrade manifests.
+- Release workflow uses only the built-in `GITHUB_TOKEN`
+  (`contents: write`), pinned action SHAs, serialized `version.json`
+  updates, no force-push, and deletes the decoded keystore from the
+  runner after the build.
+
+### Known limitations / migration
+
+- v3.1.0 test APKs are debug-signed; the first production release
+  cannot install over them. Users must export a backup, uninstall the
+  test build, install the production APK, then import the backup
+  (see `RELEASE_GUIDE.md` §Signing migration). Same-signer production
+  upgrades after that keep every record in place.
+- ARM devices only (`arm64-v8a`/`armeabi-v7a`); OpenFreeMap tiles need
+  internet and have no SLA (records/capture/exports keep working offline).
 
 ## [Unreleased]
 

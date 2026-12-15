@@ -1,0 +1,328 @@
+package com.oneclick.locationfinder.app
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.oneclick.locationfinder.PlusnetApp
+import com.oneclick.locationfinder.core.backup.ParsedBackup
+import com.oneclick.locationfinder.core.backup.BackupSerializer
+import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.common.Validation
+import com.oneclick.locationfinder.core.address.AddressLookup
+import com.oneclick.locationfinder.core.data.CustomerRepository
+import com.oneclick.locationfinder.core.data.ImportResult
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.BestFixSelector
+import com.oneclick.locationfinder.core.location.LocationFix
+import com.oneclick.locationfinder.core.location.LocationProvider
+import com.oneclick.locationfinder.core.preferences.AppLanguage
+import com.oneclick.locationfinder.core.preferences.AppPreferences
+import com.oneclick.locationfinder.core.preferences.ThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class CaptureFailure { NO_FIX, UNKNOWN }
+
+/**
+ * Capture state machine — the heart of the one-tap workflow:
+ *
+ * Idle → Locating → (good fix) → draft written to Room → AwaitingName
+ *                    → (low fix)  → LowAccuracy (user confirms) → draft → AwaitingName
+ *                    → (no fix)   → Failed (retry)
+ *
+ * The draft insert happens inside [persistDraft] BEFORE the state becomes
+ * AwaitingName, so the name sheet can never race ahead of durability.
+ */
+sealed interface CaptureUiState {
+    data object Idle : CaptureUiState
+    data class Locating(val bestAccuracyMeters: Float?) : CaptureUiState
+    data class LowAccuracy(val fix: LocationFix) : CaptureUiState
+    data class AwaitingName(val draftId: String) : CaptureUiState
+    data class Failed(val reason: CaptureFailure) : CaptureUiState
+}
+
+data class ImportPreview(
+    val willImport: Int,
+    val duplicatesSkipped: Int,
+    val invalidSkipped: Int,
+    val encrypted: Boolean,
+    val sourceVersion: Int,
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as PlusnetApp
+    val repository: CustomerRepository = app.repository
+    val locationProvider: LocationProvider = app.locationProvider
+    private val preferences: AppPreferences = app.preferences
+
+    // Optional Nominatim lookup: explicit taps only, throttled + cached.
+    private val addressLookup = AddressLookup()
+
+    private val _language = MutableStateFlow(preferences.language)
+    val language: StateFlow<AppLanguage> = _language
+
+    private val _themeMode = MutableStateFlow(preferences.themeMode)
+    val themeMode: StateFlow<ThemeMode> = _themeMode
+
+    fun setLanguage(language: AppLanguage) {
+        preferences.language = language
+        _language.value = language
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        preferences.themeMode = mode
+        _themeMode.value = mode
+    }
+
+    // ---- Observed data (Room flows) ----
+
+    val customersNewestFirst: StateFlow<List<CustomerLocationEntity>> =
+        repository.observeAll(newestFirst = true)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val drafts: StateFlow<List<CustomerLocationEntity>> =
+        repository.observeDrafts()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val totalCount: StateFlow<Int> =
+        repository.observeTotalCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val todayCount: StateFlow<Int> =
+        repository.observeCountSince(Format.startOfDay(System.currentTimeMillis()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    fun searchFlow(
+        query: String,
+        newestFirst: Boolean,
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CustomerLocationEntity>> =
+        repository.observeSearch(query, newestFirst, fromMillis, toMillis)
+
+    // ---- Capture ----
+
+    private val _captureState = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
+    val captureState: StateFlow<CaptureUiState> = _captureState
+
+    private var captureJob: Job? = null
+
+    fun startCapture() {
+        if (_captureState.value is CaptureUiState.Locating) return
+        captureJob?.cancel()
+        captureJob = viewModelScope.launch {
+            _captureState.value = CaptureUiState.Locating(null)
+            val fix = try {
+                locationProvider.currentFix(
+                    timeoutMs = LocationProvider.DEFAULT_TIMEOUT_MS,
+                    onBestUpdate = { best ->
+                        if (_captureState.value is CaptureUiState.Locating) {
+                            _captureState.value = CaptureUiState.Locating(best.accuracyMeters)
+                        }
+                    },
+                )
+            } catch (e: Exception) {
+                null
+            }
+            when {
+                fix == null ->
+                    _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
+                BestFixSelector.isAcceptable(fix) -> persistDraft(fix)
+                else -> _captureState.value = CaptureUiState.LowAccuracy(fix)
+            }
+        }
+    }
+
+    fun cancelCapture() {
+        captureJob?.cancel()
+        captureJob = null
+        _captureState.value = CaptureUiState.Idle
+    }
+
+    fun saveLowAccuracyAnyway() {
+        val state = _captureState.value as? CaptureUiState.LowAccuracy ?: return
+        viewModelScope.launch { persistDraft(state.fix) }
+    }
+
+    fun discardLowAccuracy() {
+        _captureState.value = CaptureUiState.Idle
+    }
+
+    fun retryCapture() = startCapture()
+
+    /** Re-open the naming sheet for an existing pending draft. */
+    fun openDraftForNaming(draftId: String) {
+        _captureState.value = CaptureUiState.AwaitingName(draftId)
+    }
+
+    /** Dismissing the sheet keeps the draft in Room — coordinates never lost. */
+    fun dismissNameSheet() {
+        if (_captureState.value is CaptureUiState.AwaitingName) {
+            _captureState.value = CaptureUiState.Idle
+        }
+    }
+
+    private suspend fun persistDraft(fix: LocationFix) {
+        try {
+            // Durable draft FIRST — only then may the name sheet appear.
+            val draft = repository.createDraft(fix)
+            _captureState.value = CaptureUiState.AwaitingName(draft.id)
+        } catch (e: Exception) {
+            _captureState.value = CaptureUiState.Failed(CaptureFailure.UNKNOWN)
+        }
+    }
+
+    /**
+     * Save the customer name for a draft. Returns an error message (English,
+     * for logging) or null on success. On success the capture state returns
+     * to Idle and the lists/markers refresh via Room flows automatically.
+     */
+    suspend fun completeDraft(
+        draftId: String,
+        name: String,
+        notes: String,
+        category: String,
+    ): String? = try {
+        repository.completeDraft(draftId, name, notes, category)
+        _captureState.value = CaptureUiState.Idle
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.NAME_SAVED)
+        null
+    } catch (e: IllegalArgumentException) {
+        e.message ?: "Validation failed"
+    } catch (e: Exception) {
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+        "Could not save the customer name."
+    }
+
+    suspend fun updateCustomer(
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        address: String,
+    ): String? = try {
+        repository.updateDetails(id, name, notes, category, address)
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.UPDATED)
+        null
+    } catch (e: IllegalArgumentException) {
+        e.message ?: "Validation failed"
+    } catch (e: Exception) {
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+        "Could not update the customer."
+    }
+
+    fun deleteCustomer(id: String) {
+        viewModelScope.launch {
+            repository.delete(id)
+            emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.DELETED)
+        }
+    }
+
+    // ---- Optional address lookup (never blocks GPS saving) ----
+
+    /**
+     * User-triggered reverse geocode for [customer]. Sends coordinates
+     * only, at most one request/second, cached locally. Returns true when
+     * an address was found and stored. Callers run this on Dispatchers.IO.
+     */
+    suspend fun fetchAddress(customer: CustomerLocationEntity): Boolean {
+        val address = addressLookup.reverseGeocode(customer.latitude, customer.longitude)
+            ?: return false
+        repository.updateAddress(customer.id, address)
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.UPDATED)
+        return true
+    }
+
+    // ---- Persisted map camera (MapView restores where the user left it) ----
+
+    fun saveMapCamera(latitude: Double, longitude: Double, zoom: Float) {
+        preferences.mapLatitude = latitude
+        preferences.mapLongitude = longitude
+        preferences.mapZoom = zoom
+    }
+
+    fun savedMapCamera(): Triple<Double, Double, Float>? {
+        val lat = preferences.mapLatitude ?: return null
+        val lng = preferences.mapLongitude ?: return null
+        val zoom = preferences.mapZoom ?: return null
+        return Triple(lat, lng, zoom)
+    }
+
+    // ---- Export / backup ----
+
+    suspend fun recordsInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity> =
+        repository.getInRange(fromMillis, toMillis)
+
+    suspend fun countInRange(fromMillis: Long, toMillis: Long): Int =
+        repository.countInRange(fromMillis, toMillis)
+
+    suspend fun findDuplicate(name: String, lat: Double, lng: Double, excludeId: String?): CustomerLocationEntity? =
+        repository.findDuplicate(name, lat, lng, excludeId)
+
+    /** Callers run this on an IO dispatcher (PBKDF2 is intentionally slow). */
+    suspend fun buildBackupJsonAsync(password: String?): String {
+        val records = repository.getAllOnce()
+        return BackupSerializer.buildBackupJson(records, System.currentTimeMillis(), password)
+    }
+
+    fun parseBackup(content: String, password: String?): ParsedBackup =
+        BackupSerializer.parse(content, password)
+
+    suspend fun previewImport(parsed: ParsedBackup): ImportPreview {
+        val existing = repository.getAllOnce()
+        val existingIds = existing.map { it.id }.toSet()
+        val existingKeys = existing.map {
+            Validation.coordinateKey(it.latitude, it.longitude) to
+                Validation.normalizeName(it.name).lowercase()
+        }.toSet()
+        var willImport = 0
+        var duplicates = 0
+        for (raw in parsed.locations) {
+            val key = Validation.coordinateKey(raw.latitude, raw.longitude) to
+                Validation.normalizeName(raw.name).lowercase()
+            val duplicate = raw.id in existingIds ||
+                (raw.name.isNotBlank() && key in existingKeys)
+            if (duplicate) duplicates++ else willImport++
+        }
+        return ImportPreview(
+            willImport = willImport,
+            duplicatesSkipped = duplicates,
+            invalidSkipped = parsed.skippedInvalid,
+            encrypted = parsed.encrypted,
+            sourceVersion = parsed.sourceVersion,
+        )
+    }
+
+    suspend fun importBackup(parsed: ParsedBackup, regenerateIds: Boolean = false): ImportResult {
+        val result = repository.importLocations(
+            incoming = parsed.locations.map { it.toEntity() },
+            regenerateIdsOnDuplicate = regenerateIds,
+        )
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.IMPORT_DONE)
+        return result
+    }
+
+    // ---- One-shot UI messages ----
+
+    private val _messages = MutableSharedFlow<com.oneclick.locationfinder.ui.strings.MessageKey>(
+        extraBufferCapacity = 4,
+    )
+    val messages: Flow<com.oneclick.locationfinder.ui.strings.MessageKey> = _messages.asSharedFlow()
+
+    suspend fun emitMessage(key: com.oneclick.locationfinder.ui.strings.MessageKey) {
+        _messages.emit(key)
+    }
+
+    /** Non-suspending emit for UI callbacks that already run outside a coroutine. */
+    fun notifyMessage(key: com.oneclick.locationfinder.ui.strings.MessageKey) {
+        _messages.tryEmit(key)
+    }
+}

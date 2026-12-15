@@ -1,118 +1,87 @@
-# TESTING_QA.md — automated tests, manual QA, offline verification
+# TESTING_QA.md — automated tests, updater scenarios, manual QA
 
-## Automated suite
+## Native app (primary product)
 
-```bash
-npm test            # Vitest (threads pool; jsdom opt-in per file via pragma)
-npm run typecheck   # strict TS for app + tests
-npm run build       # strict TS + production PWA build
-npm audit           # dependency audit must stay clean
+```powershell
+cd native-app
+.\build.ps1 testDebugUnitTest        # JVM unit tests (no emulator needed)
+.\build.ps1 lintRelease              # Android lint, release variant
+.\build.ps1 assembleRelease          # release build (unsigned without signing env)
+.\build.ps1                          # tests + debug APK
 ```
 
-Test harness notes:
+| Suite | Covers |
+|---|---|
+| `ValidationTest`, `CsvExporterTest`, `BestFixSelectorTest`, `CustomerRepositoryTest` (fake DAO), `BackupSerializerTest`, `MiniJsonTest`, `NominatimTest`, `MapProviderConfigTest` | Pre-existing native guarantees: draft-first persistence, coordinate validation, CSV spec/formula guard, best-fix rules, backup round-trips incl. legacy formats. |
+| `UpdateManifestTest` | Valid manifest parses; wrong applicationId, malformed JSON, unsupported schemaVersion, non-semver name, tag mismatch, min>latest, bad checksum, HTTP/untrusted/wrong-tag APK URLs and malformed `publishedAt` all rejected; trusted URL + manifest URL constants pinned. |
+| `UpdatePolicyTest` | Mandatory gate iff `forceUpdate && installed < minimum`; no gate at/above minimum; optional when above minimum but behind latest; `forceUpdate=false` stays optional; older/equal manifests never force (no downgrade); >48h future-dated manifests rejected; per-version optional skip. |
+| `UpdateCheckerTest` (fakes, no network) | Newer mandatory release gates an old install; already-updated install ungated; invalid/wrong-appId manifests fall back to no-gate; offline with **no cache** allows local use (`NETWORK_OFFLINE`, ungated); offline with a previously validated mandatory manifest **keeps the gate from cache**; successful fetches are cached. |
+| `ApkVerifierTest` | SHA-256 known vector (`"abc"`) and file hashing; checksum case-insensitivity/mismatch; signing-fingerprint normalisation (colons/case) and mismatch detection (incl. the v3.1.0 debug-cert fingerprint as a fixture). |
 
-- `src/test-utils/setupIndexedDb.ts` (Vitest `setupFiles`) installs
-  **fake-indexeddb** on both `globalThis` and `window` *before* Dexie loads —
-  without it, Dexie throws `MissingAPIError` in jsdom/Node. Do not remove it.
-- `src/test-utils/localTestDb.ts` `resetLocalDb()` swaps in a uniquely-named
-  Dexie DB per test via `setDbForTests()`; call it in `beforeEach` for every
-  DB-touching test. Never share the singleton across tests.
-- Service tests live in `src/features/auth/localServices.test.ts` (auth
-  lifecycle + lockout, admin RBAC + last-Super-Admin guard, location data
-  isolation + duplicate guard, backup round-trip/encryption, CSV Owner column)
-  and `src/hooks/useLocalSavedLocations.test.tsx`.
-- Component tests (`App.test.tsx`, `UsersPage.test.tsx`, Header/Map/panel/dialog
-  tests) run the real local services against fake-indexeddb — there is no fetch
-  mock anymore; seed via `bootstrapLocalAuth()` (test mode seeds dev admin) or
-  `createFirstSuperAdmin()` + `login()` from the services.
-- Pure-logic tests cover formatting, CSV escaping/BOM/formula guard, PDF row/font
-  fallback, geocoding outcomes, geolocation error mapping, saved-location
-  validation/duplicate/search/sort, password policy.
-- PBKDF2 (210k) makes auth-heavy tests slower; keep expensive hashes per test
-  modest and prefer service-level seeding.
+The release workflow runs `testDebugUnitTest` + `lintRelease` before it
+will sign or publish anything. A local green run is **not** a hosted-run
+proof — reports must say which ran.
 
-## Manual QA checklist (real browser, production build)
+### Updater scenario coverage (task matrix → evidence)
 
-Build & serve production: `npm run build && npm run preview` (or any static
-server). For the dev-seed login path use `npm run dev` (seeds `admin` /
-`admin123`, forces change). Production preview shows **first-run setup** when
-the browser profile is fresh — test that too.
+| Scenario | Automated | Manual/device still needed |
+|---|---|---|
+| Newer optional release | Policy + checker tests | Dialog appears, "Later" skips exactly that version |
+| Newer mandatory release | Policy + checker tests | Gate replaces UI, Back blocked, no dismiss |
+| Already-updated install | Policy + checker tests | — |
+| Invalid JSON manifest | Parser + checker tests | — |
+| Wrong applicationId | Parser + checker tests | — |
+| Checksum mismatch | Verifier hash tests | Download a tampered APK locally; must be rejected + deleted |
+| Invalid APK (not an APK / wrong package / old versionCode) | Verifier logic (hash/package/version branches are code-reviewed; archive parsing needs Android) | Feed a wrong-package APK through a debug harness |
+| Incorrect signing certificate | Fingerprint unit tests | First production release over a debug-signed v3.1.0 install must be refused by Android + verifier; follow the migration in RELEASE_GUIDE.md |
+| No internet | Checker offline tests (no-cache and cached-mandatory) | Airplane-mode launch both ways on device |
+| Download failure | Downloader deletes `.part` on error (code path) | Kill network mid-download; Retry must work |
+| Installer permission denial | — (system behaviour) | Decline "install unknown apps" / deny the installer prompt; gate must persist with guidance, records intact |
 
-Auth:
+### Manual device checklist (physical phone, release candidate)
 
-- [ ] Fresh profile → first-run setup creates Super Admin (policy checklist
-      enforces ≥10 chars, letter+number, ≠ username); no default credentials shown.
-- [ ] Wrong password / unknown user → identical generic error.
-- [ ] 5 failures → lockout message with countdown; correct password refused
-      until expiry (15 min) — shorten by waiting or use a fresh profile.
-- [ ] Dev seed login → forced password change gate; new password required.
-- [ ] `mustChangePassword` created user → same gate.
-- [ ] Idle ≈ session deadline → returns to login with expiry notice; Lock now
-      in Profile ends session.
-- [ ] Logout → login page; Back/history does not resurrect session.
+1. Fresh install of the candidate; airplane mode: capture, save, search,
+   PDF/CSV, backup all work; no update modal appears.
+2. Online launch: update check completes silently when current.
+3. Publish/point at a test manifest: optional version → dialog with
+   release notes; "Later" dismisses and stays dismissed for that version;
+   Settings → Check for updates re-offers manually.
+4. Mandatory version → gate appears at launch with current/new version +
+   notes; Back does nothing; no other UI reachable.
+5. Download with progress; interrupt network → error + Retry; reconnect →
+   download completes, verification succeeds, Install button appears.
+6. With installs disallowed: guidance opens Settings; return → Install
+   works after allowing. Decline the system installer prompt → gate
+   remains, records intact, retry/install still offered.
+7. Complete install → app reopens on the new version ungated; every
+   record, draft and setting survived the upgrade.
+8. Debug→production first release: confirm Android/verifier refuse the
+   in-place install over v3.1.0 test build; run the documented
+   backup/uninstall/reinstall/import migration; records restored.
+9. Corrupt-file check: tamper one byte of a downloaded APK → checksum
+   error, file never reaches the installer.
 
-Users & permissions (Super Admin):
+## Legacy web app (reference only; run when `src/` is touched)
 
-- [ ] Create USER/ADMIN (temp password), edit username/role/permissions,
-      reset password (old sessions revoked), deactivate (login blocked,
-      sessions revoked), reactivate, delete with confirmation.
-- [ ] ADMIN with `users.view` only: read-only directory, no create/edit/delete
-      controls; service calls still reject (403) if attempted programmatically.
-- [ ] USER: only own records visible; `scope=all` unavailable/rejected;
-      other user's record edit attempt hidden/not-found.
-- [ ] Last Super Admin cannot be demoted/deactivated/deleted; self
-      deactivate/delete refused while signed in.
-
-Locations / GPS / Map:
-
-- [ ] With a restricted Maps key + network: tiles load, click picks point,
-      marker drags, coordinates show 6 dp, address resolves, GPS button works,
-      accuracy shown, copy coords, Open in Google Maps.
-- [ ] Without key: setup guide shown (no fake map/data); saved records still
-      list/search/export.
-- [ ] GPS permission denied / unavailable / timeout → friendly errors, no crash.
-- [ ] Offline (devtools/network off or airplane mode): offline pill, GPS
-      capture + save still work, notes/exports/backups work, login works,
-      app restarts from service-worker cache (PWA) with data intact.
-- [ ] Persistence: save record → reload/restart app → record present; search
-      (title/address/notes/tags), favourites-only, category, date-range,
-      newest/oldest sort, load-more pagination.
-
-Export & backup:
-
-- [ ] CSV: BOM bytes `EF BB BF`, 9 columns incl. Owner, Bangla intact in
-      Excel/LibreOffice, commas/quotes/newlines round-trip, formula-title
-      record prefixed with `'`.
-- [ ] PDF: valid file, embedded Bangla font (or warning fallback), multi-page
-      with long notes, page numbers, landscape tables unclipped.
-- [ ] Backup plain + encrypted download; restore preview shows counts/dupes/
-      warnings; wrong password rejected; merge never overwrites existing rows;
-      `regenerate-ids` imports duplicates as new rows; restore into a fresh
-      profile recreates users+locations (login with restored password works
-      only if users were included).
-
-Platform/UI:
-
-- [ ] PWA install prompt / manifest on Chromium; offline cold start.
-- [ ] Small-screen (360px) layout: bottom nav usable one-handed, no horizontal
-      overflow in tables/cards; dark/light toggle persists across reload.
-- [ ] Accessibility spot-check: labels, focus rings, `alert/status` announcements.
+```bash
+npm test            # Vitest + fake-indexeddb local services
+npm run typecheck   # strict TS (app + tests)
+npm run build       # production PWA build
+```
+Covered there: local auth/lockout/RBAC, Dexie isolation, backup
+round-trips, CSV/PDF logic, component flows. Manual browser QA (offline
+reload via service worker, first-run setup on a fresh profile, small
+screen) is described in the appendix of the previous revision of this
+file in git history (`git show HEAD~1:TESTING_QA.md` once this change is
+committed) — the native checklist above is the release gate now.
 
 ## What automated tests cannot prove (report honestly)
 
-- Real Google Maps tiles/geocoding/GPS hardware (needs API key + device/browser
-  GPS) — covered by manual checks above when available.
-- Android APK behaviour (Gradle build needs JDK 17+ & Android SDK; WebView
-  IndexedDB/GPS permission on a physical phone). See RELEASE_GUIDE.md. Never
-  claim emulator/physical-device verification that did not happen.
-- Storage eviction under OS pressure — mitigated by persistent-storage request
-  + backups; cannot be forced in tests.
-
-## Performance spot-checks
-
-- `npm run build` chunk report: initial JS gzip target ≤ 250 KB (Maps/PDF are
-  lazy chunks — confirm they are not in the entry chunk).
-- Devtools Performance/Lighthouse on throttled CPU (4×) + Slow 4G: first
-  interactive login/Home should be usable; Map only loads its chunk on open.
-- Large-history sanity (seed ~1,000 records via backup import): Records page
-  stays responsive with pagination; search remains instant.
+- Real GPS hardware behaviour, MapLibre tile rendering, the system
+  installer UI and permission prompts — physical-device checks above.
+- Hosted GitHub Actions execution from a local-only environment —
+  distinguish "workflow YAML validated + same Gradle tasks green locally"
+  from "the tagged run succeeded"; only the latter proves secrets,
+  SDK setup and publishing.
+- Storage eviction under OS pressure — mitigated by backups; cannot be
+  forced in tests.

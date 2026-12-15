@@ -1,0 +1,150 @@
+package com.oneclick.locationfinder.core.backup
+
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class BackupSerializerTest {
+
+    private fun entity(
+        id: String = "a1b2",
+        name: String = "রহিম ট্রেডার্স",
+        lat: Double = 23.810332,
+        lng: Double = 90.412518,
+    ) = CustomerLocationEntity(
+        id = id,
+        name = name,
+        latitude = lat,
+        longitude = lng,
+        accuracyMeters = 18f,
+        gpsSource = "fused_gps",
+        address = "Mirpur, Dhaka",
+        notes = "সকালে ফোন করবেন \"urgent\"",
+        category = "Shop",
+        isDraft = false,
+        createdAt = 1_700_000_000_000L,
+        updatedAt = 1_700_000_100_000L,
+    )
+
+    @Test
+    fun `v3 plain backup round-trips including bangla and quotes`() {
+        val original = entity()
+        val json = BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1_700_000_200_000L)
+
+        val parsed = BackupSerializer.parse(json)
+
+        assertEquals(3, parsed.sourceVersion)
+        assertEquals(false, parsed.encrypted)
+        assertEquals(1, parsed.locations.size)
+        val raw = parsed.locations.single()
+        assertEquals(original.id, raw.id)
+        assertEquals(original.name, raw.name)
+        assertEquals(original.latitude, raw.latitude, 0.0)
+        assertEquals(original.longitude, raw.longitude, 0.0)
+        assertEquals(18f, raw.accuracyMeters)
+        assertEquals(original.notes, raw.notes)
+        assertEquals(original.createdAt, raw.createdAt)
+        assertEquals(original.updatedAt, raw.updatedAt)
+    }
+
+    @Test
+    fun `v3 encrypted backup round-trips and wrong password fails`() {
+        val json = BackupSerializer.buildBackupJson(listOf(entity()), exportedAt = 42L, password = "secret123")
+
+        val parsed = BackupSerializer.parse(json, password = "secret123")
+        assertEquals(true, parsed.encrypted)
+        assertEquals("রহিম ট্রেডার্স", parsed.locations.single().name)
+
+        try {
+            BackupSerializer.parse(json, password = "wrong-password")
+            fail("wrong password must fail GCM authentication")
+        } catch (e: BackupParseException) {
+            assertTrue(e.message!!.contains("password", ignoreCase = true))
+        }
+
+        try {
+            BackupSerializer.parse(json)
+            fail("encrypted backup without password must be refused")
+        } catch (e: BackupParseException) {
+            assertTrue(e.message!!.contains("password", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun `legacy v2 web backup imports via title lat lng aliases`() {
+        // Shape produced by the v2 app's backupService (data.locations + users).
+        val legacy = """
+        {
+          "app": "oneclick-location-finder",
+          "kind": "backup",
+          "version": 1,
+          "exportedAt": 1700000000000,
+          "encrypted": false,
+          "data": {
+            "users": [{"id":"u1","username":"admin","passwordHash":"x","role":"SUPER_ADMIN"}],
+            "locations": [
+              {"id":"loc-1","userId":"u1","title":"Old Customer","lat":23.810332,"lng":90.412518,
+               "address":"Dhaka","notes":"legacy note","accuracyMeters":25.0,"source":"geolocation",
+               "category":"Shop","favorite":true,"tags":[],"createdAt":1690000000000,"updatedAt":1690000000000},
+              {"id":"loc-2","userId":"u1","title":"বাংলা দোকান","lat":24.0,"lng":91.0,
+               "address":"","notes":"","createdAt":1690000001000,"updatedAt":1690000001000}
+            ]
+          }
+        }
+        """.trimIndent()
+
+        val parsed = BackupSerializer.parse(legacy)
+
+        assertEquals(1, parsed.sourceVersion)
+        assertEquals(2, parsed.locations.size)
+        val first = parsed.locations[0]
+        assertEquals("Old Customer", first.name)
+        assertEquals(23.810332, first.latitude, 0.0)
+        assertEquals("geolocation", first.gpsSource)
+        assertEquals(25f, first.accuracyMeters)
+        assertEquals("বাংলা দোকান", parsed.locations[1].name)
+        // Users (with password hashes) are ignored by the native importer.
+        assertEquals("loc-1", first.toEntity().id)
+        assertEquals(false, first.toEntity().isDraft)
+    }
+
+    @Test
+    fun `invalid coordinates in a backup are skipped and counted`() {
+        val json = BackupSerializer.buildBackupJson(listOf(entity()), exportedAt = 1L)
+            .replace("23.810332", "0") // corrupt first latitude AND longitude? latitude only here
+            .replace("90.412518", "0")
+
+        val parsed = BackupSerializer.parse(json)
+        assertEquals(1, parsed.skippedInvalid)
+        assertEquals(0, parsed.locations.size)
+    }
+
+    @Test
+    fun `foreign or damaged files are rejected`() {
+        try {
+            BackupSerializer.parse("""{"app":"other-app","version":3}""")
+            fail("foreign file must be rejected")
+        } catch (e: BackupParseException) {
+            // expected
+        }
+        try {
+            BackupSerializer.parse("not json at all")
+            fail("non-JSON must be rejected")
+        } catch (e: BackupParseException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun `base64 round-trips binary data`() {
+        val bytes = ByteArray(256) { it.toByte() }
+        val encoded = BackupCrypto.encodeBase64(bytes)
+        val decoded = BackupCrypto.decodeBase64(encoded)
+        assertTrue(bytes.contentEquals(decoded))
+        // Known vector: "hello" -> aGVsbG8=
+        assertEquals("aGVsbG8=", BackupCrypto.encodeBase64("hello".toByteArray(Charsets.UTF_8)))
+        assertEquals("hello", String(BackupCrypto.decodeBase64("aGVsbG8="), Charsets.UTF_8))
+    }
+}
