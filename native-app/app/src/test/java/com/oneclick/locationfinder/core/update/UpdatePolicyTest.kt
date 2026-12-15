@@ -12,6 +12,7 @@ class UpdatePolicyTest {
         minimumSupportedVersionCode: Int = 4,
         forceUpdate: Boolean = true,
         publishedAt: String = "2026-12-15T10:30:00Z",
+        sha256: String = "a".repeat(64),
     ) = UpdateManifest(
         schemaVersion = 1,
         applicationId = "com.oneclick.locationfinder",
@@ -23,7 +24,7 @@ class UpdatePolicyTest {
         releaseNotes = "Notes",
         apkUrl = "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/" +
             "v3.2.0/Plusnet-Map-Location-v3.2.0.apk",
-        sha256 = "a".repeat(64),
+        sha256 = sha256,
         publishedAt = publishedAt,
     )
 
@@ -78,6 +79,19 @@ class UpdatePolicyTest {
         val future = manifest(publishedAt = "2099-01-01T00:00:00Z")
         assertTrue(UpdatePolicy.isExpiredOrFutureDated(future, now))
         assertFalse(UpdatePolicy.isExpiredOrFutureDated(manifest(), now))
+    }
+
+    @Test
+    fun `placeholder manifest is always up to date never a gate`() {
+        val placeholder = manifest(
+            latestVersionCode = 99,
+            minimumSupportedVersionCode = 99,
+            forceUpdate = true,
+            sha256 = "0".repeat(64),
+        )
+        assertEquals(UpdateDecision.UP_TO_DATE, UpdatePolicy.decide(1, placeholder))
+        assertEquals(UpdateDecision.UP_TO_DATE, UpdatePolicy.decide(5, placeholder))
+        assertFalse(UpdatePolicy.isMandatoryGateRequired(1, placeholder))
     }
 
     @Test

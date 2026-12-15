@@ -15,6 +15,7 @@ object Validation {
     const val MAX_NOTES_LENGTH = 10_000
     const val MAX_CATEGORY_LENGTH = 60
     const val MAX_ADDRESS_LENGTH = 500
+    const val MAX_PHONE_LENGTH = 32
 
     fun newId(): String = UUID.randomUUID().toString()
 
@@ -49,6 +50,63 @@ object Validation {
         return trimmed
     }
 
+    private fun isPhoneChar(ch: Char): Boolean =
+        ch.isDigit() || ch == '+' || ch == '-' || ch == ' ' || ch == '(' || ch == ')'
+
+    /**
+     * Strip anything that cannot appear in a display phone number (letters,
+     * punctuation, control chars), capped at [MAX_PHONE_LENGTH]. Used for
+     * live form input filtering and for tolerant backup imports — never throws.
+     * A `+` is kept only as the first character.
+     */
+    fun sanitizePhone(value: String): String {
+        val trimmed = value.trim()
+        val out = StringBuilder(minOf(trimmed.length, MAX_PHONE_LENGTH))
+        trimmed.forEachIndexed { index, ch ->
+            if (out.length >= MAX_PHONE_LENGTH) return@forEachIndexed
+            when {
+                ch.isDigit() || ch == '-' || ch == ' ' || ch == '(' || ch == ')' -> out.append(ch)
+                ch == '+' && index == 0 -> out.append(ch)
+            }
+        }
+        return out.toString().trim()
+    }
+
+    /**
+     * Validate an optional phone number at the repository boundary.
+     * Blank stays blank (the field is optional). Non-blank values must be
+     * ≤[MAX_PHONE_LENGTH] chars, use only digits/`+`/`-`/spaces/parentheses,
+     * carry `+` at most once as the first character, and contain ≥3 digits.
+     * Returns the trimmed display value (formatting preserved).
+     */
+    fun validatePhone(value: String): String {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return ""
+        require(trimmed.length <= MAX_PHONE_LENGTH) {
+            "Phone number must be $MAX_PHONE_LENGTH characters or fewer."
+        }
+        require(trimmed.all(::isPhoneChar)) { "Phone number has invalid characters." }
+        require(trimmed.count { it == '+' } <= 1 && (!trimmed.contains('+') || trimmed.first() == '+')) {
+            "Phone number has a misplaced '+'."
+        }
+        require(trimmed.count { it.isDigit() } >= 3) { "Phone number is too short." }
+        return trimmed
+    }
+
+    /** Digits only — the comparable core of a phone number for search/dial. */
+    fun phoneDigits(value: String): String = value.filter { it.isDigit() }
+
+    /**
+     * `tel:`-safe form for [android.content.Intent.ACTION_DIAL]: an optional
+     * leading `+` followed by digits only (spaces/dashes/parens removed), so
+     * formatting characters can never break the dialer URI.
+     */
+    fun dialablePhone(value: String): String {
+        val trimmed = sanitizePhone(value)
+        val prefix = if (trimmed.startsWith('+')) "+" else ""
+        return prefix + phoneDigits(trimmed)
+    }
+
     /**
      * Escape a user query for a SQL `LIKE … ESCAPE '\'` pattern so `%`, `_`
      * and `\` typed by the user match literally instead of acting as
@@ -72,13 +130,22 @@ object Validation {
         notes: String,
         category: String,
         query: String,
+        phone: String = "",
     ): Boolean {
         val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) return false
+        // Phone: match the raw query against the stored display form AND the
+        // digits-only core, so "01712", "01712-3" and "+880 1712" all find it.
+        val queryDigits = phoneDigits(q)
+        val phoneHit = phone.isNotBlank() && (
+            q in phone.trim().lowercase(Locale.ROOT) ||
+                (queryDigits.isNotEmpty() && queryDigits in phoneDigits(phone))
+            )
         return q in normalizeName(name).lowercase(Locale.ROOT) ||
             q in address.trim().lowercase(Locale.ROOT) ||
             q in notes.trim().lowercase(Locale.ROOT) ||
-            q in category.trim().lowercase(Locale.ROOT)
+            q in category.trim().lowercase(Locale.ROOT) ||
+            phoneHit
     }
 
     /** Stable key at display precision (6 decimals ≈ 11 cm), as in v2. */

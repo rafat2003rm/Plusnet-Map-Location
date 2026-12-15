@@ -40,6 +40,14 @@ data class CustomerLocationEntity(
     val createdAt: Long,
     /** Epoch ms of the last edit. */
     val updatedAt: Long,
+    /**
+     * Optional customer phone number (schema v2, `MIGRATION_1_2`).
+     * `""` when never provided — including every pre-v2 record. Display form
+     * only (digits/`+`/`-`/spaces/parentheses, ≤32 chars); dialling uses
+     * [com.oneclick.locationfinder.core.common.Validation.dialablePhone].
+     * Declared last with a default so existing constructions stay compatible.
+     */
+    val phone: String = "",
 ) {
     val isNamed: Boolean get() = !isDraft && name.isNotBlank()
 }

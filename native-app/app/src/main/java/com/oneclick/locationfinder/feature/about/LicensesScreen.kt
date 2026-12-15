@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
 
@@ -35,6 +33,8 @@ private data class LicenseEntry(
     val description: String,
     val url: String? = null,
 )
+
+private const val ITEM_TYPE_LICENSE = "license"
 
 /**
  * Open Source Licenses: every bundled component and data source with its
@@ -104,64 +104,61 @@ fun LicensesScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp, top = contentPadding.calculateTopPadding() + 12.dp,
+            start = 16.dp,
+            end = 16.dp,
+            top = contentPadding.calculateTopPadding() + 12.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
     ) {
-        items(entries, key = { it.title }) { entry ->
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        items(
+            items = entries,
+            key = { it.title },
+            contentType = { ITEM_TYPE_LICENSE },
+        ) { entry ->
+            AppCard(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(bottom = 10.dp)
                     .then(
                         if (entry.url != null) {
-                            Modifier.clickable {
-                                Intents.openUrl(context, entry.url)
-                            }
+                            Modifier.clickable { Intents.openUrl(context, entry.url) }
                         } else {
                             Modifier
                         },
                     ),
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            entry.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (entry.url != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
                         )
-                        if (entry.url != null) {
-                            Icon(
-                                Icons.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        entry.license,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        entry.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = entry.license,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = entry.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        item {
+        item(key = "privacy-footer", contentType = "footer") {
             Spacer(Modifier.height(4.dp))
             Text(
-                strings.privacyNote,
+                text = strings.privacyNote,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),

@@ -31,6 +31,7 @@ interface CustomerLocationDao {
                OR notes LIKE '%' || :query || '%' ESCAPE '\'
                OR category LIKE '%' || :query || '%' ESCAPE '\'
                OR address LIKE '%' || :query || '%' ESCAPE '\'
+               OR phone LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(latitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(longitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY createdAt DESC
@@ -50,6 +51,7 @@ interface CustomerLocationDao {
                OR notes LIKE '%' || :query || '%' ESCAPE '\'
                OR category LIKE '%' || :query || '%' ESCAPE '\'
                OR address LIKE '%' || :query || '%' ESCAPE '\'
+               OR phone LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(latitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(longitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY createdAt ASC
@@ -96,19 +98,20 @@ interface CustomerLocationDao {
     /** Name a draft (or rename any record) without touching coordinates. */
     @Query(
         "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
-            "isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
+            "phone = :phone, isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
     )
     suspend fun completeDraft(
         id: String,
         name: String,
         notes: String,
         category: String,
+        phone: String,
         updatedAt: Long,
     )
 
     @Query(
         "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
-            "address = :address, isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
+            "address = :address, phone = :phone, isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
     )
     suspend fun updateDetails(
         id: String,
@@ -116,6 +119,7 @@ interface CustomerLocationDao {
         notes: String,
         category: String,
         address: String,
+        phone: String,
         updatedAt: Long,
     )
 

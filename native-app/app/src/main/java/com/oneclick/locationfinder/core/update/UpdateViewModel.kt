@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.oneclick.locationfinder.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 data class UpdateUiState(
     val isChecking: Boolean = false,
@@ -22,13 +24,23 @@ data class UpdateUiState(
     val fromCache: Boolean = false,
     /** Null when the last check/download succeeded or has not run yet. */
     val error: UpdateError? = null,
+    /**
+     * Short non-sensitive diagnostic for [error] (exception class name or
+     * "HTTP <status>"), rendered subtly on error states so a real-device
+     * failure is diagnosable instead of a blind "Something went wrong".
+     */
+    val errorDetail: String? = null,
     val isDownloading: Boolean = false,
     val downloadProgress: Float? = null,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = 0L,
     val isVerifying: Boolean = false,
     /** Verified APK ready for the system installer; null until verification passes. */
     val verifiedApk: File? = null,
     /** VersionCode of an optional update the user chose to skip this time. */
     val skippedOptionalVersionCode: Int = -1,
+    /** Epoch ms of the last successful manifest fetch (0 = never checked successfully). */
+    val lastCheckedAtMs: Long = 0L,
 ) {
     val isMandatoryGateVisible: Boolean
         get() = decision == UpdateDecision.MANDATORY_UPDATE_REQUIRED
@@ -36,6 +48,7 @@ data class UpdateUiState(
     val isOptionalDialogVisible: Boolean
         get() = decision == UpdateDecision.OPTIONAL_UPDATE_AVAILABLE &&
             manifest != null &&
+            !UpdateManifestParser.isPlaceholder(manifest) &&
             manifest.latestVersionCode != skippedOptionalVersionCode
 }
 
@@ -49,6 +62,13 @@ data class UpdateUiState(
  * never blocks local use; offline with a cached mandatory manifest does.
  *
  * No customer data is involved at any step.
+ *
+ * Threading (v3.2.3): this VM runs in `viewModelScope`
+ * (`Dispatchers.Main.immediate`), so *every* blocking operation is pushed
+ * off the main thread — manifest check via the repository's internal
+ * IO hop, downloads/verification via `withContext(Dispatchers.IO)`, and
+ * even the init-time SharedPreferences read (which otherwise loads the
+ * prefs file from disk on Main during construction).
  */
 class UpdateViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -60,9 +80,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private val updatePrefs = appContext
         .getSharedPreferences("update_prefs", Context.MODE_PRIVATE)
 
-    private val _state = MutableStateFlow(
-        UpdateUiState(skippedOptionalVersionCode = skippedVersionCode()),
-    )
+    private val _state = MutableStateFlow(UpdateUiState())
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     val installedVersionCode: Int = BuildConfig.VERSION_CODE
@@ -71,6 +89,18 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
     private var startupChecked = false
+
+    init {
+        // First access to SharedPreferences loads the file from disk — do
+        // it off the main thread, never during ViewModel construction.
+        viewModelScope.launch(Dispatchers.IO) {
+            val skipped = updatePrefs.getInt(KEY_SKIPPED_OPTIONAL_VERSION_CODE, -1)
+            val lastChecked = repository.lastFetchedAtMs()
+            _state.update {
+                it.copy(skippedOptionalVersionCode = skipped, lastCheckedAtMs = lastChecked)
+            }
+        }
+    }
 
     fun checkOnStartup() {
         if (startupChecked) return
@@ -97,14 +127,37 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(isChecking = true) }
             val result = try {
                 check()
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: UpdateHttpException) {
+                UpdateLog.e("Check failed with HTTP status ${e.statusCode}", e)
+                UpdateCheckResult(
+                    decision = _state.value.decision,
+                    manifest = _state.value.manifest,
+                    fromCache = true,
+                    error = UpdateRepository.httpErrorForCode(e.statusCode),
+                    errorDetail = "HTTP ${e.statusCode}",
+                )
+            } catch (e: IOException) {
+                UpdateLog.e("Check failed at the transport layer", e)
                 UpdateCheckResult(
                     decision = _state.value.decision,
                     manifest = _state.value.manifest,
                     fromCache = true,
                     error = UpdateError.NETWORK_OFFLINE,
+                    errorDetail = UpdateRepository.diagnosticText(e),
+                )
+            } catch (e: Exception) {
+                UpdateLog.e("Check failed unexpectedly", e)
+                UpdateCheckResult(
+                    decision = _state.value.decision,
+                    manifest = _state.value.manifest,
+                    fromCache = true,
+                    error = UpdateError.UNKNOWN,
+                    errorDetail = UpdateRepository.diagnosticText(e),
                 )
             }
+            val lastChecked = repository.lastFetchedAtMs()
             _state.update { current ->
                 current.copy(
                     isChecking = false,
@@ -112,6 +165,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     manifest = result.manifest ?: current.manifest?.takeIf { result.fromCache },
                     fromCache = result.fromCache,
                     error = result.error,
+                    errorDetail = result.errorDetail,
+                    lastCheckedAtMs = lastChecked,
                 )
             }
         }
@@ -129,40 +184,108 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
     fun startDownload() {
         val manifest = _state.value.manifest ?: return
+        // Defence in depth: the placeholder manifest must never reach the
+        // downloader (policy already decides UP_TO_DATE for it, and the
+        // verifier would reject its all-zero checksum anyway).
+        if (UpdateManifestParser.isPlaceholder(manifest)) {
+            _state.update { it.copy(error = UpdateError.INVALID_MANIFEST) }
+            return
+        }
         if (downloadJob?.isActive == true) return
-        val destination = File(
-            File(appContext.cacheDir, "updates").apply { mkdirs() },
-            UpdateManifestParser.apkFileName(manifest.releaseTag),
-        )
         downloadJob = viewModelScope.launch {
+            // mkdirs touches disk — keep it off the main thread.
+            val destination = withContext(Dispatchers.IO) {
+                File(
+                    File(appContext.cacheDir, "updates").apply { mkdirs() },
+                    UpdateManifestParser.apkFileName(manifest.releaseTag),
+                )
+            }
             _state.update {
                 it.copy(
                     isDownloading = true,
                     isVerifying = false,
                     downloadProgress = null,
+                    bytesDownloaded = 0L,
+                    totalBytes = 0L,
                     verifiedApk = null,
                     error = null,
+                    errorDetail = null,
                 )
             }
             val downloaded = try {
                 downloader.download(manifest.apkUrl, destination) { progress ->
-                    _state.update { it.copy(downloadProgress = progress) }
+                    _state.update {
+                        it.copy(
+                            downloadProgress = progress.fraction,
+                            bytesDownloaded = progress.bytesDownloaded,
+                            totalBytes = progress.totalBytes,
+                        )
+                    }
                 }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
                 _state.update {
                     it.copy(
                         isDownloading = false,
                         isVerifying = false,
                         downloadProgress = null,
+                        bytesDownloaded = 0L,
+                        totalBytes = 0L,
+                    )
+                }
+                throw e
+            } catch (e: UpdateHttpException) {
+                UpdateLog.e("APK download failed with HTTP status ${e.statusCode}", e)
+                _state.update {
+                    it.copy(
+                        isDownloading = false,
+                        isVerifying = false,
+                        downloadProgress = null,
+                        bytesDownloaded = 0L,
+                        totalBytes = 0L,
+                        error = UpdateRepository.httpErrorForCode(e.statusCode),
+                        errorDetail = "HTTP ${e.statusCode}",
+                    )
+                }
+                return@launch
+            } catch (e: Exception) {
+                UpdateLog.e("APK download failed unexpectedly", e)
+                _state.update {
+                    it.copy(
+                        isDownloading = false,
+                        isVerifying = false,
+                        downloadProgress = null,
+                        bytesDownloaded = 0L,
+                        totalBytes = 0L,
                         error = UpdateError.DOWNLOAD_FAILED,
+                        errorDetail = UpdateRepository.diagnosticText(e),
                     )
                 }
                 return@launch
             }
 
             _state.update { it.copy(isDownloading = false, isVerifying = true) }
-            val verification = withContext(Dispatchers.IO) {
-                ApkVerifier.verifyDownloadedApk(appContext, downloaded, manifest)
+            // PackageManager archive parsing can throw runtime exceptions on
+            // malformed files; without this catch they would escape the
+            // coroutine unmapped and crash the app instead of surfacing an
+            // error state (v3.2.3 hardening).
+            val verification = try {
+                withContext(Dispatchers.IO) {
+                    ApkVerifier.verifyDownloadedApk(appContext, downloaded, manifest)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UpdateLog.e("APK verification threw unexpectedly", e)
+                _state.update {
+                    it.copy(
+                        isVerifying = false,
+                        verifiedApk = null,
+                        error = UpdateError.INVALID_APK,
+                        errorDetail = UpdateRepository.diagnosticText(e),
+                    )
+                }
+                withContext(Dispatchers.IO) { downloaded.delete() }
+                return@launch
             }
             _state.update { current ->
                 when (verification) {
@@ -170,6 +293,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                         isVerifying = false,
                         verifiedApk = downloaded,
                         error = null,
+                        errorDetail = null,
                     )
                     is VerificationResult.Failed -> current.copy(
                         isVerifying = false,
@@ -180,7 +304,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (verification !is VerificationResult.Ok) {
                 // Never leave an unverified APK around to be picked up later.
-                downloaded.delete()
+                withContext(Dispatchers.IO) { downloaded.delete() }
             }
         }
     }
@@ -197,16 +321,19 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         downloadJob?.cancel()
         downloadJob = null
         _state.update {
-            it.copy(isDownloading = false, isVerifying = false, downloadProgress = null)
+            it.copy(
+                isDownloading = false,
+                isVerifying = false,
+                downloadProgress = null,
+                bytesDownloaded = 0L,
+                totalBytes = 0L,
+            )
         }
     }
 
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
-
-    private fun skippedVersionCode(): Int =
-        updatePrefs.getInt(KEY_SKIPPED_OPTIONAL_VERSION_CODE, -1)
 
     companion object {
         private const val KEY_SKIPPED_OPTIONAL_VERSION_CODE = "skipped_optional_version_code"

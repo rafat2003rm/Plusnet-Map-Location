@@ -13,12 +13,20 @@ cd native-app
 | Suite | Covers |
 |---|---|
 | `ValidationTest`, `CsvExporterTest`, `BestFixSelectorTest`, `CustomerRepositoryTest` (fake DAO), `BackupSerializerTest`, `MiniJsonTest`, `NominatimTest`, `MapProviderConfigTest` | Pre-existing native guarantees: draft-first persistence, coordinate validation, CSV spec/formula guard, best-fix rules, backup round-trips incl. legacy formats. |
-| `UpdateManifestTest` | Valid manifest parses; wrong applicationId, malformed JSON, unsupported schemaVersion, non-semver name, tag mismatch, min>latest, bad checksum, HTTP/untrusted/wrong-tag APK URLs and malformed `publishedAt` all rejected; trusted URL + manifest URL constants pinned. |
+| `UpdateManifestTest` | Valid manifest parses; wrong applicationId, malformed JSON, unsupported schemaVersion, non-semver name, tag mismatch, min>latest, bad checksum, HTTP/untrusted/wrong-tag APK URLs and malformed `publishedAt` all rejected; trusted URL + manifest URL constants pinned. v3.2.3: verbatim live placeholder `version.json` parses and decides `UP_TO_DATE` for versionCode 7 (and 6) without throwing. |
+| `UpdateRepositoryTest` (v3.2.3) | Dispatcher offload: fetch + cache never run on the caller thread when Main-bound; `CancellationException` propagates instead of becoming `UNKNOWN`; corrupted cached manifests are ignored; `errorDetail` is populated (`HTTP 503`, `IllegalStateException`, `IOException`) and `diagnosticText` is class-name-only. |
+| `UpdateChangelogTest` (v3.2.3) | `-`/`*`/`•` lines become bullets, plain lines become paragraphs, mixed order preserved, blank/lone markers dropped, Bangla survives, CRLF == LF, null/blank notes yield an empty list. |
 | `UpdatePolicyTest` | Mandatory gate iff `forceUpdate && installed < minimum`; no gate at/above minimum; optional when above minimum but behind latest; `forceUpdate=false` stays optional; older/equal manifests never force (no downgrade); >48h future-dated manifests rejected; per-version optional skip. |
-| `UpdateCheckerTest` (fakes, no network) | Newer mandatory release gates an old install; already-updated install ungated; invalid/wrong-appId manifests fall back to no-gate; offline with **no cache** allows local use (`NETWORK_OFFLINE`, ungated); offline with a previously validated mandatory manifest **keeps the gate from cache**; successful fetches are cached. |
+| `UpdateCheckerTest` (fakes, no network) | Newer mandatory release gates an old install; already-updated install ungated; invalid/wrong-appId manifests fall back to no-gate; offline with **no cache** allows local use (`NETWORK_OFFLINE`, ungated); offline with a previously validated mandatory manifest **keeps the gate from cache**; successful fetches are cached. v3.2.2: HTTP 404 → `MANIFEST_NOT_AVAILABLE` and 503 → `HTTP_ERROR` (both distinct from offline); unexpected exceptions → `UNKNOWN`; the all-zero placeholder (installed-newer, newer+forced, and far-future `publishedAt` shapes) is cleanly UP_TO_DATE with no error and never gates, while a real future-dated manifest stays `INVALID_MANIFEST`. `UpdateManifestTest`/`UpdatePolicyTest` cover placeholder recognition and the never-gate policy. |
 | `ApkVerifierTest` | SHA-256 known vector (`"abc"`) and file hashing; checksum case-insensitivity/mismatch; signing-fingerprint normalisation (colons/case) and mismatch detection (incl. the v3.1.0 debug-cert fingerprint as a fixture). |
 | `SearchQueryTest` (v3.2.1) | `escapeForLike` escapes `%`/`_`/`\` so typed wildcards match literally; the offline map/home predicate `matchesCustomerQuery` is partial + case-insensitive over name and saved address (also notes/category), rejects blank queries. |
 | `CustomerRepositoryTest` (extended v3.2.1) | Partial case-insensitive Room search by name fragment (Home search), newest-first ordering; pre-existing draft-first persistence, coordinate validation and import-merge guarantees unchanged. |
+| `AppDatabaseMigrationTest` (v3.2.4) | Room schema v2 contract: `@Database(version = 2)` pinned in source, `MIGRATION_1_2` start/end versions (1→2), exact `ALTER TABLE … ADD COLUMN phone TEXT NOT NULL DEFAULT ''` SQL (no DROP/CREATE — rows survive), entity `phone` defaults to `""`. JVM-level contract test; a real on-device SQLite upgrade still needs a device/emulator run. |
+| `ValidationTest` phone cases (v3.2.4) | Optional blank phone; BD/international display formats accepted; junk/misplaced `+`/too-short/too-long rejected; `sanitizePhone` keeps only phone characters; `dialablePhone` yields `tel:`-safe form; search matches phone by display form and digits-only. |
+| `CsvExporterTest` phone cases (v3.2.4) | `Phone Number` column after Customer Name; values exported, `+`-leading numbers formula-neutralised (`'+880…`), missing phone renders an empty field. |
+| `BackupSerializerTest` phone cases (v3.2.4) | `phone` round-trips in plain + encrypted backups; verbatim pre-v3.2.4 backup (no `phone` key) imports with `phone = ""`. |
+| `WeeklyActivityTest` (v3.2.4) | 7 local day-starts ending today; counts bucket today/yesterday/window-edge correctly, ignore out-of-window/future records; empty input yields seven zeros. |
+| `MapProviderConfigTest` (v3.2.4) | CARTO Voyager (Street) + Dark Matter URLs pinned; satellite style JSON layers Esri imagery below CARTO labels, attribution mentions Esri, no Google endpoints. |
 
 The release workflow runs `testDebugUnitTest` + `lintRelease` before it
 will sign or publish anything. A local green run is **not** a hosted-run
@@ -28,7 +36,7 @@ proof — reports must say which ran.
 
 | Scenario | Automated | Manual/device still needed |
 |---|---|---|
-| Newer optional release | Policy + checker tests | Dialog appears, "Later" skips exactly that version |
+| Newer optional release | Policy + checker tests | Bottom sheet appears with version pill + changelog card, "Later" skips exactly that version |
 | Newer mandatory release | Policy + checker tests | Gate replaces UI, Back blocked, no dismiss |
 | Already-updated install | Policy + checker tests | — |
 | Invalid JSON manifest | Parser + checker tests | — |
@@ -45,11 +53,12 @@ proof — reports must say which ran.
 1. Fresh install of the candidate; airplane mode: capture, save, search,
    PDF/CSV, backup all work; no update modal appears.
 2. Online launch: update check completes silently when current.
-3. Publish/point at a test manifest: optional version → dialog with
-   release notes; "Later" dismisses and stays dismissed for that version;
-   Settings → Check for updates re-offers manually.
-4. Mandatory version → gate appears at launch with current/new version +
-   notes; Back does nothing; no other UI reachable.
+3. Publish/point at a test manifest: optional version → bottom sheet with
+   version pill + structured changelog bullets; "Later" dismisses and stays
+   dismissed for that version; Settings → Check for updates re-offers manually
+   and shows last-checked time / subtle diagnostic on failure.
+4. Mandatory version → gate appears at launch with version pill + changelog
+   card; Back does nothing; no other UI reachable.
 5. Download with progress; interrupt network → error + Retry; reconnect →
    download completes, verification succeeds, Install button appears.
 6. With installs disallowed: guidance opens Settings; return → Install

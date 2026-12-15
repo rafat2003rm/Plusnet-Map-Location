@@ -8,11 +8,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -22,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -33,37 +40,43 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.oneclick.locationfinder.R
 import com.oneclick.locationfinder.app.CaptureFailure
 import com.oneclick.locationfinder.app.CaptureUiState
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.update.UpdateViewModel
 import com.oneclick.locationfinder.feature.about.AboutScreen
 import com.oneclick.locationfinder.feature.about.LicensesScreen
 import com.oneclick.locationfinder.feature.capture.CaptureNameSheet
 import com.oneclick.locationfinder.feature.customers.SavedScreen
 import com.oneclick.locationfinder.feature.home.HomeScreen
 import com.oneclick.locationfinder.feature.map.MapScreen
-import com.oneclick.locationfinder.core.update.UpdateViewModel
 import com.oneclick.locationfinder.feature.reports.ExportScreen
 import com.oneclick.locationfinder.feature.settings.SettingsScreen
 import com.oneclick.locationfinder.feature.update.MandatoryUpdateScreen
-import com.oneclick.locationfinder.feature.update.OptionalUpdateDialog
+import com.oneclick.locationfinder.feature.update.OptionalUpdateSheet
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.stringsFor
 
@@ -80,37 +93,42 @@ private object Routes {
 private val DETAIL_ROUTES = setOf(Routes.SETTINGS, Routes.ABOUT, Routes.LICENSES)
 
 /**
- * App shell: Material 3 scaffold with a lightweight top bar (settings in the
- * actions), native bottom navigation (Home / Map / Saved / Export) and the
- * global capture overlays — locating dialog, low-accuracy warning and the
- * customer-name bottom sheet — so capture works from the Home tab and the
- * resulting draft appears everywhere instantly via Room flows.
+ * App shell: Material 3 scaffold with a lightweight top bar (brand mark +
+ * app name, settings in the actions), native bottom navigation (Home / Map /
+ * Saved / Export) and the global capture overlays — locating dialog,
+ * low-accuracy warning and the customer-name bottom sheet — so capture works
+ * from the Home tab and the resulting draft appears everywhere instantly via
+ * Room flows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     val context = LocalContext.current
-    val language by viewModel.language.collectAsState()
-    val themeMode by viewModel.themeMode.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val strings = stringsFor(language)
     val locale = Intents.localeFor(language.code)
     val stringsState by rememberUpdatedState(strings)
 
-    val customers by viewModel.customersNewestFirst.collectAsState()
-    val drafts by viewModel.drafts.collectAsState()
-    val totalCount by viewModel.totalCount.collectAsState()
-    val todayCount by viewModel.todayCount.collectAsState()
-    val captureState by viewModel.captureState.collectAsState()
-    val updateState by updateViewModel.state.collectAsState()
+    val customers by viewModel.customersNewestFirst.collectAsStateWithLifecycle()
+    val drafts by viewModel.drafts.collectAsStateWithLifecycle()
+    val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
+    val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
+    val captureState by viewModel.captureState.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
 
     // Update checks: fresh on startup, throttled recheck on foreground.
     // A verified mandatory manifest gates the whole UI below; a failed
     // check with no cached manifest never blocks offline local use.
     LaunchedEffect(Unit) { updateViewModel.checkOnStartup() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, updateViewModel) {
+    DisposableEffect(lifecycleOwner, updateViewModel, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) updateViewModel.onForeground()
+            when (event) {
+                Lifecycle.Event.ON_START -> updateViewModel.onForeground()
+                Lifecycle.Event.ON_RESUME -> viewModel.refreshLocationStatus()
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -143,6 +161,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
+    val isDetailRoute = currentRoute in DETAIL_ROUTES
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
 
@@ -162,26 +181,37 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
 
     Scaffold(
         topBar = {
-            val isDetailRoute = currentRoute == Routes.SETTINGS ||
-                currentRoute == Routes.ABOUT ||
-                currentRoute == Routes.LICENSES
             TopAppBar(
                 title = {
-                    Text(
-                        text = when (currentRoute) {
-                            Routes.SETTINGS -> strings.settingsTitle
-                            Routes.ABOUT -> strings.aboutTitle
-                            Routes.LICENSES -> strings.licensesTitle
-                            else -> strings.appName
-                        },
-                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!isDetailRoute) {
+                            Image(
+                                painter = painterResource(R.drawable.brand_logo),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(
+                            text = when (currentRoute) {
+                                Routes.SETTINGS -> strings.settingsTitle
+                                Routes.ABOUT -> strings.aboutTitle
+                                Routes.LICENSES -> strings.licensesTitle
+                                else -> strings.appName
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 },
                 navigationIcon = {
                     if (isDetailRoute) {
                         IconButton(onClick = { navController.popBackStack() }) {
                             Icon(
-                                Icons.Filled.ArrowBack,
+                                Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = strings.cancel,
                             )
                         }
@@ -201,15 +231,12 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             )
         },
         bottomBar = {
-            val isDetailRoute = currentRoute == Routes.SETTINGS ||
-                currentRoute == Routes.ABOUT ||
-                currentRoute == Routes.LICENSES
             if (!isDetailRoute) {
                 NavigationBar {
                     val items = listOf(
                         Triple(Routes.HOME, strings.tabHome, Icons.Filled.Home),
                         Triple(Routes.MAP, strings.tabMap, Icons.Filled.Place),
-                        Triple(Routes.SAVED, strings.tabSaved, Icons.Filled.List),
+                        Triple(Routes.SAVED, strings.tabSaved, Icons.AutoMirrored.Filled.List),
                         Triple(Routes.EXPORT, strings.tabExport, Icons.Filled.Share),
                     )
                     items.forEach { (route, label, icon) ->
@@ -225,7 +252,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                                 }
                             },
                             icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -244,27 +271,29 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                 if (reducedMotion) {
                     EnterTransition.None
                 } else if (targetState.destination.route in DETAIL_ROUTES) {
-                    fadeIn(animationSpec = tween(200)) +
-                        slideInHorizontally(animationSpec = tween(260)) { it / 3 }
+                    fadeIn(animationSpec = tween(180)) +
+                        slideInHorizontally(animationSpec = tween(220)) { it / 4 }
                 } else {
-                    fadeIn(animationSpec = tween(200)) +
-                        slideInHorizontally(animationSpec = tween(220)) { it / 8 }
+                    // Fast, crisp 150–180 ms tab switch with minimal slide so
+                    // bottom-nav navigation feels snappy on low-end devices.
+                    fadeIn(animationSpec = tween(150)) +
+                        slideInHorizontally(animationSpec = tween(180)) { it / 12 }
                 }
             },
             exitTransition = {
                 if (reducedMotion) {
                     ExitTransition.None
                 } else {
-                    fadeOut(animationSpec = tween(160)) +
-                        slideOutHorizontally(animationSpec = tween(200)) { -it / 8 }
+                    fadeOut(animationSpec = tween(140)) +
+                        slideOutHorizontally(animationSpec = tween(160)) { -it / 12 }
                 }
             },
             popEnterTransition = {
                 if (reducedMotion) {
                     EnterTransition.None
                 } else {
-                    fadeIn(animationSpec = tween(200)) +
-                        slideInHorizontally(animationSpec = tween(220)) { -it / 8 }
+                    fadeIn(animationSpec = tween(150)) +
+                        slideInHorizontally(animationSpec = tween(180)) { -it / 12 }
                 }
             },
             popExitTransition = {
@@ -272,10 +301,10 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     ExitTransition.None
                 } else if (initialState.destination.route in DETAIL_ROUTES) {
                     fadeOut(animationSpec = tween(160)) +
-                        slideOutHorizontally(animationSpec = tween(260)) { it / 3 }
+                        slideOutHorizontally(animationSpec = tween(220)) { it / 4 }
                 } else {
-                    fadeOut(animationSpec = tween(160)) +
-                        slideOutHorizontally(animationSpec = tween(200)) { it / 8 }
+                    fadeOut(animationSpec = tween(140)) +
+                        slideOutHorizontally(animationSpec = tween(160)) { it / 12 }
                 }
             },
         ) {
@@ -293,6 +322,14 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                 )
             }
             composable(Routes.MAP) {
+                // Resolved darkness: SYSTEM follows the device, LIGHT/DARK pin it.
+                // Street mode uses the Dark Matter basemap whenever this is true.
+                val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+                val darkMode = when (themeMode) {
+                    com.oneclick.locationfinder.core.preferences.ThemeMode.SYSTEM -> systemDark
+                    com.oneclick.locationfinder.core.preferences.ThemeMode.LIGHT -> false
+                    com.oneclick.locationfinder.core.preferences.ThemeMode.DARK -> true
+                }
                 MapScreen(
                     strings = strings,
                     locale = locale,
@@ -300,6 +337,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     customers = customers,
                     contentPadding = padding,
                     onMessage = { key -> viewModel.notifyMessage(key) },
+                    darkMode = darkMode,
                 )
             }
             composable(Routes.SAVED) {
@@ -321,6 +359,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     strings = strings,
+                    locale = locale,
                     viewModel = viewModel,
                     language = language,
                     themeMode = themeMode,
@@ -352,9 +391,10 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
 
     // ---- Optional update prompt (skippable; never blocks local use) ----
     if (updateState.isOptionalDialogVisible) {
-        OptionalUpdateDialog(
+        OptionalUpdateSheet(
             strings = strings,
             state = updateState,
+            installedVersionName = updateViewModel.installedVersionName,
             onDownload = { updateViewModel.startDownload() },
             onSkip = { updateViewModel.skipOptionalUpdate() },
             onCancelDownload = { updateViewModel.cancelDownload() },
@@ -375,7 +415,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     ColumnText(
                         text = strings.locatingHint +
                             state.bestAccuracyMeters?.let { acc ->
-                                "\n${strings.accuracyLabel}: ${Format.accuracy(acc)}"
+                                "\n${strings.accuracyLabel}: ${Format.accuracyUi(acc)}"
                             }.orEmpty(),
                     )
                 },
@@ -389,7 +429,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         }
 
         is CaptureUiState.LowAccuracy -> {
-            val accText = Format.accuracy(state.fix.accuracyMeters)
+            val accText = Format.accuracyUi(state.fix.accuracyMeters)
             AlertDialog(
                 onDismissRequest = { viewModel.discardLowAccuracy() },
                 title = { Text(strings.lowAccuracyTitle) },
@@ -424,8 +464,8 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     checkDuplicate = { name ->
                         viewModel.findDuplicate(name, draft.latitude, draft.longitude, draft.id) != null
                     },
-                    onSave = { name, notes, category ->
-                        viewModel.completeDraft(draft.id, name, notes, category) == null
+                    onSave = { name, notes, category, phone ->
+                        viewModel.completeDraft(draft.id, name, notes, category, phone) == null
                     },
                 )
             }

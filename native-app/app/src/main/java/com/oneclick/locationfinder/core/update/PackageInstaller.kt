@@ -55,8 +55,10 @@ class PackageInstaller {
     /**
      * Open the system package installer for [apk] via a FileProvider URI.
      * Callers must have verified the file with [ApkVerifier] first.
+     * Returns false (and logs) if the URI cannot be prepared or no system
+     * installer activity handles the intent, rather than crashing the UI.
      */
-    fun installApk(context: Context, apk: File) {
+    fun installApk(context: Context, apk: File): Boolean = try {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -68,5 +70,9 @@ class PackageInstaller {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+        true
+    } catch (e: Exception) {
+        UpdateLog.e("Unable to launch system package installer", e)
+        false
     }
 }

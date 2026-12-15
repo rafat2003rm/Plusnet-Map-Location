@@ -74,6 +74,62 @@ class ValidationTest {
         assertEquals("±12 m", Format.accuracy(12f))
         assertEquals("12.5 m", Format.accuracy(12.5f, includeSign = false))
         assertEquals("", Format.accuracy(null))
+        // UI variant binds number and unit with non-breaking spaces so "m"
+        // never wraps onto an orphan line.
+        assertEquals("±14.6\u00A0m", Format.accuracyUi(14.6f))
+        assertEquals("±12\u00A0m", Format.accuracyUi(12f))
+        assertEquals("", Format.accuracyUi(null))
+    }
+
+    @Test
+    fun `phone validation is optional blank and accepts bd formats`() {
+        assertEquals("", Validation.validatePhone(""))
+        assertEquals("", Validation.validatePhone("   "))
+        assertEquals("01712-345678", Validation.validatePhone(" 01712-345678 "))
+        assertEquals("+880 1712-345678", Validation.validatePhone("+880 1712-345678"))
+        assertEquals("(02) 1234567", Validation.validatePhone("(02) 1234567"))
+    }
+
+    @Test
+    fun `phone validation rejects junk, misplaced plus, too short and too long`() {
+        assertThrowsIllegal { Validation.validatePhone("01712-ABC") }
+        assertThrowsIllegal { Validation.validatePhone("017+123") }
+        assertThrowsIllegal { Validation.validatePhone("++8801712") }
+        assertThrowsIllegal { Validation.validatePhone("12") }
+        assertThrowsIllegal { Validation.validatePhone("1".repeat(33)) }
+        assertThrowsIllegal { Validation.validatePhone("01712\t345") }
+    }
+
+    @Test
+    fun `phone sanitize keeps only phone characters and dialable form is tel-safe`() {
+        assertEquals("01712-345", Validation.sanitizePhone("call 01712-345!"))
+        assertEquals("+880 (1712)", Validation.sanitizePhone("+880 (1712)"))
+        assertEquals("+88017123456", Validation.dialablePhone("+880 1712-3456"))
+        assertEquals("017123456", Validation.dialablePhone("(01712) 3456"))
+        assertEquals("", Validation.dialablePhone(""))
+        assertEquals("01712345", Validation.phoneDigits("01712-345"))
+    }
+
+    @Test
+    fun `customer search matches phone by display form and by digits`() {
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "Rahim", address = "", notes = "", category = "",
+                query = "01712", phone = "01712-345678",
+            ),
+        )
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "Rahim", address = "", notes = "", category = "",
+                query = "345678", phone = "+880 1712-345678",
+            ),
+        )
+        assertFalse(
+            Validation.matchesCustomerQuery(
+                name = "Rahim", address = "", notes = "", category = "",
+                query = "9999", phone = "01712-345678",
+            ),
+        )
     }
 
     private fun assertThrowsIllegal(block: () -> Unit) {

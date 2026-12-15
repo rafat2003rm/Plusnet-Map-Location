@@ -13,6 +13,7 @@ class BackupSerializerTest {
         name: String = "রহিম ট্রেডার্স",
         lat: Double = 23.810332,
         lng: Double = 90.412518,
+        phone: String = "",
     ) = CustomerLocationEntity(
         id = id,
         name = name,
@@ -26,6 +27,7 @@ class BackupSerializerTest {
         isDraft = false,
         createdAt = 1_700_000_000_000L,
         updatedAt = 1_700_000_100_000L,
+        phone = phone,
     )
 
     @Test
@@ -135,6 +137,30 @@ class BackupSerializerTest {
         } catch (e: BackupParseException) {
             // expected
         }
+    }
+
+    @Test
+    fun `phone round-trips in plain and encrypted backups`() {
+        val original = entity(phone = "+880 1712-345678")
+        val plain = BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1L)
+        assertTrue(plain.contains("\"phone\":\"+880 1712-345678\""))
+        assertEquals("+880 1712-345678", BackupSerializer.parse(plain).locations.single().phone)
+        assertEquals("+880 1712-345678", BackupSerializer.parse(plain).locations.single().toEntity().phone)
+
+        val encrypted = BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1L, password = "pw-12345")
+        assertEquals(
+            "+880 1712-345678",
+            BackupSerializer.parse(encrypted, password = "pw-12345").locations.single().phone,
+        )
+    }
+
+    @Test
+    fun `backups written before phone existed import with empty phone`() {
+        // Verbatim shape of a pre-v3.2.4 (schema v1 era) backup row: no phone key.
+        val legacyJson = """{"app":"plusnet-map-location","version":3,"exportedAt":1700000200000,"kind":"backup","encrypted":false,"locations":[{"id":"a1b2","name":"Rahim","latitude":23.810332,"longitude":90.412518,"accuracyMeters":18,"gpsSource":"gps","address":"","notes":"","category":"","isDraft":false,"createdAt":1700000000000,"updatedAt":1700000000000}]}"""
+        val parsed = BackupSerializer.parse(legacyJson)
+        assertEquals("", parsed.locations.single().phone)
+        assertEquals("", parsed.locations.single().toEntity().phone)
     }
 
     @Test

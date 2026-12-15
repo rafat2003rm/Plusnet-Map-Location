@@ -10,13 +10,24 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
+ * Download progress snapshot for the update UI. [fraction] is 0..1 when
+ * the server sends Content-Length, otherwise null (indeterminate bar);
+ * the byte counters drive the "21.4 MB / 35.6 MB" caption (0 when unknown).
+ */
+data class UpdateDownloadProgress(
+    val fraction: Float?,
+    val bytesDownloaded: Long,
+    val totalBytes: Long,
+)
+
+/**
  * Streaming APK downloader (HTTPS only).
  *
  * Writes to `<destination>.part` first and renames atomically on success,
  * so a cancelled/failed download can never leave a half-written file at
- * the final path. Progress is reported as a 0..1 fraction when the server
- * sends Content-Length, otherwise null (indeterminate). Retry is simply
- * invoking [download] again after a failure.
+ * the final path. Progress is reported as an [UpdateDownloadProgress]
+ * snapshot per chunk. Retry is simply invoking [download] again after a
+ * failure.
  *
  * Callers must verify the file with [ApkVerifier] before any install
  * attempt — this class only transports bytes.
@@ -26,7 +37,7 @@ class ApkDownloader {
     suspend fun download(
         url: String,
         destination: File,
-        onProgress: (Float?) -> Unit = {},
+        onProgress: (UpdateDownloadProgress) -> Unit = {},
     ): File = withContext(Dispatchers.IO) {
         require(url.startsWith("https://")) { "APK downloads must use HTTPS." }
         destination.parentFile?.mkdirs()
@@ -45,7 +56,7 @@ class ApkDownloader {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("APK download failed: HTTP $code")
+            if (code !in 200..299) throw UpdateHttpException(code)
             val total = connection.contentLengthLong.takeIf { it > 0 }
             if (total != null && total > MAX_APK_BYTES) {
                 throw IOException("APK download refused: implausibly large ($total bytes).")
@@ -63,7 +74,13 @@ class ApkDownloader {
                         if (downloaded > MAX_APK_BYTES) {
                             throw IOException("APK download refused: exceeds size limit.")
                         }
-                        onProgress(total?.let { downloaded.toFloat() / it.toFloat() })
+                        onProgress(
+                            UpdateDownloadProgress(
+                                fraction = total?.let { downloaded.toFloat() / it.toFloat() },
+                                bytesDownloaded = downloaded,
+                                totalBytes = total ?: 0L,
+                            ),
+                        )
                     }
                 }
             }

@@ -3,35 +3,21 @@ package com.oneclick.locationfinder.feature.home
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,34 +28,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.oneclick.locationfinder.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.app.CaptureUiState
 import com.oneclick.locationfinder.app.MainViewModel
+import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.permissions.PermissionUtils
-import com.oneclick.locationfinder.feature.customers.CustomerCard
 import com.oneclick.locationfinder.feature.customers.CustomerDetailSheet
+import com.oneclick.locationfinder.feature.customers.CustomerFormSheet
+import com.oneclick.locationfinder.ui.components.AppCard
+import com.oneclick.locationfinder.ui.components.CustomerCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.components.SectionTitle
-import com.oneclick.locationfinder.ui.components.StatCard
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.MessageKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private const val ITEM_TYPE_CARD = "customer_card"
+private const val ITEM_TYPE_SECTION = "section"
+private const val ITEM_TYPE_STATE = "state_card"
+
 /**
- * Home: branding, the one prominent CAPTURE LOCATION action, counters,
- * GPS status, pending drafts and recent customers. Permission and
+ * Home: compact capture hero (no duplicate brand header), offline customer
+ * search, counters, pending drafts and recent customers. Permission and
  * location-services gates live here, right before capture starts.
  */
 @Composable
@@ -85,7 +76,7 @@ fun HomeScreen(
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var showPermissionDialog by remember { mutableStateOf(false) }
     var showCoarseDialog by remember { mutableStateOf(false) }
     var showGpsOffDialog by remember { mutableStateOf(false) }
@@ -93,9 +84,11 @@ fun HomeScreen(
     var customerToDelete by remember { mutableStateOf<CustomerLocationEntity?>(null) }
     var editingCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
 
-    // Home customer search (v3.2.1): queries the local Room database via
-    // searchFlow (partial, case-insensitive LIKE on name/notes/category/
-    // address/coordinates). Fully offline — no network is ever used here.
+    val hasPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
+    val locationOn by viewModel.isLocationEnabled.collectAsStateWithLifecycle()
+
+    // Home customer search: queries the local Room database via searchFlow
+    // (partial, case-insensitive LIKE on name/notes/category/address/coords).
     var homeQuery by rememberSaveable { mutableStateOf("") }
     val trimmedQuery = homeQuery.trim()
     val isSearching = trimmedQuery.isNotEmpty()
@@ -103,7 +96,10 @@ fun HomeScreen(
         viewModel.searchFlow(trimmedQuery, newestFirst = true, fromMillis = 0L, toMillis = Long.MAX_VALUE)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    val recent = remember(customers) { customers.filter { it.isNamed }.take(5) }
+
     fun startIfLocationOn() {
+        viewModel.refreshLocationStatus()
         if (!PermissionUtils.isLocationEnabled(context)) {
             showGpsOffDialog = true
         } else {
@@ -114,6 +110,7 @@ fun HomeScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
+        viewModel.refreshLocationStatus()
         val fine = grants[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
         val coarse = grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
         when {
@@ -132,9 +129,6 @@ fun HomeScreen(
     }
 
     val isLocating = captureState is CaptureUiState.Locating
-    val hasPermission = PermissionUtils.hasAnyLocation(context)
-    val locationOn = PermissionUtils.isLocationEnabled(context)
-    val recent = customers.filter { it.isNamed }.take(5)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -145,33 +139,11 @@ fun HomeScreen(
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
     ) {
-        item {
-            // Brand header — the Plusnet "p" mark.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.drawable.brand_logo),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp)),
-                )
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(strings.appName, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        strings.appTagline,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-
-            // Customer search — immediately visible, works fully offline.
+        item(key = "home-search", contentType = "search_bar") {
             OutlinedTextField(
                 value = homeQuery,
                 onValueChange = { homeQuery = it },
-                placeholder = { Text(strings.homeSearchHint) },
+                placeholder = { Text(strings.homeSearchHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (homeQuery.isNotEmpty()) {
@@ -181,143 +153,66 @@ fun HomeScreen(
                     }
                 },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             )
             Spacer(Modifier.height(12.dp))
+        }
 
-            // GPS status pill
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    when {
-                        isLocating -> CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        !hasPermission -> Icon(
-                            Icons.Filled.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        !locationOn -> Icon(
-                            Icons.Filled.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        else -> Icon(
-                            Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = when {
-                            isLocating -> strings.gpsSearching
-                            !hasPermission -> strings.noPermissionShort
-                            !locationOn -> strings.gpsOffShort
-                            else -> strings.gpsReady
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
+        item(key = "home-hero", contentType = "hero") {
+            HomeCaptureHero(
+                strings = strings,
+                isLocating = isLocating,
+                hasPermission = hasPermission,
+                locationOn = locationOn,
+                totalCount = totalCount,
+                todayCount = todayCount,
+                pendingCount = drafts.size,
+                onCaptureClick = ::onCaptureTapped,
+            )
             Spacer(Modifier.height(16.dp))
+        }
 
-            // THE one-tap action — immediately reachable, thumb-sized.
-            Button(
-                onClick = ::onCaptureTapped,
-                enabled = !isLocating,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 68.dp),
-                shape = RoundedCornerShape(20.dp),
-            ) {
-                if (isLocating) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 3.dp,
-                    )
-                } else {
-                    Icon(
-                        Icons.Filled.Place,
-                        contentDescription = null,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = if (isLocating) strings.capturingLocation else strings.captureLocation,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-
-            // Counters
-            Row(Modifier.fillMaxWidth()) {
-                StatCard(
-                    value = totalCount.toString(),
-                    label = strings.totalSaved,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(10.dp))
-                StatCard(
-                    value = todayCount.toString(),
-                    label = strings.todaysCaptures,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(10.dp))
-                StatCard(
-                    value = drafts.size.toString(),
-                    label = strings.pendingNames,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+        item(key = "home-activity", contentType = "activity_chart") {
+            WeeklyActivityChart(
+                strings = strings,
+                locale = locale,
+                customers = customers,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
         }
 
         if (isSearching) {
-            item { SectionTitle(strings.recentCustomers) }
+            item(key = "search-header", contentType = ITEM_TYPE_SECTION) {
+                SectionTitle(strings.recentCustomers)
+            }
             if (searchResults.isEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text(strings.noResults, style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                strings.searchEmptyHint,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                item(key = "search-empty", contentType = ITEM_TYPE_STATE) {
+                    AppCard {
+                        Text(strings.noResults, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            strings.searchEmptyHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             } else {
-                items(searchResults, key = { "search-${it.id}" }) { customer ->
+                items(
+                    items = searchResults,
+                    key = { "search-${it.id}" },
+                    contentType = { ITEM_TYPE_CARD },
+                ) { customer ->
                     CustomerCard(
                         customer = customer,
                         strings = strings,
                         locale = locale,
+                        compact = true,
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer) },
+                        onCall = { Intents.dial(context, customer.phone) },
                         onAddName = if (customer.isDraft) {
                             { viewModel.openDraftForNaming(customer.id) }
                         } else {
@@ -328,31 +223,35 @@ fun HomeScreen(
                 }
             }
         } else {
-        if (drafts.isNotEmpty()) {
-            item { SectionTitle(strings.pendingDraftsTitle) }
-            items(drafts, key = { "draft-${it.id}" }) { draft ->
-                CustomerCard(
-                    customer = draft,
-                    strings = strings,
-                    locale = locale,
-                    onClick = { selectedCustomer = draft },
-                    onNavigate = { Intents.navigate(context, draft) },
-                    onAddName = { viewModel.openDraftForNaming(draft.id) },
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
+            if (drafts.isNotEmpty()) {
+                item(key = "drafts-header", contentType = ITEM_TYPE_SECTION) {
+                    SectionTitle(strings.pendingDraftsTitle)
+                }
+                items(
+                    items = drafts,
+                    key = { "draft-${it.id}" },
+                    contentType = { ITEM_TYPE_CARD },
+                ) { draft ->
+                    CustomerCard(
+                        customer = draft,
+                        strings = strings,
+                        locale = locale,
+                        compact = true,
+                        onClick = { selectedCustomer = draft },
+                        onNavigate = { Intents.navigate(context, draft) },
+                        onCall = { Intents.dial(context, draft.phone) },
+                        onAddName = { viewModel.openDraftForNaming(draft.id) },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
             }
-        }
 
-        item { SectionTitle(strings.recentCustomers) }
-        if (customers.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(18.dp)) {
+            item(key = "recent-header", contentType = ITEM_TYPE_SECTION) {
+                SectionTitle(strings.recentCustomers)
+            }
+            if (customers.isEmpty()) {
+                item(key = "recent-empty", contentType = ITEM_TYPE_STATE) {
+                    AppCard {
                         Text(strings.noCustomersYet, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -362,30 +261,34 @@ fun HomeScreen(
                         )
                     }
                 }
-            }
-        } else if (recent.isEmpty() && drafts.isNotEmpty()) {
-            // Only drafts so far — nothing named to show yet.
-            item {
-                Text(
-                    strings.noCustomersYet,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-        } else {
-            items(recent, key = { it.id }) { customer ->
-                CustomerCard(
-                    customer = customer,
-                    strings = strings,
-                    locale = locale,
-                    onClick = { selectedCustomer = customer },
-                    onNavigate = { Intents.navigate(context, customer) },
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
+            } else if (recent.isEmpty() && drafts.isNotEmpty()) {
+                item(key = "recent-only-drafts", contentType = ITEM_TYPE_STATE) {
+                    Text(
+                        strings.noCustomersYet,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            } else {
+                items(
+                    items = recent,
+                    key = { it.id },
+                    contentType = { ITEM_TYPE_CARD },
+                ) { customer ->
+                    CustomerCard(
+                        customer = customer,
+                        strings = strings,
+                        locale = locale,
+                        compact = true,
+                        onClick = { selectedCustomer = customer },
+                        onNavigate = { Intents.navigate(context, customer) },
+                        onCall = { Intents.dial(context, customer.phone) },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
             }
         }
-        } // end non-searching branch
     }
 
     selectedCustomer?.let { customer ->
@@ -398,11 +301,7 @@ fun HomeScreen(
             onOpenInMaps = { Intents.openInMaps(context, customer) },
             onCopyCoordinates = {
                 Intents.copyCoordinates(context, customer)
-                Toast.makeText(
-                    context,
-                    strings.message(com.oneclick.locationfinder.ui.strings.MessageKey.COPIED),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
             },
             onEdit = {
                 editingCustomer = customer
@@ -431,22 +330,21 @@ fun HomeScreen(
     }
 
     editingCustomer?.let { customer ->
-        com.oneclick.locationfinder.feature.customers.CustomerFormSheet(
+        CustomerFormSheet(
             strings = strings,
             heading = strings.edit,
-            subline = com.oneclick.locationfinder.core.common.Format.coordinatePair(
-                customer.latitude, customer.longitude,
-            ),
+            subline = Format.coordinatePair(customer.latitude, customer.longitude),
             initialName = customer.name,
             initialNotes = customer.notes,
             initialCategory = customer.category,
             initialAddress = customer.address,
+            initialPhone = customer.phone,
             onDismiss = { editingCustomer = null },
             checkDuplicate = { name ->
                 viewModel.findDuplicate(name, customer.latitude, customer.longitude, customer.id) != null
             },
-            onConfirm = { name, notes, category, address ->
-                viewModel.updateCustomer(customer.id, name, notes, category, address) == null
+            onConfirm = { name, notes, category, address, phone ->
+                viewModel.updateCustomer(customer.id, name, notes, category, address, phone) == null
             },
         )
     }

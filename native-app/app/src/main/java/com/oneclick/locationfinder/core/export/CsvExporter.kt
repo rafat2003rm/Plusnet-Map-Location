@@ -14,14 +14,17 @@ import com.oneclick.locationfinder.core.database.CustomerLocationEntity
  *   negative coordinates keep their minus sign.
  * - Coordinates at fixed 6-decimal precision.
  *
- * Columns (product spec): SL, Customer Name, Latitude, Longitude,
- * GPS Accuracy, Address, Notes, Date, Time.
+ * Columns (product spec): SL, Customer Name, Phone Number, Latitude,
+ * Longitude, GPS Accuracy, Address, Notes, Date, Time. The phone column is
+ * free text, so it gets the same formula-injection neutralisation as names
+ * (a leading `+` would otherwise open a spreadsheet formula).
  */
 object CsvExporter {
 
     val HEADERS: List<String> = listOf(
         "SL",
         "Customer Name",
+        "Phone Number",
         "Latitude",
         "Longitude",
         "GPS Accuracy",
@@ -66,6 +69,7 @@ object CsvExporter {
     private fun rowForRecord(record: CustomerLocationEntity, serial: Int): List<String> = listOf(
         serial.toString(),
         escapeText(record.name),
+        escapeText(record.phone),
         escapeField(Format.coordinate(record.latitude)),
         escapeField(Format.coordinate(record.longitude)),
         escapeField(Format.accuracy(record.accuracyMeters, includeSign = false)),

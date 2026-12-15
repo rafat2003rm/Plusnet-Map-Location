@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon (API 26+): brand-green field + white "p + plus" glyph kept
+     inside the 66dp safe zone. The monochrome layer (API 33+) tints with the
+     system theme accent; it is declared here too so every version folder
+     carries the full foreground/background/monochrome set. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

@@ -17,7 +17,10 @@ import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
 import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.core.preferences.AppPreferences
+import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.core.preferences.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,10 +72,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val addressLookup = AddressLookup()
 
     private val _language = MutableStateFlow(preferences.language)
-    val language: StateFlow<AppLanguage> = _language
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
     private val _themeMode = MutableStateFlow(preferences.themeMode)
-    val themeMode: StateFlow<ThemeMode> = _themeMode
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _mapLayerMode = MutableStateFlow(preferences.mapLayerMode)
+    val mapLayerMode: StateFlow<MapLayerMode> = _mapLayerMode.asStateFlow()
+
+    fun setMapLayerMode(mode: MapLayerMode) {
+        preferences.mapLayerMode = mode
+        _mapLayerMode.value = mode
+    }
+
+    // Hoisted GPS readiness flags — refreshed on lifecycle ON_RESUME and
+    // after permission results so HomeScreen never queries system services
+    // on every recomposition.
+    private val _hasLocationPermission = MutableStateFlow(false)
+    val hasLocationPermission: StateFlow<Boolean> = _hasLocationPermission.asStateFlow()
+
+    private val _isLocationEnabled = MutableStateFlow(false)
+    val isLocationEnabled: StateFlow<Boolean> = _isLocationEnabled.asStateFlow()
+
+    private val _todayStartMs = MutableStateFlow(Format.startOfDay(System.currentTimeMillis()))
+
+    init {
+        refreshLocationStatus()
+    }
+
+    fun refreshLocationStatus() {
+        _hasLocationPermission.value = com.oneclick.locationfinder.core.permissions.PermissionUtils
+            .hasAnyLocation(app)
+        _isLocationEnabled.value = com.oneclick.locationfinder.core.permissions.PermissionUtils
+            .isLocationEnabled(app)
+        val currentStart = Format.startOfDay(System.currentTimeMillis())
+        if (_todayStartMs.value != currentStart) {
+            _todayStartMs.value = currentStart
+        }
+    }
 
     fun setLanguage(language: AppLanguage) {
         preferences.language = language
@@ -96,8 +135,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.observeTotalCount()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val todayCount: StateFlow<Int> =
-        repository.observeCountSince(Format.startOfDay(System.currentTimeMillis()))
+        _todayStartMs
+            .flatMapLatest { since -> repository.observeCountSince(since) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     fun searchFlow(
@@ -190,8 +231,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         name: String,
         notes: String,
         category: String,
+        phone: String = "",
     ): String? = try {
-        repository.completeDraft(draftId, name, notes, category)
+        repository.completeDraft(draftId, name, notes, category, phone)
         _captureState.value = CaptureUiState.Idle
         emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.NAME_SAVED)
         null
@@ -208,8 +250,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notes: String,
         category: String,
         address: String,
+        phone: String = "",
     ): String? = try {
-        repository.updateDetails(id, name, notes, category, address)
+        repository.updateDetails(id, name, notes, category, address, phone)
         emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.UPDATED)
         null
     } catch (e: IllegalArgumentException) {

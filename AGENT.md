@@ -32,7 +32,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.1 (`versionCode 5`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.4 (`versionCode 8`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -41,7 +41,13 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 Official repository: <https://github.com/rafat2003rm/Plusnet-Map-Location>
 (default branch `main`). History timeline: versionCode 1 = v2 web app, 2 = v3.0.0
 native, 3 = v3.1.0 native (MapLibre/OSM, debug-signed test APK), 4 = v3.2.0
-(this file's release system), 5 = v3.2.1 (Plusweb Location rebrand + UI/UX).
+(this file's release system), 5 = v3.2.1 (Plusweb Location rebrand + UI/UX),
+6 = v3.2.2 (update error-state fix, System-default theme, UI polish pass),
+7 = v3.2.3 (permanent auto-updater Main-thread fix + structured changelog UI,
+60fps smoothness pass, surgical UI defect fixes, clean file organization),
+8 = v3.2.4 (new logo/adaptive icons, phone numbers + Room v2
+`MIGRATION_1_2`, long-press copy, CARTO/Esri map layers + clustering,
+7-day Canvas chart, Play Protect hardening).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -71,7 +77,7 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   app/MainViewModel.kt       capture state machine + screen state
   core/
     common/                  Validation, Format (pure, unit-tested)
-    database/                Room entity/DAO/AppDatabase (schema v1)
+    database/                Room entity/DAO/AppDatabase (schema v2)
     data/                    CustomerRepository (all business rules)
     location/                LocationFix, BestFixSelector (pure), LocationProvider
     permissions/             permission helpers
@@ -81,8 +87,9 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
     export/                  CsvExporter (pure), PdfExporter (native)
     backup/                  MiniJson, BackupCrypto, BackupSerializer (pure*)
     update/                  UpdateManifest, UpdatePolicy, UpdateRepository,
-                             UpdateChecker, ApkDownloader, ApkVerifier,
-                             PackageInstaller, UpdateViewModel  (see §7)
+                             UpdateChecker, UpdateChangelog, UpdateLog,
+                             ApkDownloader, ApkVerifier, PackageInstaller,
+                             UpdateViewModel  (see §7)
   feature/                   home/capture/map/customers/reports/settings/about/update
   ui/                        theme, strings (Bangla-first AppStrings), components, AppRoot
 ```
@@ -104,6 +111,88 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   the coordinate. Coordinates are never fabricated, never (0,0), and never
   changed by edits. Location is requested only on an explicit Capture tap;
   no background/continuous tracking.
+
+## Project Structure, File Organization & Code Hygiene Rules (Mandatory for All Future AI Agents)
+
+This section is permanent. It applies to every future change in `native-app/`
+unless a later, explicitly approved architecture decision replaces it.
+
+### Folder / package placement
+
+- `native-app/app/src/main/java/com/oneclick/locationfinder/`
+  - `MainActivity.kt`, `PlusnetApp.kt` — process/activity bootstrap only.
+  - `app/` — Activity-scoped ViewModel/state machines only
+    (`MainViewModel`); no screens or reusable UI components here.
+  - `core/common/` — pure validation/formatting helpers (no Android imports;
+    JVM-tested). Formatters must be cached/reused, never allocated per item.
+  - `core/database/` — Room entity/DAO/database only.
+  - `core/data/` — `CustomerRepository` business rules only.
+  - `core/location/`, `core/permissions/`, `core/preferences/`, `core/map/`,
+    `core/address/` — platform services behind thin wrappers.
+  - `core/export/` — PDF/CSV generation (pure logic separate from Android PDF).
+  - `core/backup/` — `MiniJson`, crypto and backup serializer (pure/testable).
+  - `core/update/` — updater policy/parser/checker/repository/downloader/
+    verifier/installer/ViewModel and diagnostics. Android-only halves stay
+    thin; decisions stay pure and unit-tested.
+  - `feature/<screen>/` — one folder per user destination. Split large screen
+    files into focused files — e.g. `MapScreen.kt` (lifecycle/state),
+    `MapSearchBar.kt` (search UI), `MapSheets.kt` (sheets/attribution),
+    `MapMarkers.kt` (style/GeoJSON/pins); `home/HomeScreen.kt` +
+    `home/HomeHero.kt`; `feature/update/MandatoryUpdateScreen.kt`,
+    `OptionalUpdateSheet.kt`, `UpdateUi.kt` (shared pill/error helpers).
+  - `ui/theme/` — pure design tokens only (`Color.kt`, `Theme.kt`, `Type.kt`/
+    shapes if added). No unrelated colors outside this package.
+  - `ui/components/` — reusable design-system components shared by ≥2 features
+    (`AppCard`, `StatCard`, `SectionTitle`, `CustomerCard`,
+    `UpdateChangelogCard`, intents helpers).
+  - `ui/strings/AppStrings.kt` — every user-visible string in **both** Bangla
+    and English. No hardcoded UI text in screens/components.
+  - `ui/AppRoot.kt` — shell/navigation/overlays only; destination UI lives in
+    `feature/<screen>/`.
+- Tests mirror production packages under
+  `native-app/app/src/test/java/com/oneclick/locationfinder/...` and use
+  hand-written fakes (no new test framework without justification).
+
+### Prohibitions
+
+- Do **not** dump unrelated composables into one mega-file, append new screens
+  to existing monoliths, or leave dead/temp/experimental files behind. Split
+  by responsibility and remove/obsolete code in the same change.
+- Do **not** hardcode colors outside `ui/theme/`, strings outside
+  `ui/strings/AppStrings.kt`, or duplicate shared components that belong in
+  `ui/components/`.
+- Do **not** perform blocking network/file/SharedPreferences/Room I/O on the
+  Main thread — including inside `viewModelScope` (Main-bound) without an
+  explicit `withContext(Dispatchers.IO)`/repository-internal IO hop. A
+  `suspend` modifier alone never changes threads (v3.2.3 root-cause rule).
+- Do **not** swallow exceptions silently in platform/updater code: map them to
+  a precise state, persist a non-sensitive diagnostic where useful, and log
+  via the module's logger (never log secrets or customer data).
+- Do **not** move/rename contract paths used by tooling:
+  `native-app/app/build.gradle.kts`, repo-root `version.json`,
+  `Testing-APK/Plusweb-Location-vX.Y.Z-debug.apk`, `scripts/*.ps1`,
+  `.github/workflows/release-apk.yml` expectations. Verify before any move.
+
+### Mandatory UI quality checklist
+
+- No duplicate screen titles, brand headers, version lines, or duplicate
+  primary actions (e.g. one Navigate affordance per card).
+- No orphan unit wraps: accuracy/coordinate labels use non-breaking units
+  (`Format.accuracyUi`, `\u00A0`) and single-line ellipsis where required.
+- Paired buttons have equal height (`IntrinsicSize.Min` + `heightIn(min=48.dp)`
+  or stronger), concise labels, `maxLines=1`, `softWrap=false` where needed.
+- Every `LazyColumn`/`LazyRow` uses stable `key = { it.id }` (or an equally
+  stable id) **and** `contentType`; filtering/sorting/formatting is hoisted to
+  ViewModel/`remember`, formatters are cached.
+- Bottom navigation uses singleTop + save/restore state, transitions stay
+  snappy (≤~200 ms for tabs) and respect reduced-motion.
+- Verify Light **and** Dark (System/Light/Dark) contrast using theme tokens;
+  keep the emerald brand tone unchanged.
+- Bangla + English parity for every new/changed string; Bangla-safe line
+  heights; data digits remain Latin where exports require it.
+- Run `:app:testDebugUnitTest` and `:app:lintRelease`; report honestly what
+  was/was not verified (local vs device vs CI) and stop at Stage 1 unless the
+  exact Stage-2 approval phrase is given.
 
 ## 4. Offline-first rules (hard constraints)
 
@@ -173,25 +262,43 @@ Manifest URL (the only trusted source):
   `installedVersionCode < minimumSupportedVersionCode`. Never force an
   older/equal version. Expiry policy: a manifest is rejected only if
   malformed or future-dated by >48 h (it otherwise remains the latest until
-  a newer release replaces it — no age-out).
+  a newer release replaces it — no age-out). The initial all-zero-checksum
+  placeholder manifest is recognised before the future-dated check and
+  always decides UP_TO_DATE (never a download/gate; the verifier rejects
+  it too). Failure kinds stay distinct — transport `NETWORK_OFFLINE`,
+  HTTP 404/410 `MANIFEST_NOT_AVAILABLE`, other non-2xx/TLS `HTTP_ERROR`,
+  `INVALID_MANIFEST`, `UNKNOWN` — never collapse non-network failures
+  into "no internet", and never add a `ConnectivityManager` pre-check.
 - `UpdateRepository` / `UpdateChecker`: HTTPS fetch with no-cache headers,
   validated-manifest cache fallback, startup + throttled-foreground checks.
+  **Threading contract (v3.2.3 fix):** `viewModelScope` is Main-bound, so the
+  repository confines every blocking step (network fetch, JSON parse/cache
+  I/O) to `Dispatchers.IO` internally; never call the blocking HTTPS helper
+  from a Main-bound caller without that hop. `CancellationException` is always
+  rethrown. Every mapped failure is logged via `UpdateLog` (`PluswebUpdater`)
+  and carries a short non-sensitive `errorDetail` (exception class / HTTP
+  status) for the UI — never swallow exceptions silently.
 - `ApkDownloader`: HTTPS streaming to `cacheDir/updates/*.part` → atomic
-  rename, progress reporting, size sanity cap; retry = call again.
+  rename, byte-level progress (`UpdateDownloadProgress` fraction + bytes), size
+  sanity cap; retry = call again.
 - `ApkVerifier`: before any installer intent — SHA-256 equals manifest,
   package id matches, APK versionCode ≥ manifest latest, and signing-cert
   SHA-256 equals the *installed* app's cert. Any failure deletes/rejects
-  the file; an unverified APK is never opened.
+  the file; an unverified APK is never opened. PackageManager calls are
+  wrapped by the ViewModel so unexpected runtime exceptions map to
+  `INVALID_APK` instead of escaping the coroutine.
 - `PackageInstaller`: hands the verified APK to the system installer
   (`application/vnd.android.package-archive` via FileProvider) and guides
   the user to Settings → "Install unknown apps" when
   `canRequestPackageInstalls()` is false. User approval is always required.
-- `UpdateViewModel` + `feature/update/UpdateScreens.kt`: while mandatory,
-  `AppRoot` renders **only** `MandatoryUpdateScreen` (current/new version,
-  release notes, progress, Download/Install/Retry, offline messaging — no
-  dismiss button, Back blocked). Optional releases show a skippable dialog
-  ("Later" stores that exact versionCode in `update_prefs` and does not nag
-  again for it). Settings has a manual "Check for updates" row.
+- `UpdateViewModel` + `feature/update/` (`MandatoryUpdateScreen.kt`,
+  `OptionalUpdateSheet.kt`, `UpdateUi.kt`): while mandatory, `AppRoot` renders
+  **only** `MandatoryUpdateScreen` (version pill, structured changelog card,
+  byte-level progress, Download/Install/Retry, offline messaging — no dismiss
+  button, Back blocked). Optional releases show a skippable Material 3 bottom
+  sheet ("Later" stores that exact versionCode in `update_prefs` and does not
+  nag again for it). Settings has a manual "Check for updates" card with
+  up-to-date icon/status, last-checked timestamp and subtle error detail.
 
 ## 8. Build, test, run commands
 

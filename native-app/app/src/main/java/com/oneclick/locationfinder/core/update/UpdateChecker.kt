@@ -6,6 +6,8 @@ data class UpdateCheckResult(
     val manifest: UpdateManifest?,
     val fromCache: Boolean,
     val error: UpdateError?,
+    /** Short non-sensitive diagnostic (exception class / HTTP status) shown subtly on error states. */
+    val errorDetail: String? = null,
 )
 
 /**
@@ -18,6 +20,9 @@ data class UpdateCheckResult(
  * - No manifest ever fetched + no network => [UpdateDecision.UP_TO_DATE]
  *   with a [UpdateError.NETWORK_OFFLINE] note: local/offline use proceeds.
  * - A previously validated mandatory manifest stays mandatory offline.
+ *
+ * All repository calls are suspend and internally hop to Dispatchers.IO —
+ * the checker itself stays dispatcher-agnostic and pure (JVM-tested).
  */
 class UpdateChecker(
     private val repository: UpdateRepository,
@@ -49,21 +54,38 @@ class UpdateChecker(
             decision = UpdateDecision.UP_TO_DATE,
             manifest = null,
             fromCache = false,
-            error = outcome.error ?: UpdateError.NETWORK_OFFLINE,
+            // Repository always classifies a failure; UNKNOWN is the safe
+            // fallback — never default to NETWORK_OFFLINE.
+            error = outcome.error ?: UpdateError.UNKNOWN,
+            errorDetail = outcome.errorDetail,
         )
-        return resultFor(manifest, fromCache = outcome.fromCache, error = outcome.error)
+        return resultFor(
+            manifest,
+            fromCache = outcome.fromCache,
+            error = outcome.error,
+            errorDetail = outcome.errorDetail,
+        )
     }
 
     private fun resultFor(
         manifest: UpdateManifest,
         fromCache: Boolean,
         error: UpdateError?,
-    ): UpdateCheckResult = UpdateCheckResult(
-        decision = UpdatePolicy.decide(installedVersionCode, manifest),
-        manifest = manifest,
-        fromCache = fromCache,
-        error = error,
-    )
+        errorDetail: String? = null,
+    ): UpdateCheckResult {
+        val decision = UpdatePolicy.decide(installedVersionCode, manifest)
+        return UpdateCheckResult(
+            decision = decision,
+            manifest = manifest,
+            fromCache = fromCache,
+            // A valid (fresh or cached) manifest that decides UP_TO_DATE —
+            // including the initial placeholder and latest<=installed — is
+            // a clean success. A stale fresh-fetch error that fell back
+            // to cache must not override it in the UI as e.g. "no internet".
+            error = if (decision == UpdateDecision.UP_TO_DATE) null else error,
+            errorDetail = if (decision == UpdateDecision.UP_TO_DATE) null else errorDetail,
+        )
+    }
 
     companion object {
         const val MIN_FOREGROUND_RECHECK_INTERVAL_MS: Long = 6L * 60L * 60L * 1000L

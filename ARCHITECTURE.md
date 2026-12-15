@@ -20,7 +20,7 @@ never stores customer names, coordinates, notes or backups.
 │        ▼                                 ▼                                │
 │  CustomerRepository ──► Room/SQLite    HttpURLConnection (HTTPS only)     │
 │  (all business rules)   oneclick-      version.json → policy → gate/      │
-│                         location-       optional dialog → cacheDir/      │
+│                         location-       optional sheet → cacheDir/        │
 │                         finder.db       updates/*.apk → verify →         │
 │                                         system PackageInstaller UI       │
 │  LocationManager GPS (on-device)                                          │
@@ -28,7 +28,7 @@ never stores customer names, coordinates, notes or backups.
 └───────────────────────────────────────────────────────────────────────────┘
         │ only map tiles / explicit address tap / update artefacts
         ▼
-  OpenFreeMap (OSM) · Nominatim (tap-only) · raw.githubusercontent.com
+  CARTO/Esri/OSM tiles · Nominatim (tap-only) · raw.githubusercontent.com
   (version.json) · github.com Releases (signed APK + SHA256.txt)
 ```
 
@@ -41,17 +41,114 @@ appendix at the end of this file. It is not the product surface any more.
 | Layer | Location | Responsibilities |
 |---|---|---|
 | Pure logic | `core/common` (Validation/Format), `BestFixSelector`, `CsvExporter`, `core/backup/*` (MiniJson/Crypto/Serializer), `core/update` manifest+policy+verifier helpers | Validation, formatting, backup formats, update decisions. No Android imports; JVM unit-tested. |
-| Data | `core/database` (Room entity/DAO/AppDatabase, schema v1), `core/data/CustomerRepository` | Every business rule: draft-first insert, duplicate guard, search/sort queries, import merge. UI never sees the DAO. |
+| Data | `core/database` (Room entity/DAO/AppDatabase, schema v2), `core/data/CustomerRepository` | Every business rule: draft-first insert, duplicate guard, search/sort queries, import merge. UI never sees the DAO. |
 | Platform | `core/location` (LocationManager provider), `core/address` (Nominatim, throttled/cached), `core/map` (MapProviderConfig), `core/export/PdfExporter`, `core/update` downloader/verifier/installer (Android halves) | GPS, tiles config, PDF rendering, HTTPS download, archive signature inspection, installer intent. |
 | State | `app/MainViewModel`, `core/update/UpdateViewModel` | Capture state machine; update state machine (checking → decision → downloading → verifying → ready-to-install). |
-| UI | `feature/*` screens, `ui/AppRoot.kt`, `ui/strings/AppStrings.kt`, `feature/update/UpdateScreens.kt` | Presentation only. Bangla-default strings (both languages in one file). AppRoot hoists capture overlays and the mandatory-update gate above the nav graph. |
+| UI | `feature/*` screens, `ui/AppRoot.kt`, `ui/strings/AppStrings.kt`, `feature/update/MandatoryUpdateScreen.kt`, `feature/update/OptionalUpdateSheet.kt`, `ui/components/UpdateChangelogCard.kt` | Presentation only. Bangla-default strings (both languages in one file). AppRoot hoists capture overlays and the mandatory-update gate above the nav graph. |
 
-Room schema v1, table `customers`: id (UUID), name (`""` while draft),
+Room schema v2, table `customers`: id (UUID), name (`""` while draft),
 latitude/longitude (validated, never (0,0), immutable after capture),
 accuracyMeters, gpsSource, address, notes, category, isDraft,
-createdAt/updatedAt; indexes on `createdAt` and `name`. Schema changes need
-a new `@Database(version)` + explicit `Migration` — destructive fallback is
-prohibited. See `docs/DATA_MODEL.md` for the full column/query reference.
+createdAt/updatedAt, phone (v2, optional, `""` default); indexes on
+`createdAt` and `name`. Schema changes need a new `@Database(version)` +
+explicit `Migration` — destructive fallback is prohibited.
+`MIGRATION_1_2` is `ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL
+DEFAULT ''`, so every pre-v2 record survives untouched. See
+`docs/DATA_MODEL.md` for the full column/query reference.
+
+## v3.2.4 notes (logo, phone + long-press copy, free map upgrade, chart, hardening)
+
+- **Brand logo:** the owner-supplied artwork, enhanced (contrast/sharpen)
+  and regenerated as adaptive icons (glyph in the 66dp safe zone of the
+  108dp canvas, brand-green `#138047` background, monochrome layer for
+  API 33+), lint-clean legacy squircle/circle mipmaps, `brand_logo`
+  (TopAppBar/About/update badges) and a green-field splash.
+- **Phone numbers:** optional `phone` end-to-end — Room v2 column,
+  repository validation (`Validation.validatePhone`, ≤32 chars,
+  digits/`+`/`-`/spaces/parens), capture/edit form field
+  (`KeyboardType.Phone`, live-sanitised), SQL + in-memory search (display
+  form and digits-only), CSV column (formula-neutralised) + PDF column,
+  backup JSON (`phone`, backward-compatible: absent → `""`). Dialling is
+  `ACTION_DIAL` with a `tel:`-safe digits form — no `CALL_PHONE`
+  permission. Every Customer Details metadata row (name, phone,
+  coordinates, accuracy, saved-on, source, address, notes) supports
+  long-press-to-copy (`combinedClickable`, ≥48dp, haptic + bilingual
+  toast); the phone row additionally dials on single tap / Call button.
+- **Map upgrade (MapLibre, keyless, zero paid API):** CARTO Voyager Street
+  + CARTO Dark Matter (automatic in Dark theme) + Satellite Hybrid (Esri
+  World Imagery raster under CARTO labels-only raster), switchable via a
+  floating Layers button persisted in `AppPreferences` (`MapLayerMode`),
+  with per-layer attribution. Named pins use native GeoJSON clustering
+  (56dp radius, cluster bubbles expand on tap); pins are custom teardrops
+  with white border + shadow. v3.2.3 device bugs fixed: the MapLibre
+  compass puck (the clipped black circle behind the search bar) is
+  disabled in favour of our My Location FAB, and the search suggestions
+  card now sits directly under the field above the IME (`imePadding`,
+  elevated, phone-aware rows).
+- **7-day chart:** pure Compose `Canvas` bar chart on Home
+  (`core/common/WeeklyActivity` buckets + `feature/home/WeeklyActivityChart`),
+  allocation-free during draw, graceful all-zero state. No chart library.
+- **Play Protect hardening:** minimal 5-permission manifest (unchanged
+  set), `allowBackup=false` + backup/data-extraction rules excluding
+  everything, `usesCleartextTraffic=false` + HTTPS-only
+  `network_security_config`, explicit `isDebuggable=false`, release
+  signing with APK Signature Scheme v2+v3. Signature-mismatch update
+  errors keep blocking but now show bilingual debug→production migration
+  guidance (export backup → uninstall test build → install production →
+  import).
+
+## v3.2.3 notes (auto-updater threading fix, changelog UI, 60fps polish)
+
+- **Updater root-cause fix:** the check path previously ran blocking
+  `HttpURLConnection` work on the Main dispatcher (`viewModelScope` is
+  Main-bound; `suspend` alone does not switch threads), so Android threw
+  `NetworkOnMainThreadException` and the catch-all mapped it to `UNKNOWN`
+  ("Something went wrong"). `UpdateRepository` now confines fetch + parse +
+  cache I/O to `Dispatchers.IO`, rethrows `CancellationException`, logs every
+  mapped failure via `UpdateLog` (`PluswebUpdater`), and carries a short
+  non-sensitive `errorDetail` (exception class / HTTP status) to the UI.
+  Download/verify file ops, `mkdirs`/`delete`, and the init-time prefs read
+  also run off Main; verifier `PackageManager` exceptions map to
+  `INVALID_APK`; `PackageInstaller.installApk` returns `Boolean` instead of
+  crashing on URI/activity failures.
+- **Rich changelog UX:** pure `UpdateChangelog` parser turns `-`/`*`/`•` lines
+  into bullets (plain text falls back to paragraphs). Both the mandatory gate
+  and the new optional bottom sheet show a `vCurrent → vNew` pill, a shared
+  `UpdateChangelogCard`, ≥52dp primary actions, and byte-level progress
+  (`62% · 21.4 MB / 35.6 MB`). Settings shows a green up-to-date check,
+  last-checked timestamp, spinner, and subtle error detail.
+- **Smoothness:** tab transitions trimmed to ~150–180 ms; all lazy lists carry
+  `key` + `contentType`; `Format` caches `SimpleDateFormat`s per-thread;
+  Home `recent`/GPS flags are `remember`/ViewModel-hoisted; Export selection
+  is `rememberSaveable`; MapView lifecycle remains strictly scoped to the Map
+  destination.
+- **UI defect fixes:** duplicate Home brand header removed (TopAppBar only)
+  with a compact hero GPS badge + Capture CTA + polished KPI cards; accuracy
+  uses `Format.accuracyUi` (`\u00A0`) so `±14.6\u00A0m` never orphans; `CustomerCard`
+  has full (Saved) and compact (Home/Map) layouts with exactly one Navigate
+  affordance; Saved separates sort segmented control from date chips; detail
+  sheet is a structured metadata card with humanized `gpsSourceLabel` and
+  equal-height secondary actions.
+
+## v3.2.2 notes (update errors, theme, design system)
+
+- Update failure taxonomy is explicit end-to-end: transport
+  (`NETWORK_OFFLINE`) ≠ HTTP 404/410 (`MANIFEST_NOT_AVAILABLE`) ≠ other
+  non-2xx/TLS (`HTTP_ERROR`) ≠ `INVALID_MANIFEST` ≠ `UNKNOWN`.
+  `UpdateHttpException` carries the status; there is no
+  `ConnectivityManager` pre-check. The initial all-zero-checksum
+  placeholder is recognised before the future-dated check and always
+  decides UP_TO_DATE (never a download/gate; verifier rejects it too);
+  a valid UP_TO_DATE decision clears stale fetch errors.
+- Theme: `SYSTEM` is the stored default (fresh installs follow the
+  device), Light/Dark are Settings overrides via a Material 3
+  single-choice segmented row; bar icon contrast follows the resolved
+  theme. All tonal tokens now derive from the existing emerald family
+  (core brand colours unchanged) and the full type scale uses
+  Bangla-safe line heights.
+- Shared `AppCard` (16 dp corners/padding, outline-variant hairline),
+  14 dp inputs, ≥48 dp actions; Settings version appears once (About
+  card); the mandatory gate consumes its own window insets.
 
 ## v3.2.1 UI notes (Plusweb Location)
 
@@ -97,9 +194,13 @@ GET version.json (HTTPS, no-cache headers; sends no personal data)
   ──► UpdatePolicy.decide(installed BuildConfig.VERSION_CODE, manifest):
         latest <= installed            → UP_TO_DATE (never downgrade)
         force && installed < minimum   → MANDATORY (AppRoot gate only)
-        otherwise newer                → OPTIONAL (skippable dialog)
+        otherwise newer                → OPTIONAL (skippable bottom sheet)
   ──► on failure: last validated cached manifest (mandatory stays gated);
-      no cache ever → proceed ungated/offline (local use unaffected)
+      no cache ever → proceed ungated/offline (local use unaffected).
+      Failures stay classified (offline / HTTP / not-published /
+      invalid / unknown) — never collapsed into "no internet"; the
+      all-zero placeholder manifest decides UP_TO_DATE before the
+      future-dated check and can never gate or download
 Download (user taps): HTTPS stream → cacheDir/updates/<tag>.apk.part
   (progress; atomic rename; .part deleted on failure/cancel)
 Verify (all must pass): SHA-256 == manifest · packageId == app id ·
@@ -139,7 +240,7 @@ records untouched and safe).
 ## Known limitations
 
 - ARM APKs only (`arm64-v8a`/`armeabi-v7a`, due to the MapLibre native lib).
-- OpenFreeMap tiles need internet and carry no SLA; there are no offline
+- CARTO/Esri/OSM tiles need internet and carry no SLA; there are no offline
   tile downloads. Tiles failing never affects records/capture/exports.
 - Room data can be lost by uninstall/clear-data — backups are the
   durability story. Local storage cannot resist a rooted device (see

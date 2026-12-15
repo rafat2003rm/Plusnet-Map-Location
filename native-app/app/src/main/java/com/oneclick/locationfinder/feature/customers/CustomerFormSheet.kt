@@ -1,13 +1,17 @@
 package com.oneclick.locationfinder.feature.customers
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -19,6 +23,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.oneclick.locationfinder.core.common.Validation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +56,10 @@ fun CustomerFormSheet(
     initialNotes: String,
     initialCategory: String,
     initialAddress: String?,
+    initialPhone: String = "",
     onDismiss: () -> Unit,
     checkDuplicate: suspend (name: String) -> Boolean,
-    onConfirm: suspend (name: String, notes: String, category: String, address: String) -> Boolean,
+    onConfirm: suspend (name: String, notes: String, category: String, address: String, phone: String) -> Boolean,
 ) {
     // Keyed on the initial values so reusing this sheet for a different
     // record (Home detail → Edit → another record) resets the fields
@@ -60,6 +68,8 @@ fun CustomerFormSheet(
     var notes by remember(initialNotes) { mutableStateOf(initialNotes) }
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
     var address by remember(initialAddress) { mutableStateOf(initialAddress ?: "") }
+    var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var phoneError by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
@@ -69,7 +79,7 @@ fun CustomerFormSheet(
 
     suspend fun doSave() {
         saving = true
-        val ok = onConfirm(name.trim(), notes, category, address)
+        val ok = onConfirm(name.trim(), notes, category, address, phone.trim())
         saving = false
         if (ok) {
             onDismiss()
@@ -83,6 +93,14 @@ fun CustomerFormSheet(
             nameError = true
             return
         }
+        // Optional phone: blank is fine; non-blank must pass the same rules
+        // the repository enforces, so the error shows inline, not as a crash.
+        val phoneValid = runCatching { Validation.validatePhone(phone) }.isSuccess
+        if (!phoneValid) {
+            phoneError = true
+            return
+        }
+        phoneError = false
         nameError = false
         saveError = false
         scope.launch {
@@ -104,7 +122,7 @@ fun CustomerFormSheet(
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Text(heading, style = MaterialTheme.typography.titleLarge)
             if (subline.isNotBlank()) {
@@ -135,6 +153,30 @@ fun CustomerFormSheet(
                         )
                     }
                 },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = phone,
+                onValueChange = {
+                    // Live-sanitize: only phone characters survive typing/paste.
+                    phone = Validation.sanitizePhone(it)
+                    phoneError = false
+                },
+                label = { Text(strings.phoneOptional) },
+                placeholder = { Text(strings.phoneHint) },
+                singleLine = true,
+                isError = phoneError,
+                supportingText = {
+                    if (phoneError) {
+                        Text(
+                            strings.phoneInvalidError,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
@@ -182,20 +224,30 @@ fun CustomerFormSheet(
             }
 
             Spacer(Modifier.height(20.dp))
-            Row(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+            ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 48.dp),
                 ) {
-                    Text(strings.cancel)
+                    Text(strings.cancel, maxLines = 1, softWrap = false)
                 }
-                Spacer(Modifier.padding(horizontal = 6.dp))
+                Spacer(Modifier.width(12.dp))
                 Button(
                     onClick = ::requestSave,
                     enabled = !saving,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 48.dp),
                 ) {
-                    Text(strings.save)
+                    Text(strings.save, maxLines = 1, softWrap = false)
                 }
             }
             Spacer(Modifier.height(16.dp))

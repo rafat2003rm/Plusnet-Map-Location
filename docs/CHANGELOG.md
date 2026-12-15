@@ -1,8 +1,12 @@
 # Changelog
 
 > Mirror note: canonical changelog is [`../CHANGELOG.md`](../CHANGELOG.md).
-> The 3.0.0 entry below is kept as history (Google Maps/Fused era, since
-> superseded); do not treat it as current behaviour.
+> Current native line: v3.2.4 (versionCode 8) — see the root changelog's
+> `## [3.2.4]` section for the new logo, phone numbers + Room v2 migration,
+> long-press copy, map layer upgrade with clustering, the 7-day activity
+> chart and Play Protect hardening. The 3.2.0/3.1.0/3.0.0
+> entries below are kept as history (Google Maps/Fused era, since
+> superseded); do not treat them as current behaviour.
 
 ## 3.2.0 — 2026-12-16 (release system + in-app updates)
 

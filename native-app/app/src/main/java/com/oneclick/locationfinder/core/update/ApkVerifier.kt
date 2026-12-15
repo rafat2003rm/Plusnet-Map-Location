@@ -59,6 +59,11 @@ object ApkVerifier {
         apk: File,
         manifest: UpdateManifest,
     ): VerificationResult {
+        // The all-zero placeholder checksum can never be a real release:
+        // reject before any other check so it can never verify by accident.
+        if (UpdateManifestParser.isPlaceholder(manifest)) {
+            return VerificationResult.Failed(UpdateError.INVALID_MANIFEST)
+        }
         if (!apk.exists() || apk.length() <= 0L) {
             return VerificationResult.Failed(UpdateError.INVALID_APK)
         }

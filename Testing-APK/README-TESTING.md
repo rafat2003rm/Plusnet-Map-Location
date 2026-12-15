@@ -1,4 +1,76 @@
-# Plusweb Location v3.2.1 — Test APK (current candidate)
+# Plusweb Location v3.2.4 — Test APK (current candidate)
+
+**File:** `Plusweb-Location-v3.2.4-debug.apk` (33,962,129 bytes, ~32.4 MiB)
+**Package:** `com.oneclick.locationfinder` · **versionCode 8** · **versionName 3.2.4**
+**SHA-256:** `679eabef910ce70c92bb0ed7e5302e894cba97938de4911ec330d67d2c3f0704`
+(see also `SHA256.txt` and `TESTING-REPORT-v3.2.4.md` in this folder)
+**Signed with:** the Android Debug certificate (same signer as v3.2.3/v3.2.2/v3.2.1 test
+APKs), so it installs in place over them keeping every saved record
+(Room v1 → v2 migration preserves all rows; `phone` defaults to `""`).
+This build was also published as the signed production release v3.2.4 under
+the owner's direct-production authorization after all local gates passed.
+
+What's new in v3.2.4: new owner logo (adaptive launcher icons in the 66dp
+safe zone, lint-clean legacy icons, brand mark in TopAppBar/About/update
+screens); customer phone numbers end-to-end (Room v2 `MIGRATION_1_2`,
+capture/edit field, one-tap `ACTION_DIAL` dialer — no `CALL_PHONE`
+permission, phone in search/PDF/CSV/backup, older backups still import);
+long-press-to-copy on every Customer Details field with haptic + bilingual
+toast; free Google-Maps-grade map upgrade (CARTO Street, automatic Dark
+Street, Esri Satellite Hybrid layer switcher persisted in preferences,
+native GeoJSON clustering, custom teardrop pins, fixed clipped-compass
+artifact and map-search dropdown); pure-Canvas 7-day activity chart on
+Home; Play Protect hardening (`allowBackup=false`, HTTPS-only network
+config, APK Signature Scheme v2+v3, explicit non-debuggable release) and a
+guided debug→production signing-migration message in the updater. Full
+details: `CHANGELOG.md` [3.2.4] and `Testing-APK/TESTING-REPORT-v3.2.4.md`.
+
+Suggested device checks for this build: launcher icon (new green "p + plus"
+mark, no clipping in any launcher shape); install over v3.2.3 test build
+(records intact, then capture with a phone number); details sheet —
+long-press each field to copy, tap phone/Call to open the dialer; search by
+phone digits on Home/Saved/Map; Map layers button (Street/Dark/Satellite),
+cluster tap-to-expand, search "ra" dropdown above the keyboard, My Location
+recenter; Home 7-day chart (incl. empty state); PDF/CSV include Phone
+Number; backup export/import round-trip incl. an older backup without
+phone; Settings → App update states; theme System/Light/Dark spot checks.
+
+---
+
+# Plusweb Location v3.2.2 — Test APK (previous candidate)
+
+**File:** `Plusweb-Location-v3.2.2-debug.apk` (33,635,839 bytes, ~32.1 MiB)
+**Package:** `com.oneclick.locationfinder` · **versionCode 6** · **versionName 3.2.2**
+**SHA-256:** `e5fc5c44c6d03e6c3f461323db4462038f3a270ea1aff7b8f1ca746bfb784738`
+(see also `SHA256.txt` and `TESTING-REPORT-v3.2.2.md` in this folder)
+**Signed with:** the Android Debug certificate (same signer as v3.2.1 test
+APK), so it installs in place over v3.2.1 keeping every saved record.
+This is a **Stage-1 testing build only** — nothing has been published,
+tagged, or pushed, and `version.json` was not modified.
+Install, test on a real device, then reply exactly:
+`Approve and publish version 3.2.2` to authorize the production release.
+
+What's new in v3.2.2: fix for the misleading auto-update "no internet
+connection" error (offline / server-unavailable / not-yet-published /
+invalid-manifest are now distinct states; the initial placeholder
+manifest cleanly reports up-to-date and can never download or gate —
+real update security checks unchanged); System-default theme with a
+Material 3 segmented System/Light/Dark selector in Settings and matching
+status/navigation-bar contrast; and a full UI alignment/polish pass
+within the existing emerald palette (grouped Settings cards without the
+duplicate version line, shared card surfaces, Bangla-safe typography,
+form-sheet/mandatory-gate/map-sheet inset fixes). Full details:
+`CHANGELOG.md` [3.2.2] and `Testing-APK/TESTING-REPORT-v3.2.2.md`.
+
+Suggested device checks for this build: Settings → App update on Wi-Fi
+(expect up-to-date, not a network error) and in airplane mode (expect
+the genuine offline message); theme System/Light/Dark; one normal
+capture → name → map → export → backup pass; narrow-screen / large-font
+spot checks on Home, Saved, Settings, and the capture/edit sheets.
+
+---
+
+# Plusweb Location v3.2.1 — Test APK
 
 **File:** `Plusweb-Location-v3.2.1-debug.apk` (33,627,651 bytes, ~32.1 MiB)
 **Package:** `com.oneclick.locationfinder` · **versionCode 5** · **versionName 3.2.1**

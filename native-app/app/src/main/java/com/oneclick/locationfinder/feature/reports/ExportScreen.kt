@@ -3,28 +3,34 @@ package com.oneclick.locationfinder.feature.reports
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,19 +44,24 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.export.CsvExporter
 import com.oneclick.locationfinder.core.export.PdfExporter
+import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.components.StatCard
 import com.oneclick.locationfinder.ui.strings.AppStrings
@@ -80,34 +91,39 @@ fun ExportScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var range by remember { mutableStateOf(ExportRange.ALL) }
-    var customFrom by remember { mutableStateOf(Format.startOfDay(System.currentTimeMillis())) }
-    var customTo by remember { mutableStateOf(Format.endOfDay(System.currentTimeMillis())) }
+    var rangeOrdinal by rememberSaveable { mutableIntStateOf(ExportRange.ALL.ordinal) }
+    val range = ExportRange.values()[rangeOrdinal.coerceIn(ExportRange.values().indices)]
+    var customFrom by rememberSaveable { mutableStateOf(Format.startOfDay(System.currentTimeMillis())) }
+    var customTo by rememberSaveable { mutableStateOf(Format.endOfDay(System.currentTimeMillis())) }
     var showFromPicker by remember { mutableStateOf(false) }
     var showToPicker by remember { mutableStateOf(false) }
-    var recordCount by remember { mutableStateOf(0) }
+    var recordCount by remember { mutableIntStateOf(0) }
     var previewNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
-    val totalCount by viewModel.totalCount.collectAsState()
-    val todayCount by viewModel.todayCount.collectAsState()
+    val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
+    val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     var pendingRange by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var pendingKind by remember { mutableStateOf(ExportKind.PDF) }
 
-    val now = System.currentTimeMillis()
-    val (fromMillis, toMillis) = when (range) {
-        ExportRange.ALL -> 0L to Long.MAX_VALUE
-        ExportRange.TODAY -> Format.startOfDay(now) to Format.endOfDay(now)
-        ExportRange.WEEK -> Format.startOfDay(now - 6 * 86_400_000L) to Format.endOfDay(now)
-        ExportRange.CUSTOM -> customFrom to customTo
+    val (fromMillis, toMillis) = remember(range, customFrom, customTo) {
+        val now = System.currentTimeMillis()
+        when (range) {
+            ExportRange.ALL -> 0L to Long.MAX_VALUE
+            ExportRange.TODAY -> Format.startOfDay(now) to Format.endOfDay(now)
+            ExportRange.WEEK -> Format.startOfDay(now - 6 * 86_400_000L) to Format.endOfDay(now)
+            ExportRange.CUSTOM -> customFrom to customTo
+        }
     }
-    val rangeLabel = when (range) {
-        ExportRange.ALL -> strings.rangeAllLabel
-        ExportRange.TODAY -> strings.rangeTodayLabel
-        ExportRange.WEEK -> strings.rangeWeekLabel
-        ExportRange.CUSTOM -> "${strings.fromLabel} ${Format.date(customFrom, locale)} ${strings.toLabel} ${Format.date(customTo, locale)}"
+    val rangeLabel = remember(range, customFrom, customTo, locale, strings) {
+        when (range) {
+            ExportRange.ALL -> strings.rangeAllLabel
+            ExportRange.TODAY -> strings.rangeTodayLabel
+            ExportRange.WEEK -> strings.rangeWeekLabel
+            ExportRange.CUSTOM -> "${strings.fromLabel} ${Format.date(customFrom, locale)} ${strings.toLabel} ${Format.date(customTo, locale)}"
+        }
     }
 
-    LaunchedEffect(fromMillis, toMillis) {
+    LaunchedEffect(fromMillis, toMillis, locale, strings) {
         recordCount = viewModel.countInRange(fromMillis, toMillis)
         previewNames = viewModel.recordsInRange(fromMillis, toMillis)
             .take(4)
@@ -230,54 +246,75 @@ fun ExportScreen(
         ) {
             FilterChip(
                 selected = range == ExportRange.ALL,
-                onClick = { range = ExportRange.ALL },
-                label = { Text(strings.rangeAll) },
+                onClick = { rangeOrdinal = ExportRange.ALL.ordinal },
+                label = { Text(strings.rangeAll, maxLines = 1) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = range == ExportRange.TODAY,
-                onClick = { range = ExportRange.TODAY },
-                label = { Text(strings.rangeToday) },
+                onClick = { rangeOrdinal = ExportRange.TODAY.ordinal },
+                label = { Text(strings.rangeToday, maxLines = 1) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = range == ExportRange.WEEK,
-                onClick = { range = ExportRange.WEEK },
-                label = { Text(strings.rangeWeek) },
+                onClick = { rangeOrdinal = ExportRange.WEEK.ordinal },
+                label = { Text(strings.rangeWeek, maxLines = 1) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = range == ExportRange.CUSTOM,
-                onClick = { range = ExportRange.CUSTOM },
-                label = { Text(strings.rangeCustom) },
+                onClick = { rangeOrdinal = ExportRange.CUSTOM.ordinal },
+                label = { Text(strings.rangeCustom, maxLines = 1) },
             )
         }
 
         if (range == ExportRange.CUSTOM) {
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+            ) {
                 OutlinedButton(
                     onClick = { showFromPicker = true },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
                 ) {
-                    Icon(Icons.Filled.DateRange, contentDescription = null)
+                    Icon(Icons.Filled.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("${strings.fromLabel}: ${Format.date(customFrom, locale)}")
+                    Text(
+                        text = "${strings.fromLabel}: ${Format.date(customFrom, locale)}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Spacer(Modifier.width(10.dp))
                 OutlinedButton(
                     onClick = { showToPicker = true },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
                 ) {
-                    Icon(Icons.Filled.DateRange, contentDescription = null)
+                    Icon(Icons.Filled.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("${strings.toLabel}: ${Format.date(customTo, locale)}")
+                    Text(
+                        text = "${strings.toLabel}: ${Format.date(customTo, locale)}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
         Card(
+            shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
             ),
@@ -297,27 +334,21 @@ fun ExportScreen(
 
         if (previewNames.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp)) {
+            AppCard {
+                Text(
+                    strings.exportPreviewTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                previewNames.forEach { line ->
                     Text(
-                        strings.exportPreviewTitle,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "•  $line",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 4.dp),
                     )
-                    Spacer(Modifier.height(8.dp))
-                    previewNames.forEach { line ->
-                        Text(
-                            text = "•  $line",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
-                    }
                 }
             }
         }
@@ -326,14 +357,7 @@ fun ExportScreen(
             Spacer(Modifier.height(16.dp))
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                CircularProgressIndicator(
-                    modifier = androidx.compose.ui.Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(strings.exportGenerating, style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(strings.exportGenerating, style = MaterialTheme.typography.bodyMedium)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -351,7 +375,7 @@ fun ExportScreen(
         ExportKindCard(
             title = strings.csvTitle,
             description = strings.csvDesc,
-            icon = { Icon(Icons.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             saveLabel = strings.saveFile,
             shareLabel = strings.shareFile,
             enabled = recordCount > 0 && !busy,
@@ -397,44 +421,58 @@ private fun ExportKindCard(
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
                 icon()
-                Spacer(Modifier.width(10.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = onSave,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(saveLabel)
-                }
-                Spacer(Modifier.width(10.dp))
-                OutlinedButton(
-                    onClick = onShare,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(shareLabel)
-                }
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+        ) {
+            Button(
+                onClick = onSave,
+                enabled = enabled,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(saveLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(10.dp))
+            OutlinedButton(
+                onClick = onShare,
+                enabled = enabled,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(shareLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

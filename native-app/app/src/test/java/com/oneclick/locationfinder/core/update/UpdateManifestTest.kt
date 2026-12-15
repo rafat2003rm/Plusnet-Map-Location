@@ -138,8 +138,62 @@ class UpdateManifestTest {
     }
 
     @Test
+    fun `all-zero placeholder checksum is recognised`() {
+        assertEquals("0".repeat(64), UpdateManifestParser.PLACEHOLDER_SHA256)
+        assertTrue(UpdateManifestParser.isPlaceholderSha256("0".repeat(64)))
+        assertFalse(UpdateManifestParser.isPlaceholderSha256("a".repeat(64)))
+        val placeholder = UpdateManifestParser.parse(validJson(sha256 = "0".repeat(64)))
+        assertTrue(UpdateManifestParser.isPlaceholder(placeholder))
+        assertTrue(UpdateManifestParser.isInitialPlaceholder(placeholder))
+        val real = UpdateManifestParser.parse(validJson())
+        assertFalse(UpdateManifestParser.isPlaceholder(real))
+    }
+
+    @Test
+    fun `http exception carries its status code`() {
+        val e = UpdateHttpException(404)
+        assertEquals(404, e.statusCode)
+        assertEquals(UpdateError.MANIFEST_NOT_AVAILABLE, UpdateRepository.httpErrorForCode(e.statusCode))
+    }
+
+    @Test
     fun `malformed publishedAt is rejected`() {
         assertRejected(validJson(publishedAt = "15/12/2026"))
         assertRejected(validJson(publishedAt = "2026-13-40T99:99:99Z"))
+    }
+
+    @Test
+    fun `live version json parses and decides up to date for versionCode 7`() {
+        // Verbatim snapshot of the manifest currently served at
+        // https://raw.githubusercontent.com/rafat2003rm/Plusnet-Map-Location/main/version.json
+        // (fetched 2026-12-16). It is the initial all-zero placeholder, so a
+        // v3.2.3 (versionCode 7) install must cleanly decide UP_TO_DATE
+        // without throwing — this is the exact check that surfaced as the
+        // on-device "Something went wrong" in v3.2.2.
+        val liveJson = """
+            {
+              "schemaVersion": 1,
+              "applicationId": "com.oneclick.locationfinder",
+              "latestVersionName": "3.2.0",
+              "latestVersionCode": 4,
+              "minimumSupportedVersionCode": 4,
+              "forceUpdate": false,
+              "releaseTag": "v3.2.0",
+              "releaseNotes": "Initial manifest for the updater-bearing v3.2.0 build. The release workflow replaces the placeholder checksum only after the signed APK is published.",
+              "apkUrl": "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/v3.2.0/Plusnet-Map-Location-v3.2.0.apk",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "publishedAt": "2026-12-16T00:00:00Z"
+            }
+        """.trimIndent()
+
+        val manifest = UpdateManifestParser.parse(liveJson)
+
+        assertEquals("3.2.0", manifest.latestVersionName)
+        assertEquals(4, manifest.latestVersionCode)
+        assertTrue(UpdateManifestParser.isPlaceholder(manifest))
+        assertTrue(UpdateManifestParser.isInitialPlaceholder(manifest))
+        assertEquals(UpdateDecision.UP_TO_DATE, UpdatePolicy.decide(7, manifest))
+        // And for the still-outstanding v3.2.2 install (versionCode 6):
+        assertEquals(UpdateDecision.UP_TO_DATE, UpdatePolicy.decide(6, manifest))
     }
 }

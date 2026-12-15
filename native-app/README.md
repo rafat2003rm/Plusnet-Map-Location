@@ -1,25 +1,30 @@
-# Plusnet Map Location v3.2.0 — native Android
+# Plusweb Location v3.2.4 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
 one-tap customer GPS capture. No WebView, no backend, no accounts, no
 Google Maps API key — everything lives in the on-device Room database
 and GPS/export work fully offline. The embedded map is OpenStreetMap
-rendered natively by MapLibre from OpenFreeMap vector tiles
-(`https://tiles.openfreemap.org/styles/liberty`, no key, no billing).
+rendered natively by MapLibre with keyless CARTO Street/Dark vector
+styles and an Esri Satellite Hybrid (imagery + labels) layer switcher.
 
 Package id stays `com.oneclick.locationfinder` and the Room database
 name is unchanged. Same-signer builds install as in-place upgrades with
 every record intact — but note the **signing migration**: v3.1.0 test
-builds are debug-signed, while v3.2.0 production releases use the stable
+builds are debug-signed, while production releases (v3.2.0+) use the stable
 release key, so the first production build cannot install over a test
 build (export a backup → uninstall → install → import; see
 `../RELEASE_GUIDE.md`).
 
-v3.2.0 adds the in-app automatic update system (`core/update/`): it
-checks `../version.json` over HTTPS, and mandatory releases gate normal
-use until the verified signed update is installed via Android's official
-installer. Public releases are built by
-`../.github/workflows/release-apk.yml` from semver tags.
+v3.2.4 adds the owner logo (adaptive launcher icons + in-app brand marks),
+optional customer phone numbers (Room schema v2 via `MIGRATION_1_2`,
+one-tap `ACTION_DIAL` calling, long-press-to-copy on every detail field,
+phone in search/PDF/CSV/backup), the free map layer upgrade with native
+clustering, a pure-Canvas 7-day activity chart, and Play Protect hardening
+(HTTPS-only, `allowBackup=false`, APK Signature Scheme v2+v3). The updater
+(`core/update/`, v3.2.3 IO-offload fix retained) checks `../version.json`
+over HTTPS; mandatory releases gate normal use until the verified signed
+update is installed via Android's official installer. Public releases are
+built by `../.github/workflows/release-apk.yml` from semver tags.
 
 ## Build (this PC)
 
@@ -49,9 +54,11 @@ Requires the pre-installed JDK 17 / Android SDK 34 under
 
 - One-tap capture with **draft-first persistence**: coordinates hit Room
   before the name sheet opens, so nothing is ever lost.
-- Permanent Room-driven MapLibre/OSM markers with © OpenStreetMap
-  attribution, offline-degraded list fallback, and geo-intent navigation
-  (any installed maps app).
+- Permanent Room-driven MapLibre/OSM markers (Street/Dark/Satellite layers,
+  native clustering) with © OpenStreetMap © CARTO / © Esri attribution per
+  layer, offline-degraded list fallback, and geo-intent navigation
+  (any installed maps app). Optional customer phone numbers with one-tap
+  dialer and long-press copy; compact 7-day Canvas activity chart on Home.
 - One-tap PDF/CSV export (date ranges, SAF save + share), local
   backup/restore with optional encryption, legacy v2/v3.0 backup import.
 - Bangla-default UI with English toggle; light/dark themes; optional,

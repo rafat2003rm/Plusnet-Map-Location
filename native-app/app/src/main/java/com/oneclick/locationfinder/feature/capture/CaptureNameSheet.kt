@@ -20,12 +20,12 @@ fun CaptureNameSheet(
     locale: Locale,
     onDismiss: () -> Unit,
     checkDuplicate: suspend (name: String) -> Boolean,
-    onSave: suspend (name: String, notes: String, category: String) -> Boolean,
+    onSave: suspend (name: String, notes: String, category: String, phone: String) -> Boolean,
 ) {
-    val accuracyText = Format.accuracy(draft.accuracyMeters)
+    val accuracyText = Format.accuracyUi(draft.accuracyMeters)
     val subline = buildList {
         add(Format.coordinatePair(draft.latitude, draft.longitude))
-        if (accuracyText.isNotEmpty()) add("${strings.accuracyLabel} $accuracyText")
+        if (accuracyText.isNotEmpty()) add("${strings.accuracyLabel}\u00A0$accuracyText")
         add(Format.dateTime(draft.createdAt, locale))
     }.joinToString(" · ")
 
@@ -37,8 +37,9 @@ fun CaptureNameSheet(
         initialNotes = draft.notes,
         initialCategory = draft.category,
         initialAddress = null,
+        initialPhone = draft.phone,
         onDismiss = onDismiss,
         checkDuplicate = checkDuplicate,
-        onConfirm = { name, notes, category, _ -> onSave(name, notes, category) },
+        onConfirm = { name, notes, category, _, phone -> onSave(name, notes, category, phone) },
     )
 }

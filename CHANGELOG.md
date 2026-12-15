@@ -4,8 +4,214 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.4] — 2026-12-16
+
+New brand logo, customer phone numbers with one-tap calling, long-press copy
+everywhere, a Google-Maps-grade free map upgrade, a 7-day activity chart and
+installation-security hardening (`versionCode 8`). All existing customer
+records are preserved exactly as they are.
+
+### What's new
+
+- New Plusweb logo: sharper launcher icon on every Android shape (circle,
+  squircle, rounded square), plus a crisp brand mark in the top bar, About
+  screen and update screens.
+- Customer phone numbers: optional phone field when capturing or editing a
+  customer. Tap the phone number to open the dialer, or use the Call button.
+- Long-press any item in customer details (name, phone, coordinates, accuracy,
+  saved time, source, address, notes) to copy it instantly.
+- Map layers button: switch between a rich Street map, automatic Dark Street,
+  and high-resolution Satellite view with roads and labels — still completely
+  free with no API key.
+- Hundreds of saved locations now cluster smoothly into count bubbles that
+  expand as you zoom in, staying fast on low-end phones.
+- Map search suggestions now appear right below the search bar with matching
+  customers (by name or phone), and the stray dark circle behind the search
+  bar is fixed.
+- Home screen gains a compact last-7-days capture activity chart in brand
+  green.
+- Phone numbers are included in search, PDF/CSV export and backups — older
+  backups without phone numbers still import perfectly.
+
+### Improved & hardened
+
+- Safer installs: automatic backups are off, network traffic is HTTPS-only,
+  and release builds use the strongest APK signing schemes.
+- If you are switching from a test build to this production release, the
+  updater now explains the one-time backup → uninstall → install → import
+  steps instead of showing a confusing error.
+
+## [3.2.3] — 2026-12-16
+
+Permanent auto-updater fix, rich changelog UI and a surgical smoothness/UI
+pass (`versionCode 7`), prepared as a **local Testing APK only** under the
+two-stage, approval-gated process (see `AGENT.md`). Nothing public was
+published for this version; the public `version.json` was not touched.
+Publication requires the owner's explicit
+`Approve and publish version 3.2.3` approval.
+
+### Fixed — auto-updater `UNKNOWN` ("Something went wrong") on device
+
+- Root cause: `UpdateRepository.fetchManifestJsonOverHttps()` performed
+  blocking `HttpURLConnection` work on the caller's dispatcher. The update
+  check launched in `viewModelScope` (`Dispatchers.Main.immediate`) with no
+  IO hop anywhere in `UpdateChecker`/`UpdateRepository`, so Android threw
+  `NetworkOnMainThreadException` (a `RuntimeException`) which the catch-all
+  mapped to `UpdateError.UNKNOWN`. The fetch lambda injection in JVM tests
+  hid it because tests never ran real HTTP on a real Android main thread.
+- Permanent fix: the whole check path (fetch + parse/validate + cache) is now
+  confined to `Dispatchers.IO` inside `UpdateRepository` (injectable
+  `ioDispatcher` for tests), `CancellationException` is rethrown instead of
+  swallowed, corrupted cached manifests are ignored rather than fatal, and
+  download/verify file work (`mkdirs`, `delete`, prefs init read) runs off
+  Main. Verifier `PackageManager` runtime exceptions now map to
+  `INVALID_APK`; `PackageInstaller.installApk` returns `Boolean` on failure.
+- Diagnostics: new `UpdateLog` (`PluswebUpdater`) logs every mapped catch with
+  stack traces (no user data); `UpdateUiState.errorDetail` carries a short
+  non-sensitive reason (exception class / `HTTP <status>`) shown subtly on the
+  mandatory gate, optional sheet, and Settings card.
+- New JVM tests prove the fetch/cache never run on the caller thread,
+  cancellation propagates, corrupted cache is ignored, the verbatim live
+  placeholder `version.json` decides `UP_TO_DATE` for versionCode 7, and the
+  `-`/`*`/`•` changelog parser handles bullets, paragraphs and Bangla text.
+
+### Added — structured changelog & force-update UX (emerald tone unchanged)
+
+- Pure `UpdateChangelog` parser + shared `UpdateChangelogCard`: bullet lines
+  render as crisp emerald-bullet items, other lines as paragraphs, with a
+  plain-text fallback.
+- Mandatory gate restyle: brand badge, centered title/body, `vCurrent → vNew`
+  pill, scrollable changelog card, ≥52dp primary action, byte-level progress
+  (`62% · 21.4 MB / 35.6 MB`), install-permission guidance, retry/offline and
+  subtle diagnostic states. Back remains blocked.
+- Optional update is now a Material 3 bottom sheet with the same pill,
+  changelog card, progress and full-width actions ("Later" still skips only
+  that exact version).
+- Settings → App update now shows a green-check "You're on the latest version
+  (v3.2.3)" state, a neutral pre-check prompt, last-checked timestamp, and an
+  in-button spinner while checking.
+
+### Changed — 60fps smoothness (business logic unchanged)
+
+- Bottom-nav state handling verified (`launchSingleTop` + `saveState` +
+  `restoreState`); tab transitions trimmed to ~150–180 ms (reduced-motion
+  still collapses to none). All lazy lists now use stable keys **and**
+  `contentType`; `Format` caches `SimpleDateFormat`s per-thread (minSdk-24
+  safe `ThreadLocal` subclass); Home avoids per-recomposition permission
+  queries and unremembered filtering; `MainViewModel` exposes `asStateFlow`
+  state plus hoisted GPS/`todayCount` refresh; Export selection is
+  `rememberSaveable`. MapView lifecycle was verified strictly scoped.
+
+### Changed — surgical UI defect fixes per screen
+
+- **Home:** removed the duplicated "Plusweb Location" header (TopAppBar only);
+  compact `HomeHero` capture card with inline GPS badge, prominent Capture
+  CTA and polished 3-up KPI cards.
+- **Accuracy wrap:** `Format.accuracyUi` binds the unit with non-breaking
+  spaces (`±14.6\u00A0m`); metadata lines are single-line ellipsized.
+- **Saved + CustomerCard:** moved to `ui/components` with full/compact
+  layouts — exactly one Navigate affordance (tonal pill bar on Saved, circular
+  tonal button on Home/Map), hairline divider, no floating top-right arrow.
+  Sort is now a segmented Newest/Oldest control, separately from All/Today/
+  7-day filter chips.
+- **Detail sheet:** structured Material 3 sheet with avatar header, draft/
+  category pills, icon metadata card, humanized GPS source labels
+  (`network` → Network / Wi-Fi, `gps` → GPS Satellite, …), equal-height
+  Open in Maps / Copy coords row, and a balanced Edit/Delete bottom bar.
+- **Map/Export/Settings/About:** spacing/rhythm and equal-height action
+  polish, consistent 16dp content rhythm, theme-token-only surfaces for
+  Light/Dark crispness. Core Room schema, draft-first capture, MapLibre/OSM
+  degradation, PDF/CSV and backup logic are unchanged; brand emerald kept.
+
+### Changed — project organization (P4)
+
+- Split monoliths behavior-preservingly: `MapScreen` (990 lines) into
+  `MapScreen` + `MapSearchBar` + `MapSheets` + `MapMarkers`; `UpdateScreens`
+  into `MandatoryUpdateScreen` + `OptionalUpdateSheet` + `UpdateUi`; Home hero
+  into `HomeHero`; `CustomerCard` into `ui/components` (full/compact).
+  Removed leftover unused imports; no dead/experimental files.
+- `AGENT.md` gains the permanent **Project Structure, File Organization & Code
+  Hygiene Rules** section (placement rules, prohibitions on mega-files,
+  hardcoded colors/strings and Main-thread I/O, and the mandatory UI quality
+  checklist). Native README / docs mirrors refreshed; contract paths
+  (`build.gradle.kts`, root `version.json`, `Testing-APK/`, scripts, workflow)
+  untouched.
+
+## [3.2.2] — 2026-12-16
+
+Update-check fix, theme-mode polish and a full UI alignment pass
+(`versionCode 6`), prepared as a **local Testing APK only** under the
+two-stage, approval-gated process (see `AGENT.md`). Nothing public was
+published for this version; the public `version.json` was not touched.
+Publication requires the owner's explicit
+`Approve and publish version 3.2.2` approval.
+
+### Fixed — auto-update "no internet" error
+
+- Settings → App update no longer reports "An internet connection is
+  needed…" for non-network failures. Root causes: every non-2xx HTTP
+  response was thrown as a plain `IOException` and mapped to
+  `NETWORK_OFFLINE`; every unexpected exception was also mapped offline;
+  the initial all-zero-checksum placeholder manifest could be rejected
+  as future-dated (device clock >48 h behind its `publishedAt`) instead
+  of reading as up-to-date; and a stale fetch error could override a
+  valid cached UP_TO_DATE decision in Settings.
+- Failure states are now distinct end-to-end (repository → checker →
+  ViewModel → UI): genuine transport failure → `NETWORK_OFFLINE`;
+  HTTP 404/410 → new `MANIFEST_NOT_AVAILABLE`; other non-2xx/TLS →
+  new `HTTP_ERROR`; malformed/untrusted/future-dated real manifest →
+  `INVALID_MANIFEST`; anything else → `UNKNOWN`. New `UpdateHttpException`
+  carries the status code; no `ConnectivityManager` pre-check was added
+  (the attempt is the honest connectivity signal; `INTERNET` permission
+  was already declared).
+- The initial placeholder (`sha256` all-zero) is recognised in
+  `UpdateManifestParser`/`UpdatePolicy` **before** the future-dated
+  check and always decides UP_TO_DATE — it can never prompt, download,
+  or gate, and `ApkVerifier`/`UpdateViewModel` reject it defensively.
+  A valid manifest deciding UP_TO_DATE (incl. `latest <= installed`)
+  now clears stale errors in the checker and Settings. Parser, trusted
+  URL, SHA-256, package and signer verification for real updates are
+  unchanged and not weakened.
+- New JVM tests cover HTTP 404/503 vs offline vs unknown, placeholder
+  up-to-date (incl. far-future `publishedAt` and newer+forced shape),
+  and real future-dated manifests staying invalid.
+
+### Changed — theme mode
+
+- System (Auto) remains the stored default, so a fresh install follows
+  the device Light/Dark setting; Light/Dark stay as manual overrides in
+  Settings, now presented as a Material 3 single-choice segmented row
+  (System / Light / Dark) inside a grouped card, with a bilingual hint.
+  Language uses the same segmented pattern. Status/navigation bar icon
+  contrast now follows the *resolved* theme on every override change
+  (edge-to-edge).
+
+### Changed — UI/UX polish (brand emerald tone unchanged)
+
+- Design-system completion within the existing palette: all Material 3
+  tonal tokens now derive from the emerald family (previously
+  unspecified tokens fell back to baseline purple/pink, e.g. draft-card
+  containers), full typography scale with Bangla-safe line heights,
+  shared `AppCard` (16 dp corners, hairline outline, 16 dp padding),
+  14 dp search/input corners, ≥48 dp primary buttons, and ≥56 dp search
+  fields.
+- Fixed a zero-size `Spacer(Modifier.padding(...))` in the customer
+  form sheet so Cancel/Save no longer touch; the mandatory update gate
+  now consumes status/navigation insets (it replaces the Scaffold);
+  the map marker sheet gained navigation-bar padding; the floating map
+  search no longer draws a nested double outline; Export shows a single
+  progress indicator with icon-container PDF/CSV cards.
+- Settings cards are grouped (Theme, Language, Backup, App Update,
+  About) and the duplicate adjacent `Version: X.Y.Z (N)` lines were
+  removed — version now appears once in Settings (About card), while
+  the App Update card shows status only. Home brand text, About rows,
+  top-bar titles and chip rows were hardened for 360 dp widths and
+  1.3× font scales. No business logic, schema, or strings behaviour
+  changed beyond the two new bilingual update-error strings and the
+  theme hint.
 
 ## [3.2.1] — 2026-12-16
 

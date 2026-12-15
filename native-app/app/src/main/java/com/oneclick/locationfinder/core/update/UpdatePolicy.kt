@@ -12,9 +12,27 @@ enum class UpdateDecision {
     MANDATORY_UPDATE_REQUIRED,
 }
 
-/** User/dev-facing update failure kinds; the UI maps these to localized copy. */
+/**
+ * User/dev-facing update failure kinds; the UI maps these to localized copy.
+ *
+ * The kinds are deliberately distinct (v3.2.2 fix): a genuine transport
+ * failure ([NETWORK_OFFLINE]) must never be confused with the server
+ * answering ([HTTP_ERROR] / [MANIFEST_NOT_AVAILABLE]) or with the fetched
+ * bytes failing validation ([INVALID_MANIFEST]). Earlier builds collapsed
+ * every non-2xx HTTP response and every unexpected exception into
+ * [NETWORK_OFFLINE], which showed "no internet connection" on a phone
+ * that was perfectly online.
+ */
 enum class UpdateError {
+    /** Genuine transport failure: DNS/connect/timeout/read failed. */
     NETWORK_OFFLINE,
+
+    /** Server answered with a non-success HTTP status (403, 429, 5xx, …). */
+    HTTP_ERROR,
+
+    /** Server answered 404/410: no update manifest is published (yet). */
+    MANIFEST_NOT_AVAILABLE,
+
     INVALID_MANIFEST,
     DOWNLOAD_FAILED,
     CHECKSUM_MISMATCH,
@@ -48,6 +66,16 @@ object UpdatePolicy {
     const val MAX_FUTURE_SKEW_MS: Long = 48L * 60L * 60L * 1000L
 
     fun decide(installedVersionCode: Int, manifest: UpdateManifest): UpdateDecision {
+        // The initial committed version.json is a no-op placeholder
+        // (all-zero SHA-256, forceUpdate=false) that exists only until the
+        // first production release is published. It must never trigger a
+        // download, an optional prompt, or the mandatory gate — the
+        // installed build simply reports UP_TO_DATE. This check comes
+        // first and is pure policy: placeholder detection never weakens
+        // parsing/verification of a real, downloadable manifest.
+        if (UpdateManifestParser.isPlaceholder(manifest)) {
+            return UpdateDecision.UP_TO_DATE
+        }
         if (manifest.latestVersionCode <= installedVersionCode) {
             return UpdateDecision.UP_TO_DATE
         }

@@ -2,9 +2,14 @@
 
 ## On-device database
 
-Room/SQLite file `oneclick-location-finder.db`, **schema version 1**.
-Single entity (table `customers`). Room is the single source of truth for
-lists, counts, map markers, exports and backups.
+Room/SQLite file `oneclick-location-finder.db`, **schema version 2**
+(v3.2.4). Single entity (table `customers`). Room is the single source of
+truth for lists, counts, map markers, exports and backups.
+
+**Migration v1 → v2 (`MIGRATION_1_2`, v3.2.4):**
+`ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL DEFAULT ''` —
+existing rows survive untouched and read back with `phone = ""`.
+`fallbackToDestructiveMigration` is never used.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -20,6 +25,7 @@ lists, counts, map markers, exports and backups.
 | `isDraft` | INTEGER | 1 from capture until named; 0 after |
 | `createdAt` | INTEGER | Epoch ms of fix/save |
 | `updatedAt` | INTEGER | Epoch ms of last edit |
+| `phone` | TEXT NOT NULL DEFAULT `''` | Optional phone (v2); ≤32 chars, digits/`+`/`-`/spaces/parens; `""` when absent |
 
 Indexes: `createdAt`, `name`.
 
@@ -29,7 +35,7 @@ Indexes: `createdAt`, `name`.
 GPS fix accepted ──► DRAFT (isDraft=1, name="")
                           │  dismiss sheet / crash / restart → stays DRAFT
                           ▼ name saved
-                       NAMED ──edit name/notes/category/address──► NAMED
+                       NAMED ──edit name/notes/category/address/phone──► NAMED
                           │
                           └── explicit confirmed delete ──► (row removed)
 ```
@@ -45,7 +51,7 @@ Rules enforced in `CustomerRepository` + `Validation`:
 
 - `observeAllNewestFirst/OldestFirst`, `observeDrafts`
 - `observeSearchNewest/OldestFirst(query, from, to)` — SQL `LIKE` over
-  name/notes/category/address/coordinates + date range (Saved screen)
+  name/phone/notes/category/address/coordinates + date range (Saved screen)
 - `observeTotalCount`, `observeCountSince(dayStart)`, `countInRange`
 - `getInRange` (export, chronological), `getAllOnce` (backup/duplicates)
 - Writes: `insert`, `insertAll`, `completeDraft`, `updateDetails`,
@@ -62,14 +68,16 @@ duplicates (same id, or same coordinates+name) and never overwrites.
 
 **v3 (native):**
 ```json
-{"app":"oneclick-location-finder","version":3,"exportedAt":<ms>,
+ {"app":"oneclick-location-finder","version":3,"exportedAt":<ms>,
  "encrypted":false,"locations":[{"id","name","latitude","longitude",
  "accuracyMeters","gpsSource","address","notes","category","isDraft",
- "createdAt","updatedAt"}]}
+ "createdAt","updatedAt","phone"}]}
 ```
 Encrypted variant: `"encrypted":true,"cipher":{"salt","iv","ciphertext"}`
 (Base64; payload is `{"locations":[…]}`). Crypto: PBKDF2-HMAC-SHA256
-(210 000 iterations, 16-byte salt) → AES-256-GCM (12-byte IV).
+(210 000 iterations, 16-byte salt) → AES-256-GCM (12-byte IV). The `phone`
+key (v3.2.4+) is optional on import: backups written before it existed
+import with `phone = ""` (100% backward-compatible).
 
 **Legacy v1 (web app, read support):**
 `{app, version:1, data:{users:[…], locations:[{id,title,lat,lng,address,
@@ -86,8 +94,8 @@ preview. Verified counts are shown before anything is written.
 ## Preferences (not records)
 
 `SharedPreferences "app_prefs"`: `language` (`bn` default / `en`),
-`theme_mode` (`SYSTEM`/`LIGHT`/`DARK`), persisted map camera. No customer
-data lives here.
+`theme_mode` (`SYSTEM`/`LIGHT`/`DARK`), persisted map camera and map layer
+(`map_layer_mode`: `STREET`/`SATELLITE`, v3.2.4). No customer data lives here.
 
 `SharedPreferences "update_prefs"` (v3.2.0 updater): last *validated*
 public `version.json` payload + its fetch timestamp (offline gate

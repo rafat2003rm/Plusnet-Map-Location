@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Launch window theme only; the Compose Material 3 theme paints the UI. -->
+    <!-- Launch window theme only; the Compose Material 3 theme paints the UI
+         and resolves System/Light/Dark (default System) from the first frame. -->
     <style name="Theme.Plusnet" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@drawable/splash_window</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

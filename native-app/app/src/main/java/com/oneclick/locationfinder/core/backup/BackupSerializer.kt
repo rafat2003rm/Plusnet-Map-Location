@@ -16,6 +16,8 @@ data class RawBackupLocation(
     val category: String,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Optional phone (schema v2). `""` for every backup written before v3.2.4. */
+    val phone: String = "",
 ) {
     fun toEntity(): CustomerLocationEntity = CustomerLocationEntity(
         id = id,
@@ -30,6 +32,7 @@ data class RawBackupLocation(
         isDraft = name.isBlank(),
         createdAt = createdAt,
         updatedAt = updatedAt,
+        phone = phone,
     )
 }
 
@@ -120,6 +123,7 @@ object BackupSerializer {
             "\"isDraft\":${e.isDraft}",
             "\"createdAt\":${e.createdAt}",
             "\"updatedAt\":${e.updatedAt}",
+            "\"phone\":${MiniJson.writeString(e.phone)}",
         )
         return parts.joinToString(",", "{", "}")
     }
@@ -229,6 +233,8 @@ object BackupSerializer {
             category = ((map["category"] as? String) ?: "").take(Validation.MAX_CATEGORY_LENGTH),
             createdAt = createdAt,
             updatedAt = updatedAt,
+            // Optional since v3.2.4; absent in every older backup -> "".
+            phone = Validation.sanitizePhone((map["phone"] as? String) ?: ""),
         )
     }
 

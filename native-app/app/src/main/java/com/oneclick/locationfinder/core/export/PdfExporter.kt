@@ -18,8 +18,8 @@ import java.util.Locale
  * Native Android PDF report (no third-party PDF library — keeps the APK
  * small). Landscape A4, print-friendly table:
  *
- * SL | Customer Name | Latitude | Longitude | GPS Accuracy | Address |
- * Notes | Date | Time
+ * SL | Customer Name | Phone Number | Latitude | Longitude | GPS Accuracy |
+ * Address | Notes | Date | Time
  *
  * Guarantees: header + footer on every page, "Page X of Y" (pagination is
  * computed in a layout pass first, so the total is known), automatic page
@@ -39,20 +39,20 @@ class PdfExporter {
 
     fun export(
         records: List<CustomerLocationEntity>,
-        headers: List<String>, // 9 localized column titles, CsvExporter.HEADERS order
+        headers: List<String>, // 10 localized column titles, CsvExporter.HEADERS order
         reportTitle: String,
         rangeLabel: String,
         generatedAtMillis: Long,
         locale: Locale,
     ): ByteArray {
-        require(headers.size == 9) { "PDF needs exactly 9 column headers." }
+        require(headers.size == 10) { "PDF needs exactly 10 column headers." }
 
         val pageWidth = 842f // A4 landscape (pt)
         val pageHeight = 595f
         val margin = 32f
         val contentWidth = pageWidth - margin * 2
 
-        val fractions = listOf(0.035f, 0.155f, 0.105f, 0.105f, 0.085f, 0.165f, 0.205f, 0.075f, 0.07f)
+        val fractions = listOf(0.03f, 0.14f, 0.10f, 0.10f, 0.10f, 0.08f, 0.15f, 0.16f, 0.07f, 0.07f)
         val columns = headers.zip(fractions).map { (header, frac) -> Column(header, frac * contentWidth) }
 
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -123,6 +123,7 @@ class PdfExporter {
             val texts = listOf(
                 (index + 1).toString(),
                 record.name.ifBlank { "—" },
+                record.phone.ifBlank { "—" },
                 Format.coordinate(record.latitude),
                 Format.coordinate(record.longitude),
                 Format.accuracy(record.accuracyMeters, includeSign = false),

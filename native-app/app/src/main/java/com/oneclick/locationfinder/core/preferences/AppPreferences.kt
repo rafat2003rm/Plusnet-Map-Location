@@ -18,6 +18,12 @@ enum class AppLanguage(val code: String) {
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /**
+ * Embedded-map basemap (v3.2.4). Dark Street is not stored: it is derived
+ * automatically from the active theme while [STREET] is selected.
+ */
+enum class MapLayerMode { STREET, SATELLITE }
+
+/**
  * Tiny SharedPreferences-backed settings store (language/theme). Record data
  * never lives here — Room is the only store for customer information.
  */
@@ -37,6 +43,17 @@ class AppPreferences(context: Context) {
         }.getOrDefault(ThemeMode.SYSTEM)
         set(value) {
             prefs.edit().putString(KEY_THEME, value.name).apply()
+        }
+
+    /** Persisted map layer choice (Street / Satellite Hybrid). */
+    var mapLayerMode: MapLayerMode
+        get() = runCatching {
+            MapLayerMode.valueOf(
+                prefs.getString(KEY_MAP_LAYER, MapLayerMode.STREET.name) ?: MapLayerMode.STREET.name,
+            )
+        }.getOrDefault(MapLayerMode.STREET)
+        set(value) {
+            prefs.edit().putString(KEY_MAP_LAYER, value.name).apply()
         }
 
     // ---- Persisted map camera (convenience only; never customer data) ----
@@ -65,5 +82,6 @@ class AppPreferences(context: Context) {
         private const val KEY_MAP_LAT = "map_lat"
         private const val KEY_MAP_LNG = "map_lng"
         private const val KEY_MAP_ZOOM = "map_zoom"
+        private const val KEY_MAP_LAYER = "map_layer_mode"
     }
 }

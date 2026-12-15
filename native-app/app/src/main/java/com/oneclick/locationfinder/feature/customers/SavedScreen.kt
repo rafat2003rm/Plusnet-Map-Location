@@ -9,38 +9,46 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.ui.components.AppCard
+import com.oneclick.locationfinder.ui.components.CustomerCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
@@ -51,11 +59,15 @@ import java.util.Locale
 
 private enum class DateFilter { ALL, TODAY, WEEK }
 
+private const val ITEM_TYPE_CUSTOMER = "customer"
+
 /**
  * Saved customers: Room-backed search (name/notes/category/address/
- * coordinates), newest/oldest sort and date filtering. Every row can be
- * navigated to, edited, named (drafts) or deleted with confirmation.
+ * coordinates), visually separated Sort (Newest / Oldest segmented pill)
+ * and Date Filter chips (All / Today / 7 days), and full-action
+ * [CustomerCard] rows.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SavedScreen(
     strings: AppStrings,
@@ -64,7 +76,7 @@ fun SavedScreen(
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     // Saveable so rotation / process recreation keeps the user's search
     // and filters instead of silently resetting (v3.2.1 audit fix).
     var query by rememberSaveable { mutableStateOf("") }
@@ -75,8 +87,8 @@ fun SavedScreen(
     var editingCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
     var customerToDelete by remember { mutableStateOf<CustomerLocationEntity?>(null) }
 
-    val now = System.currentTimeMillis()
     val (fromMillis, toMillis) = remember(dateFilter) {
+        val now = System.currentTimeMillis()
         when (dateFilter) {
             DateFilter.ALL -> 0L to Long.MAX_VALUE
             DateFilter.TODAY -> Format.startOfDay(now) to Format.endOfDay(now)
@@ -101,7 +113,7 @@ fun SavedScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text(strings.searchHint) },
+            placeholder = { Text(strings.searchHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -111,9 +123,34 @@ fun SavedScreen(
                 }
             },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // Visually separate Sort control (compact segmented pair) from Date
+        // Filter chips so users immediately distinguish ordering vs filtering.
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            val sortOptions = listOf(
+                true to strings.sortNewest,
+                false to strings.sortOldest,
+            )
+            sortOptions.forEachIndexed { index, (isNewest, label) ->
+                SegmentedButton(
+                    selected = newestFirst == isNewest,
+                    onClick = { newestFirst = isNewest },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sortOptions.size),
+                    label = {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
 
         Row(
             modifier = Modifier
@@ -121,63 +158,58 @@ fun SavedScreen(
                 .horizontalScroll(rememberScrollState()),
         ) {
             FilterChip(
-                selected = newestFirst,
-                onClick = { newestFirst = true },
-                label = { Text(strings.sortNewest) },
-            )
-            Spacer(Modifier.width(8.dp))
-            FilterChip(
-                selected = !newestFirst,
-                onClick = { newestFirst = false },
-                label = { Text(strings.sortOldest) },
-            )
-            Spacer(Modifier.width(16.dp))
-            FilterChip(
                 selected = dateFilter == DateFilter.ALL,
                 onClick = { dateFilterOrdinal = DateFilter.ALL.ordinal },
-                label = { Text(strings.filterAll) },
+                label = { Text(strings.filterAll, maxLines = 1) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = dateFilter == DateFilter.TODAY,
                 onClick = { dateFilterOrdinal = DateFilter.TODAY.ordinal },
-                label = { Text(strings.filterToday) },
+                label = { Text(strings.filterToday, maxLines = 1) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = dateFilter == DateFilter.WEEK,
                 onClick = { dateFilterOrdinal = DateFilter.WEEK.ordinal },
-                label = { Text(strings.filterWeek) },
+                label = { Text(strings.filterWeek, maxLines = 1) },
             )
         }
         Spacer(Modifier.height(12.dp))
 
         if (customers.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            AppCard {
                 Text(
                     text = if (query.isBlank()) strings.noCustomersYet else strings.noResults,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(18.dp),
+                    style = MaterialTheme.typography.titleMedium,
                 )
+                if (query.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = strings.searchEmptyHint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                items(customers, key = { it.id }) { customer ->
+                items(
+                    items = customers,
+                    key = { it.id },
+                    contentType = { ITEM_TYPE_CUSTOMER },
+                ) { customer ->
                     CustomerCard(
                         customer = customer,
                         strings = strings,
                         locale = locale,
+                        compact = false,
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer) },
+                        onCall = { Intents.dial(context, customer.phone) },
                         onEdit = { editingCustomer = customer },
                         onDelete = { customerToDelete = customer },
                         onAddName = { viewModel.openDraftForNaming(customer.id) },
@@ -235,12 +267,13 @@ fun SavedScreen(
             initialNotes = customer.notes,
             initialCategory = customer.category,
             initialAddress = customer.address,
+            initialPhone = customer.phone,
             onDismiss = { editingCustomer = null },
             checkDuplicate = { name ->
                 viewModel.findDuplicate(name, customer.latitude, customer.longitude, customer.id) != null
             },
-            onConfirm = { name, notes, category, address ->
-                viewModel.updateCustomer(customer.id, name, notes, category, address) == null
+            onConfirm = { name, notes, category, address, phone ->
+                viewModel.updateCustomer(customer.id, name, notes, category, address, phone) == null
             },
         )
     }

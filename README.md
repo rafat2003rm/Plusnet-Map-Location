@@ -6,14 +6,14 @@ A lightweight, privacy-first **customer location manager** for Android.
 One tap captures the phone's real GPS position, the coordinate is saved
 instantly, you add the customer name, and at day's end everything exports
 to a polished **PDF/CSV** report or an optional encrypted **backup**.
-The embedded map is OpenStreetMap (MapLibre + OpenFreeMap) — no Google
-dependency, no API key, no billing.
+The embedded map is OpenStreetMap (MapLibre with CARTO Street/Dark and
+Esri Satellite layers) — no Google dependency, no API key, no billing.
 
 > **The phone is the server.** There is no backend, cloud database,
 > account system or telemetry. Users' records, notes and settings live in
 > the on-device Room database and every essential feature works
 > **offline**: GPS capture, saving, search, PDF/CSV and backup/restore.
-> Map tiles need the internet (via the free OpenFreeMap service) and
+> Map tiles need the internet (via free CARTO/Esri/OSM services) and
 > degrade gracefully without it — coordinates are never faked.
 
 - **Repository:** <https://github.com/rafat2003rm/Plusnet-Map-Location> (`main`)
@@ -26,14 +26,19 @@ dependency, no API key, no billing.
   *before* the name sheet opens (draft-first), so dismissing the sheet, a
   crash or a restart can never lose a capture. Platform location only:
   works offline, with no Play Services requirement.
-- **Saved customers & notes** — name, notes (Bangla + English), category,
-  address, GPS accuracy; search, newest/oldest sort, date filters,
-  duplicate guard, immutable coordinates.
+- **Saved customers & notes** — name, optional phone number (tap to dial,
+  long-press to copy), notes (Bangla + English), category, address, GPS
+  accuracy; search by name/phone/notes, newest/oldest sort, date filters,
+  duplicate guard, immutable coordinates. Long-press any detail field to
+  copy it.
 - **Permanent embedded map** — every saved customer is a marker from the
-  same database, with "© OpenStreetMap contributors" attribution,
+  same database, with a Street / Dark Street / Satellite Hybrid layer
+  switcher, native clustering for hundreds of pins, "© OpenStreetMap
+  contributors" (© CARTO / © Esri per layer) attribution,
   offline-degraded list fallback, and one-tap navigation into any installed
   maps app (`geo:` intents). Optional explicit-tap address lookup
-  (Nominatim, coordinates only).
+  (Nominatim, coordinates only). Home also shows a compact last-7-days
+  capture activity chart.
 - **Exports** — landscape PDF (embedded Bengali font, page numbers,
   multi-page) and Excel-ready CSV (UTF-8 BOM, formula-injection guard),
   generated entirely on-device and saved/shared from the phone.
@@ -44,8 +49,9 @@ dependency, no API key, no billing.
   mandatory releases, blocks normal use until the verified signed update
   is installed through Android's official installer (see below).
 - **Mobile UI** — Home · Map · Saved · Export (+ Settings/About),
-  Bangla-default with English toggle, light/dark themes, self-hosted
-  fonts, reduced-motion aware. The legacy v2 web/PWA app remains in the
+  Bangla-default with English toggle, System-default theme (follows the
+  device Light/Dark setting; Light/Dark manual overrides in Settings),
+  self-hosted fonts, reduced-motion aware. The legacy v2 web/PWA app remains in the
   repo root (`src/`, Capacitor `android/`) as reference only.
 
 ## Automatic updates & releases
@@ -71,7 +77,14 @@ The in-app updater:
    and signing certificate. Only a fully verified APK reaches Android's
    installer — and the user always confirms there. Nothing installs
    silently (stock Android does not allow that, by design).
-4. **Optional** updates can be skipped for exactly that version.
+4. **Optional** updates appear as a skippable bottom sheet and can be skipped
+   for exactly that version. Both surfaces render a structured bullet
+   changelog, a `vCurrent → vNew` pill, byte-level download progress, and a
+   subtle non-sensitive diagnostic (exception class / HTTP status) on failure.
+5. Failure states are kept distinct (no internet vs update server
+   unavailable vs update info not yet published vs invalid update info),
+   and the initial placeholder manifest simply reports "up to date" —
+   a connected phone no longer sees a misleading "no internet" error.
 
 > ⚠️ **First production release / signing migration:** test builds up to
 > v3.1.0 were signed with the Android *Debug* certificate. The first

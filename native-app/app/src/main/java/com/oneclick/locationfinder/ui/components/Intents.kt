@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import java.io.File
 import java.util.Locale
@@ -80,6 +81,21 @@ object Intents {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (e: Exception) {
             // No browser installed; link simply does nothing.
+        }
+    }
+
+    /**
+     * Open the system phone dialer with [phone] pre-filled (one tap to call).
+     * Uses ACTION_DIAL — deliberately NOT ACTION_CALL — so no CALL_PHONE
+     * permission is needed and nothing dials without the user pressing Call.
+     */
+    fun dial(context: Context, phone: String) {
+        val dialable = Validation.dialablePhone(phone)
+        if (dialable.isEmpty()) return
+        try {
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialable")))
+        } catch (e: Exception) {
+            // No dialer installed; the number stays copyable from the details sheet.
         }
     }
 

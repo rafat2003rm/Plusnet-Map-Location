@@ -10,8 +10,8 @@
 
 ## Product in one paragraph
 
-Plusnet Map Location (`com.oneclick.locationfinder`, current native line
-v3.2.0 / versionCode 4) is a single-owner, offline-first native Android app
+Plusweb Location (`com.oneclick.locationfinder`, current native line
+v3.2.3 / versionCode 7) is a single-owner, offline-first native Android app
 (Kotlin + Jetpack Compose + Material 3, Room/SQLite). One tap captures the
 real GPS position; the coordinate is written to Room **before** the name
 sheet opens (draft-first — dismissing/crashing never loses a capture);
@@ -44,21 +44,22 @@ no user data.
 
 ## AUTOMATED RELEASE PROTOCOL
 
-The following exact user phrases activate the release workflow:
+This mirror summarises the canonical two-stage protocol in [`../AGENT.md`](../AGENT.md).
+Never publish/tag/push a release without the owner's exact Stage-2 phrase:
 
-1. `"নতুন ভার্সন রিলিজ করো"`
-2. `"Release new testing version"`
+1. `"নতুন ভার্সন রিলিজ করো"` / `"Release new testing version"` → **Stage 1 only**:
+   bump version, sync docs, run tests + lint, build a local Testing APK in
+   `../Testing-APK/`, write its SHA-256 + testing report, then **stop**. Do
+   not tag, push, publish, or touch `../version.json`.
+2. `"Approve and publish version X.Y.Z"` → **Stage 2**: re-verify the approved
+   candidate hash/version, re-run tests + lint, build/sign, commit + plain-push
+   `main`, push the annotated tag, monitor the workflow, and verify the public
+   release + updated `version.json`.
 
-Interpret either as: inspect git status and `main`, review changes, bump
-semver + monotonic `versionCode` to match, update `../CHANGELOG.md`, run
-tests + lint (+ local release build), secret-check, commit, push `main`,
-push an annotated `vX.Y.Z` tag, monitor `.github/workflows/release-apk.yml`,
-verify the signed APK, the GitHub Release, the updated `version.json` on
-`main`, and the public APK URL/checksum, then report the release URL.
 Never reuse a tag/versionCode, never force-push, never publish on red
 tests, never commit signing material. Full numbered protocol, step list
 and the debug-vs-production-vs-mandatory distinction:
-[`../AGENT.md`](../AGENT.md) §Automated Release Protocol and
+[`../AGENT.md`](../AGENT.md) §Two-Stage Approval-Gated Release Protocol and
 [`../RELEASE_GUIDE.md`](../RELEASE_GUIDE.md).
 
 ## Build & test

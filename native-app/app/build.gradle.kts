@@ -21,9 +21,9 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-// Plusnet Map Location v3.2.1 — no Google Maps SDK, no API key, no billing.
-// Embedded tiles come from OpenStreetMap via OpenFreeMap (see
-// core/map/MapProviderConfig.kt); GPS uses the platform LocationManager.
+        // Plusweb Location v3.2.4 — no Google Maps SDK, no API key, no billing.
+        // Embedded tiles come from OpenStreetMap via CARTO/Esri (see
+        // core/map/MapProviderConfig.kt); GPS uses the platform LocationManager.
 
 android {
     namespace = "com.oneclick.locationfinder"
@@ -31,21 +31,27 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.1 (Plusnet Map Location): UI/UX refinement, Home/Map
-        // offline search, navigation transitions, Saved-layout fixes,
-        // Export redesign and the professional About page. Package id and
-        // Room database name are unchanged so a same-signer build installs
-        // as an in-place upgrade keeping every existing record.
+        // Version 3.2.4 (Plusweb Location): new owner logo (adaptive icons +
+        // in-app branding), customer phone numbers with Room schema v2
+        // (MIGRATION_1_2, records preserved) + one-tap ACTION_DIAL dialer +
+        // long-press-to-copy on every detail field, Google-Maps-grade free
+        // map upgrade (CARTO Street/Dark + Esri Satellite Hybrid layer
+        // switcher, native clustering, search/clipping bug fixes), a pure
+        // Compose-Canvas 7-day activity chart, and Play Protect hardening
+        // (allowBackup=false, HTTPS-only, APK Signature Scheme v2+v3).
+        // Package id and Room database name are unchanged so a same-signer
+        // build installs as an in-place upgrade keeping every existing record.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
-        // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1.
-        // NOTE: v3.1.0 test APKs were debug-signed; the first production
-        // release (v3.2.0) uses the stable release key, so phones on the
-        // debug-signed test build need the one-time backup/uninstall/
-        // reinstall/import migration documented in RELEASE_GUIDE.md.
+        // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
+        // 8 = v3.2.4.
+        // NOTE: v3.1.0+ test APKs are debug-signed; the first production
+        // release uses the stable release key, so phones on a debug-signed
+        // test build need the one-time backup/uninstall/reinstall/import
+        // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "3.2.1"
+        versionCode = 8
+        versionName = "3.2.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -66,6 +72,10 @@ android {
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                // APK Signature Scheme v2 + v3 (v3.2.4 Play Protect hardening):
+                // strong whole-file integrity + key-rotation-ready signing.
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -80,6 +90,8 @@ android {
             }
             // Kept simple for this local-first app: no shrinking yet.
             isMinifyEnabled = false
+            // Release builds are never debuggable (explicit, v3.2.4 hardening).
+            isDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

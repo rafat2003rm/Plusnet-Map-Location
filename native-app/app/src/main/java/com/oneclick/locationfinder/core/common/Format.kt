@@ -8,8 +8,23 @@ import java.util.Locale
  * Pure formatting helpers. Coordinates/accuracy always use Latin digits and
  * US decimal points so exports stay machine-readable in one tap; UI dates
  * honour the selected Bangla/English locale.
+ *
+ * Performance (v3.2.3): [SimpleDateFormat] instances are cached per-thread
+ * via [ThreadLocal] (keyed by pattern + locale) so scrolling lists never
+ * allocate a new formatter on every card recomposition.
  */
 object Format {
+    private val formatterCache: ThreadLocal<MutableMap<String, SimpleDateFormat>> =
+        object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
+            override fun initialValue(): MutableMap<String, SimpleDateFormat> = HashMap()
+        }
+
+    private fun formatter(pattern: String, locale: Locale): SimpleDateFormat {
+        val map = formatterCache.get() ?: HashMap<String, SimpleDateFormat>().also { formatterCache.set(it) }
+        val key = "$pattern|${locale.toLanguageTag()}"
+        return map.getOrPut(key) { SimpleDateFormat(pattern, locale) }
+    }
+
     /** Standard coordinate display/export precision. */
     fun coordinate(value: Double): String = String.format(Locale.US, "%.6f", value)
 
@@ -27,23 +42,35 @@ object Format {
         return if (includeSign) "±$text m" else "$text m"
     }
 
+    /**
+     * UI-safe accuracy string using non-breaking spaces (`\u00A0`) so the
+     * unit `"m"` can never wrap alone onto an orphan line (e.g. `±14.6\u00A0m`).
+     * CSV/PDF exports keep regular ASCII spaces via [accuracy].
+     */
+    fun accuracyUi(value: Float?): String =
+        accuracy(value, includeSign = true).replace(' ', '\u00A0')
+
     fun date(millis: Long, locale: Locale): String =
-        SimpleDateFormat("d MMM yyyy", locale).format(Date(millis))
+        formatter("d MMM yyyy", locale).format(Date(millis))
 
     fun time(millis: Long, locale: Locale): String =
-        SimpleDateFormat("h:mm a", locale).format(Date(millis))
+        formatter("h:mm a", locale).format(Date(millis))
 
     fun dateTime(millis: Long, locale: Locale): String = "${date(millis, locale)} · ${time(millis, locale)}"
 
     // CSV/PDF columns: locale-independent, Excel-friendly values.
     fun csvDate(millis: Long): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+        formatter("yyyy-MM-dd", Locale.US).format(Date(millis))
 
     fun csvTime(millis: Long): String =
-        SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(millis))
+        formatter("HH:mm:ss", Locale.US).format(Date(millis))
 
     fun fileStamp(millis: Long): String =
-        SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(millis))
+        formatter("yyyyMMdd-HHmmss", Locale.US).format(Date(millis))
+
+    /** Short weekday label ("Mon", "সোম") for the 7-day activity chart. */
+    fun weekdayShort(millis: Long, locale: Locale): String =
+        formatter("EEE", locale).format(Date(millis))
 
     /** Local start-of-day (epoch ms) for "today" filters/counts. */
     fun startOfDay(millis: Long): Long {

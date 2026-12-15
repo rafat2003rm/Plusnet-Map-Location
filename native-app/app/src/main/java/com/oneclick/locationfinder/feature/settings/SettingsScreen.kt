@@ -10,18 +10,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.app.ImportPreview
@@ -46,13 +54,16 @@ import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.core.preferences.ThemeMode
 import com.oneclick.locationfinder.core.update.UpdateDecision
 import com.oneclick.locationfinder.core.update.UpdateUiState
+import com.oneclick.locationfinder.feature.update.UpdateErrorDetail
 import com.oneclick.locationfinder.feature.update.updateErrorText
+import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.SectionTitle
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * Settings: Bangla/English language, light/dark/system theme, local backup
@@ -60,9 +71,11 @@ import kotlinx.coroutines.withContext
  * preview — including legacy v2 web-app backups for migration. Duplicate
  * records are always skipped; nothing on the device is ever overwritten.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     strings: AppStrings,
+    locale: Locale,
     viewModel: MainViewModel,
     language: AppLanguage,
     themeMode: ThemeMode,
@@ -166,139 +179,215 @@ fun SettingsScreen(
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
     ) {
-        SectionTitle(strings.settingsLanguage)
-        RadioRow(
-            label = strings.languageBn,
-            selected = language == AppLanguage.BANGLA,
-            onClick = { viewModel.setLanguage(AppLanguage.BANGLA) },
-        )
-        RadioRow(
-            label = strings.languageEn,
-            selected = language == AppLanguage.ENGLISH,
-            onClick = { viewModel.setLanguage(AppLanguage.ENGLISH) },
-        )
+        // Appearance (theme) — grouped card with a Material 3 segmented
+        // selector. SYSTEM is the stored default (AppPreferences), so a
+        // fresh install follows the device Light/Dark setting; Light/Dark
+        // are manual overrides. No loose radio rows (v3.2.2).
+        SectionTitle(strings.settingsTheme)
+        AppCard {
+            Text(
+                strings.themeSystemHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val themeOptions = listOf(
+                    ThemeMode.SYSTEM to strings.themeSystem,
+                    ThemeMode.LIGHT to strings.themeLight,
+                    ThemeMode.DARK to strings.themeDark,
+                )
+                themeOptions.forEachIndexed { index, (mode, label) ->
+                    SegmentedButton(
+                        selected = themeMode == mode,
+                        onClick = { viewModel.setThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = themeOptions.size,
+                        ),
+                        label = {
+                            Text(
+                                label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
-        SectionTitle(strings.settingsTheme)
-        RadioRow(
-            label = strings.themeSystem,
-            selected = themeMode == ThemeMode.SYSTEM,
-            onClick = { viewModel.setThemeMode(ThemeMode.SYSTEM) },
-        )
-        RadioRow(
-            label = strings.themeLight,
-            selected = themeMode == ThemeMode.LIGHT,
-            onClick = { viewModel.setThemeMode(ThemeMode.LIGHT) },
-        )
-        RadioRow(
-            label = strings.themeDark,
-            selected = themeMode == ThemeMode.DARK,
-            onClick = { viewModel.setThemeMode(ThemeMode.DARK) },
-        )
+        SectionTitle(strings.settingsLanguage)
+        AppCard {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val languageOptions = listOf(
+                    AppLanguage.BANGLA to strings.languageBn,
+                    AppLanguage.ENGLISH to strings.languageEn,
+                )
+                languageOptions.forEachIndexed { index, (code, label) ->
+                    SegmentedButton(
+                        selected = language == code,
+                        onClick = { viewModel.setLanguage(code) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = languageOptions.size,
+                        ),
+                        label = {
+                            Text(
+                                label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
         SectionTitle(strings.backupTitle)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    strings.backupDesc,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = { showExportPasswordDialog = true },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(strings.exportBackup)
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(strings.importBackup)
-                }
+        AppCard {
+            Text(
+                strings.backupDesc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { showExportPasswordDialog = true },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(strings.exportBackup)
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(strings.importBackup)
             }
         }
 
         Spacer(Modifier.height(20.dp))
         SectionTitle(strings.updateTitle)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    "${strings.aboutVersion}: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = when {
-                        updateState.isChecking -> strings.checkingForUpdates
-                        updateState.decision == UpdateDecision.OPTIONAL_UPDATE_AVAILABLE &&
-                            updateState.manifest != null -> strings.updateAvailableBody.replace(
+        AppCard {
+            // Status only here — the app's own build metadata lives once in
+            // the About card below. Priority: checking > optional-available >
+            // clean up-to-date (valid manifest, incl. placeholder) > classified
+            // error > neutral prompt before the first check completes.
+            val isUpToDate = updateState.decision == UpdateDecision.UP_TO_DATE &&
+                updateState.manifest != null &&
+                !updateState.isChecking
+            when {
+                updateState.isChecking -> {
+                    Text(
+                        text = strings.checkingForUpdates,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                updateState.decision == UpdateDecision.OPTIONAL_UPDATE_AVAILABLE &&
+                    updateState.manifest != null -> {
+                    Text(
+                        text = strings.updateAvailableBody.replace(
                             "{v}",
                             updateState.manifest.latestVersionName,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                isUpToDate -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
-                        updateState.error != null -> updateErrorText(
-                            strings,
-                            updateState.error,
-                            mandatory = false,
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = strings.upToDateVersion.replace("{v}", BuildConfig.VERSION_NAME),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                        else -> strings.upToDate
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+                    }
+                }
+                updateState.error != null -> {
+                    Text(
+                        text = updateErrorText(strings, updateState.error, mandatory = false),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    UpdateErrorDetail(
+                        detail = updateState.errorDetail,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                else -> {
+                    Text(
+                        text = strings.updateStatusPrompt,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (updateState.lastCheckedAtMs > 0L && !updateState.isChecking) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = strings.lastCheckedLabel.replace(
+                        "{t}",
+                        Format.dateTime(updateState.lastCheckedAtMs, locale),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onCheckForUpdates,
-                    enabled = !updateState.isChecking,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(strings.checkForUpdates) }
+            }
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = onCheckForUpdates,
+                enabled = !updateState.isChecking,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                if (updateState.isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(strings.checkForUpdates)
             }
         }
 
         Spacer(Modifier.height(20.dp))
         SectionTitle(strings.aboutTitle)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    "${strings.aboutVersion}: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "${strings.aboutPackage}: ${context.packageName}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    strings.privacyNote,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-                OutlinedButton(
-                    onClick = onOpenAbout,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(strings.aboutTitle)
-                }
+        AppCard {
+            Text(
+                "${strings.aboutVersion}: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${strings.aboutPackage}: ${context.packageName}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                strings.privacyNote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = onOpenAbout,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(strings.aboutTitle)
             }
         }
     }
@@ -309,7 +398,13 @@ fun SettingsScreen(
             title = { Text(strings.exportBackup) },
             text = {
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { exportUsePassword = !exportUsePassword },
+                    ) {
                         Switch(
                             checked = exportUsePassword,
                             onCheckedChange = { exportUsePassword = it },
@@ -461,20 +556,5 @@ fun SettingsScreen(
                 TextButton(onClick = { errorMessage = null }) { Text(strings.cancel) }
             },
         )
-    }
-}
-
-@Composable
-private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
