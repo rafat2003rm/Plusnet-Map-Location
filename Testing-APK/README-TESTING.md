@@ -7,8 +7,13 @@
 **Signed with:** the Android Debug certificate (same signer as v3.2.3/v3.2.2/v3.2.1 test
 APKs), so it installs in place over them keeping every saved record
 (Room v1 → v2 migration preserves all rows; `phone` defaults to `""`).
-This build was also published as the signed production release v3.2.4 under
-the owner's direct-production authorization after all local gates passed.
+Production publication was attempted under the owner's direct-production
+authorization (commit `5200799`, tag `v3.2.4` pushed) but GitHub Actions
+stopped safely at "Check release signing secrets are configured": one or
+more of the four signing secrets is not yet configured in the repository.
+Nothing was published and live `version.json` is unchanged. After adding
+the secrets (Settings → Secrets and variables → Actions), re-run that
+workflow on the same tag — no retagging needed.
 
 What's new in v3.2.4: new owner logo (adaptive launcher icons in the 66dp
 safe zone, lint-clean legacy icons, brand mark in TopAppBar/About/update
