@@ -61,12 +61,13 @@ function subtleCrypto(): SubtleCrypto | null {
   return typeof globalThis.crypto !== 'undefined' && globalThis.crypto.subtle ? globalThis.crypto.subtle : null;
 }
 
-async function deriveBackupKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+async function deriveBackupKey(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   const subtle = subtleCrypto();
   if (!subtle) throw validationError('Encrypted backups need Web Crypto, which this browser does not provide. Use an unencrypted backup instead.');
   const material = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  const saltBuffer = salt.buffer.slice(salt.byteOffset, salt.byteOffset + salt.byteLength) as ArrayBuffer;
-  return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: saltBuffer, iterations: 210_000 }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  // Typed-array view (not `.buffer`): accepted by Web Crypto in both
+  // single-realm browsers and multi-realm test hosts (jsdom).
+  return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210_000 }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
 async function encryptData(data: BackupData, password: string): Promise<NonNullable<BackupFile['cipher']>> {
@@ -76,7 +77,7 @@ async function encryptData(data: BackupData, password: string): Promise<NonNulla
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveBackupKey(password, salt);
   const plaintext = new TextEncoder().encode(JSON.stringify(data));
-  const ciphertext = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: iv.buffer as ArrayBuffer }, key, plaintext));
+  const ciphertext = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext));
   return { salt: bytesToBase64(salt), iv: bytesToBase64(iv), ciphertext: bytesToBase64(ciphertext) };
 }
 
@@ -86,7 +87,7 @@ async function decryptData(cipher: NonNullable<BackupFile['cipher']>, password: 
   const key = await deriveBackupKey(password, base64ToBytes(cipher.salt));
   try {
     const iv = base64ToBytes(cipher.iv);
-    const plain = await subtle.decrypt({ name: 'AES-GCM', iv: iv.buffer as ArrayBuffer }, key, base64ToBytes(cipher.ciphertext).buffer as ArrayBuffer);
+    const plain = await subtle.decrypt({ name: 'AES-GCM', iv }, key, base64ToBytes(cipher.ciphertext));
     return JSON.parse(new TextDecoder().decode(plain)) as BackupData;
   } catch {
     throw validationError('Could not decrypt this backup. Check the password and try again.');

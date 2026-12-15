@@ -56,7 +56,10 @@ export async function hashPassword(password: string): Promise<string> {
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const keyMaterial = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
     const derived = await subtle.deriveBits(
-      { name: 'PBKDF2', hash: 'SHA-256', salt: salt.buffer as ArrayBuffer, iterations: PBKDF2_ITERATIONS },
+      // Pass the typed-array view, not `.buffer`: in multi-realm hosts
+      // (jsdom tests) a foreign-realm ArrayBuffer fails Web Crypto's
+      // internal instanceof check, while views are accepted everywhere.
+      { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITERATIONS },
       keyMaterial,
       KEY_LENGTH_BITS,
     );
@@ -85,7 +88,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
       const salt = base64ToBytes(saltB64 ?? '');
       const expected = base64ToBytes(hashB64 ?? '');
       const keyMaterial = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-      const derived = await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: salt.buffer as ArrayBuffer, iterations }, keyMaterial, KEY_LENGTH_BITS);
+      const derived = await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, keyMaterial, KEY_LENGTH_BITS);
       return timingSafeEqual(new Uint8Array(derived), expected);
     }
     if (stored.startsWith('bcrypt$')) {

@@ -42,3 +42,6 @@ npm-debug.log*
 # TypeScript incremental build info
 *.tsbuildinfo
 node_modules/.tmp/
+
+# Physical-device testing APK artefact (binary; README/SHA256 stay tracked)
+টেস্টিং এপিকে/*.apk

@@ -20,6 +20,18 @@ There is **no runtime server**. Releases are static artefacts:
   platform 34 + build-tools (`ANDROID_HOME` / `ANDROID_SDK_ROOT` set). No
   Android Studio or emulator is required — Gradle CLI only. If the SDK is
   missing, ship the PWA and report the APK blocker honestly (do not fake it).
+- Windows/WSL build-machine quirks (verified 2026-12-15 on this machine):
+  keep the toolchain **off drvfs** — AGP's asset copy uses `sendfile`,
+  which fails with ENOMEM (`Cannot allocate memory`) when the project is
+  under `/mnt/d` in WSL (loop-mounts are unavailable in the stock WSL
+  kernel). Build on native NTFS (`gradlew.bat`), or on a native Linux
+  filesystem. If Windows App Control blocks AGP's *downloaded*
+  `aapt2.exe` ("Daemon startup failed" — the UCRT hint is a red herring),
+  point AGP at the SDK binary instead:
+  `gradlew.bat assembleDebug -Pandroid.aapt2FromMavenOverride=<sdk>\build-tools\34.0.0\aapt2.exe`.
+  The working toolchain for this machine lives in
+  `D:\android-toolchain\` (JDK 17, SDK win+WSL, `GRADLE_USER_HOME` on D:);
+  env vars are exported in the WSL `~/.bashrc`/`~/.profile`.
 
 ## Versioning
 
