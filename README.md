@@ -1,4 +1,6 @@
-# Plusnet Map Location
+# Plusweb Location
+
+By **Plusweb Solution Ltd.** · Founder: **Rafat**.
 
 A lightweight, privacy-first **customer location manager** for Android.
 One tap captures the phone's real GPS position, the coordinate is saved
@@ -48,11 +50,14 @@ dependency, no API key, no billing.
 
 ## Automatic updates & releases
 
-Releases are published by GitHub Actions from a semver tag
-(`v3.2.0`): tests + lint run first, the APK is signed with the stable
+Releases follow a **two-stage, approval-gated process** (see AGENT.md):
+Stage 1 prepares a local Testing APK in `Testing-APK/`; nothing is published.
+Only after the owner tests it and replies `Approve and publish version X.Y.Z`
+does Stage 2 publish — via `scripts/publish-approved-release.ps1`, a semver
+tag, and GitHub Actions (tests + lint first, APK signed with the stable
 production key, and only after the GitHub Release asset exists does the
 workflow update [`version.json`](version.json) on `main`
-(`forceUpdate: true`, `minimumSupportedVersionCode` = the new code).
+(`forceUpdate: true`, `minimumSupportedVersionCode` = the new code)).
 
 The in-app updater:
 
@@ -99,8 +104,8 @@ Legacy web app (reference only): `npm install && npm run dev` (Node 22).
 
 ## Documentation
 
-- [AGENT.md](AGENT.md) — agent/developer contract incl. the **Automated
-  Release Protocol** (the phrases that trigger a release)
+- [AGENT.md](AGENT.md) — agent/developer contract incl. the **Two-Stage
+  Approval-Gated Release Protocol** (the phrases that trigger each stage)
 - [RELEASE_GUIDE.md](RELEASE_GUIDE.md) — signing, secrets, tags, workflow,
   `version.json`, rollback limits, signing migration
 - [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)

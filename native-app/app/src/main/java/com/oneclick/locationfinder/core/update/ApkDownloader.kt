@@ -40,7 +40,7 @@ class ApkDownloader {
             instanceFollowRedirects = true
             setRequestProperty(
                 "User-Agent",
-                "PlusnetMapLocation (com.oneclick.locationfinder; Android update download)",
+                "PluswebLocation (com.oneclick.locationfinder; Android update download)",
             )
         }
         try {

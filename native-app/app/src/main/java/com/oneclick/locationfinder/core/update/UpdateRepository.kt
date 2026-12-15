@@ -121,7 +121,7 @@ class UpdateRepository(
                 setRequestProperty("Pragma", "no-cache")
                 setRequestProperty(
                     "User-Agent",
-                    "PlusnetMapLocation (com.oneclick.locationfinder; Android update check)",
+                    "PluswebLocation (com.oneclick.locationfinder; Android update check)",
                 )
             }
             try {

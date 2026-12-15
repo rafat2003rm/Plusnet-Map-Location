@@ -1,7 +1,6 @@
 package com.oneclick.locationfinder.feature.about
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,14 +35,19 @@ import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.R
 import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.stringsFor
+
+private const val ORGANIZATION_NAME = "Plusweb Solution Ltd."
 
 /**
- * About Plusnet Map Location: brand mark, version, developer credit
- * (Rafat, Mishi Company) and the bilingual story of why the app exists.
- * Nothing here claims official company ownership or commercial
- * distribution — it is a free personal contribution for field work.
+ * About Plusweb Location: brand mark, version, developer credit
+ * (Created by Rafat — Founder, Plusweb Solution Ltd.) and the professional
+ * English description. The About page is English by design (v3.2.1
+ * requirement) regardless of the app language toggle; no awards,
+ * endorsements or ownership claims are made.
  */
 @Composable
 fun AboutScreen(
@@ -52,6 +56,7 @@ fun AboutScreen(
     onOpenLicenses: () -> Unit,
 ) {
     val context = LocalContext.current
+    val en = stringsFor(AppLanguage.ENGLISH)
 
     Column(
         modifier = Modifier
@@ -60,7 +65,7 @@ fun AboutScreen(
             .padding(
                 start = 16.dp,
                 end = 16.dp,
-                top = 12.dp,
+                top = contentPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -75,13 +80,13 @@ fun AboutScreen(
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            text = strings.appName,
+            text = en.appName,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "${strings.aboutVersion} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            "${en.aboutVersion} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -93,9 +98,9 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp)) {
-                AboutRow(strings.developerLabel, "Rafat")
-                AboutRow(strings.companyLabel, "Mishi Company")
-                AboutRow(strings.aboutPackage, context.packageName)
+                AboutRow(en.developerLabel, "Rafat")
+                AboutRow(en.companyLabel, ORGANIZATION_NAME)
+                AboutRow(en.aboutPackage, context.packageName)
             }
         }
 
@@ -107,8 +112,20 @@ fun AboutScreen(
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    strings.aboutBody,
+                    en.aboutBody,
                     style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    en.createdBy,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    en.founderLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -121,7 +138,7 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                strings.privacyNote,
+                en.privacyNote,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(16.dp),
@@ -135,7 +152,7 @@ fun AboutScreen(
         ) {
             Icon(Icons.Filled.Info, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(strings.licensesTitle)
+            Text(en.licensesTitle)
         }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(

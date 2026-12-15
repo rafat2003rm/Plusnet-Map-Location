@@ -17,6 +17,8 @@ cd native-app
 | `UpdatePolicyTest` | Mandatory gate iff `forceUpdate && installed < minimum`; no gate at/above minimum; optional when above minimum but behind latest; `forceUpdate=false` stays optional; older/equal manifests never force (no downgrade); >48h future-dated manifests rejected; per-version optional skip. |
 | `UpdateCheckerTest` (fakes, no network) | Newer mandatory release gates an old install; already-updated install ungated; invalid/wrong-appId manifests fall back to no-gate; offline with **no cache** allows local use (`NETWORK_OFFLINE`, ungated); offline with a previously validated mandatory manifest **keeps the gate from cache**; successful fetches are cached. |
 | `ApkVerifierTest` | SHA-256 known vector (`"abc"`) and file hashing; checksum case-insensitivity/mismatch; signing-fingerprint normalisation (colons/case) and mismatch detection (incl. the v3.1.0 debug-cert fingerprint as a fixture). |
+| `SearchQueryTest` (v3.2.1) | `escapeForLike` escapes `%`/`_`/`\` so typed wildcards match literally; the offline map/home predicate `matchesCustomerQuery` is partial + case-insensitive over name and saved address (also notes/category), rejects blank queries. |
+| `CustomerRepositoryTest` (extended v3.2.1) | Partial case-insensitive Room search by name fragment (Home search), newest-first ordering; pre-existing draft-first persistence, coordinate validation and import-merge guarantees unchanged. |
 
 The release workflow runs `testDebugUnitTest` + `lintRelease` before it
 will sign or publish anything. A local green run is **not** a hosted-run

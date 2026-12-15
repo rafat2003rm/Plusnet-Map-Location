@@ -1,3 +1,25 @@
+# Plusweb Location v3.2.1 — Test APK (current candidate)
+
+**File:** `Plusweb-Location-v3.2.1-debug.apk` (33,627,651 bytes, ~32.1 MiB)
+**Package:** `com.oneclick.locationfinder` · **versionCode 5** · **versionName 3.2.1**
+**SHA-256:** see `SHA256.txt` in this folder and `TESTING-REPORT-v3.2.1.md`.
+**Signed with:** the Android Debug certificate (same signer as v3.1.0 test
+APK), so it installs in place over v3.1.0 keeping every saved record.
+This is a **Stage-1 testing build only** — nothing has been published.
+Install, test on a real device, then reply exactly:
+`Approve and publish version 3.2.1` to authorize the production release.
+
+What's new in v3.2.1: Plusweb Location rebrand (Plusweb Solution Ltd.,
+Founder Rafat), Home + Map offline customer search, redesigned map
+(floating search, GPS pill, highlighted selected pin, bottom-sheet
+details), navigation transitions with reduced-motion support, Saved-screen
+clipping fixes for narrow screens, redesigned Export (totals, preview,
+progress), professional English About page, LIKE-escaping and
+form-state bug fixes. Full details: `CHANGELOG.md` [3.2.1] and
+`Testing-APK/TESTING-REPORT-v3.2.1.md`.
+
+---
+
 # Plusnet Map Location v3.1.0 — Test APK
 
 **File:** `Plusnet-Map-Location-v3.1.0-debug.apk` (33,521,020 bytes, ~32.0 MiB)

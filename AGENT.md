@@ -1,4 +1,4 @@
-# AGENT.md — Plusnet Map Location: instructions for AI coding agents
+# AGENT.md — Plusweb Location: instructions for AI coding agents
 
 > Read this file completely before changing any code. It is the permanent
 > contract for this repository: a future agent must be able to understand
@@ -8,7 +8,8 @@
 
 ## 1. What this application is
 
-**Plusnet Map Location** (package id `com.oneclick.locationfinder`) is an
+**Plusweb Location** (package id `com.oneclick.locationfinder`) by
+**Plusweb Solution Ltd.** (Founder: **Rafat**) is an
 offline-first native Android app for one-tap customer GPS capture. A field
 worker taps **Capture Location**, the GPS coordinate is saved instantly
 (draft-first, before any name is typed), the worker adds the customer name,
@@ -31,7 +32,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.0 (`versionCode 4`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.1 (`versionCode 5`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -40,7 +41,10 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 Official repository: <https://github.com/rafat2003rm/Plusnet-Map-Location>
 (default branch `main`). History timeline: versionCode 1 = v2 web app, 2 = v3.0.0
 native, 3 = v3.1.0 native (MapLibre/OSM, debug-signed test APK), 4 = v3.2.0
-(this file's release system). `versionCode` only ever increases.
+(this file's release system), 5 = v3.2.1 (Plusweb Location rebrand + UI/UX).
+`versionCode` only ever increases. The display name changed from
+Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
+internals (package id, DB name, repo, asset filename, backup id) did not.
 
 ## 2. Technology stack (pinned — do not swap casually)
 
@@ -209,99 +213,102 @@ Never weaken/delete tests to go green. Never claim device/emulator/GitHub
 Actions verification you did not actually perform — distinguish local runs
 from hosted runs in every report.
 
-## AUTOMATED RELEASE PROTOCOL
+## TWO-STAGE APPROVAL-GATED RELEASE PROTOCOL (v3.2.1+, mandatory)
 
-The following exact user phrases activate the release workflow:
+**Product identity (exact, everywhere):** Plusweb Location · Plusweb Solution Ltd. · Founder: Rafat.
+Package `com.oneclick.locationfinder`, Room DB name, GitHub repo
+`rafat2003rm/Plusnet-Map-Location`, the release-asset filename
+`Plusnet-Map-Location-<tag>.apk`, and the backup-format id
+`plusnet-map-location` are internal compatibility contracts and do **not**
+change with the display rebrand — changing them would break updates,
+backups, or the updater URL validation.
 
-1. `"নতুন ভার্সন রিলিজ করো"`
-2. `"Release new testing version"`
+**Critical rule: never publish, deploy, tag as a production release, or
+distribute an unapproved production build.** Preparing a testing build is
+never permission to publish.
 
-When either phrase is used, interpret it as a request to prepare and publish
-the next version following the configured public release protocol
-(`.github/workflows/release-apk.yml` + this section). A bare "testing
-version" request still means the production-signed public release pipeline
-below unless the user explicitly asks only for a local debug APK (see the
-distinction at the end of this section).
+### Trigger phrases
 
-Required steps, in order:
+| Owner says | Means |
+|---|---|
+| `"নতুন ভার্সন রিলিজ করো"` / `"Release new testing version"` | **Stage 1 only** — prepare a local Testing APK. Do not tag, push, publish, or touch `version.json`. |
+| `"Approve and publish version X.Y.Z"` | **Stage 2** — publish exactly that approved candidate (after re-verification). The version in the phrase must match the candidate. |
 
-1. Inspect current Git status (`git status`, uncommitted user work is
-   sacred — never silently discard it; ask or commit it with approval).
-2. Inspect current `main` branch (local + `origin/main` via fetch/ls-remote;
-   never force-push over remote work).
-3. Review all changes (diffstat + full diff of anything non-trivial).
-4. Determine the appropriate semantic version bump (MAJOR.MINOR.PATCH).
-5. Increment Android `versionCode` monotonically (never reuse a code).
-6. Update `versionName` in `native-app/app/build.gradle.kts` to match.
-7. Update `CHANGELOG.md` with a `## [X.Y.Z]` section for the new version.
-8. Update release documentation if necessary (`RELEASE_GUIDE.md`, this
-   file, README/ARCHITECTURE/SECURITY/TESTING_QA when behaviour changed).
-9. Run tests (`testDebugUnitTest`; plus web tests if legacy code changed).
-10. Run lint (`lintRelease`).
-11. Run typecheck if applicable (web: `npm run typecheck`).
-12. Run a production release build locally when possible (`assembleRelease`;
-    unsigned locally is fine — CI produces the signed artifact).
-13. Check for committed secrets or sensitive data (staged-file list,
-    `.gitignore` coverage, token/keystore/APK scan — redacted reporting).
-14. Commit approved changes with a clear message.
-15. Push `main` (plain push; reconcile divergence by rebase/merge, never force).
-16. Create an annotated Git tag such as `v3.2.0` (strict semver, never reuse
-    an existing tag).
-17. Push the tag (`git push origin vX.Y.Z`).
-18. Monitor the matching GitHub Actions workflow run to completion.
-19. Verify signed APK creation (workflow badging + `apksigner` steps pass;
-    capture the signing-certificate SHA-256 from the log).
-20. Verify GitHub Release publication (title `Plusnet Map Location vX.Y.Z`,
-    assets `Plusnet-Map-Location-vX.Y.Z.apk` + `SHA256.txt`).
-21. Verify the updated `version.json` on `main` (workflow commits it only
-    after the release assets exist; `forceUpdate=true`,
-    `minimumSupportedVersionCode` = the new code, real APK URL + SHA-256).
-22. Verify the public APK URL downloads and its SHA-256 matches
-    `version.json`/`SHA256.txt`; verify the raw `version.json` URL returns
-    valid JSON (the workflow's final step does this — confirm it).
-23. Report the final release URL and results honestly, including anything
-    not verified and any blocker (e.g. missing signing secrets).
+### Stage 1 — Prepare a testing release (`scripts/prepare-release.ps1`)
 
-Never:
+1. Inspect Git status and uncommitted changes (never silently discard work).
+2. Choose the version bump; update `versionName` + monotonically increased
+   `versionCode` in `native-app/app/build.gradle.kts` (never reuse a code).
+3. Add the `CHANGELOG.md` `## [X.Y.Z]` section; sync docs.
+4. Run unit tests + `lintRelease` (failures stop the stage).
+5. Build the local testing APK (`assembleDebug`).
+6. Verify package id + version via `aapt dump badging`; verify signature via
+   `apksigner verify --print-certs`; compute SHA-256.
+7. Save as `Testing-APK/Plusweb-Location-vX.Y.Z-debug.apk` (previous testing
+   APKs are preserved, never overwritten), update `Testing-APK/SHA256.txt`,
+   and write `Testing-APK/TESTING-REPORT-vX.Y.Z.md`.
+8. Report version + changes + checksum and **stop**. Do not create/push a tag.
+   Do not modify the public `version.json` or its minimum supported version.
 
-- Reuse an existing release tag or an existing `versionCode`.
-- Force-push (any ref, any reason) or rewrite published history.
-- Commit signing keys, passwords, tokens, `.env`, APK binaries or customer data.
-- Publish when mandatory tests/lint fail, when the tag ≠ `versionName`, or
-  when signing secrets are missing (the workflow fails safely instead).
-- Claim release success while GitHub Actions is still running or failing,
-  or claim a hosted run happened when only local validation ran.
-- Silently discard uncommitted user work.
+### Stage 2 — Explicit owner approval → publish (`scripts/publish-approved-release.ps1`)
 
-If a security-sensitive signing credential or an essential manual approval
-is missing, clearly identify the blocker and stop at the safe point (exact
-owner commands are in `RELEASE_GUIDE.md` §One-time signing setup).
+Only after the owner tests the Stage-1 APK on their device and replies
+exactly `Approve and publish version X.Y.Z`:
+
+1. Verify the approved APK in `Testing-APK/` still hashes to the approved
+   SHA-256; verify repo state, branch `main`, `versionName`/`versionCode`,
+   and that tag `vX.Y.Z` does not already exist locally or on `origin`.
+2. Re-run mandatory tests + lint.
+3. Build the signed production APK (local signing env, or GitHub Actions
+   repository secrets after the tag push — workflow fails safely if secrets
+   are missing). Verify production signing, package, version, SHA-256.
+4. Commit approved changes, push `main` (plain push only), create + push the
+   annotated tag `vX.Y.Z`.
+5. Monitor the GitHub Actions `Release APK` run to green; verify the signed
+   public APK asset + `SHA256.txt` on the GitHub Release.
+6. The workflow then updates `version.json` on `main` (`forceUpdate=true`,
+   `minimumSupportedVersionCode` = new code, real APK URL + SHA-256) and
+   verifies the raw manifest URL. Verify it again outside the workflow.
+7. Report the final public release URL. If any step fails, stop and report.
+
+### Never
+
+- Publish/tag/deploy/push a release without the exact approval phrase for
+  that version; never publish a different APK than the approved candidate.
+- Reuse a release tag or `versionCode`; force-push any ref; rewrite history.
+- Commit keystores, passwords, tokens (incl. in remote URLs), `.env`, APK
+  binaries (except the git-ignored `Testing-APK/*.apk` local copies), or
+  customer data. Scripts never embed/request/print tokens; CI uses the
+  built-in `GITHUB_TOKEN`; signing secrets live only in GitHub secrets.
+- Hand-edit `version.json` to point at an unpublished asset, or lower the
+  public minimum at Stage 1.
+- Generate a replacement production signing key for an existing production
+  app — the same permanent keystore signs every production release.
+- Claim device/CI verification that was not actually performed.
+
+If signing secrets or an essential approval are missing, identify the
+blocker and stop at the safe point (`RELEASE_GUIDE.md` §One-time signing setup).
 
 ### Local debug/testing APK vs signed public production APK vs mandatory update
 
-- **Local debug/testing APK** (`assembleDebug`, `Testing-APK/`): signed with
-  the machine's Android Debug certificate, for development/on-phone QA only.
-  The v3.1.0 test APK's signer SHA-256 is
+- **Local debug/testing APK** (`assembleDebug`, `Testing-APK/`): Android Debug
+  certificate, on-phone QA only. The v3.1.0 test signer SHA-256 is
   `51:18:0C:11:57:2C:AA:B1:3D:48:70:81:F7:3A:CC:09:A6:6E:62:1B:E1:BA:2B:40:15:1E:2D:1B:32:BA:EE:B5`.
-  Same-signer test builds upgrade in place; a debug build is **not** a
-  production release and must never be attached to a GitHub Release.
-- **Signed public production APK** (tag push → `release-apk.yml`): signed
-  with the stable production keystore from GitHub secrets, verified
-  (signature, package, version, SHA-256), published as a GitHub Release
-  asset. The **first** production release cannot install over the
-  debug-signed v3.1.0 test build (Android signature-mismatch rule): users
-  must export a backup, uninstall the test build, install this APK, then
-  import the backup — see `RELEASE_GUIDE.md` §Signing migration. From then
-  on, same-signer production upgrades install in place with all data intact.
-- **Publishing a mandatory update**: after the production release exists,
-  the workflow sets `version.json` `forceUpdate=true` and
-  `minimumSupportedVersionCode` = the new `versionCode`. Installed builds
-  below that minimum then show the non-dismissable gate (§7) until the user
-  installs the verified update through Android's installer. To make an
-  *optional* release instead, the workflow would have to be changed — do
-  not hand-edit `version.json` to circumvent the pipeline; if a manual
-  manifest fix is ever unavoidable, keep every other field valid and say
-  so in the commit/PR description.
+  Same-signer test builds upgrade in place; never attach one to a GitHub Release.
+- **Signed public production APK** (approved tag push → `release-apk.yml`):
+  stable production key from GitHub secrets, verified, published as a GitHub
+  Release asset (`Plusnet-Map-Location-<tag>.apk` + `SHA256.txt` — filename
+  kept for updater compatibility). The first production release could not
+  install over debug-signed test builds (backup/uninstall/reinstall/import
+  migration, `RELEASE_GUIDE.md` §Signing migration); thereafter same-signer
+  upgrades install in place, records intact.
+- **Mandatory update**: only after the production release asset exists does
+  the workflow set `version.json` `forceUpdate=true` +
+  `minimumSupportedVersionCode` = new code; older installs then show the
+  non-dismissable gate (§7). The app verifies SHA-256/package/version/signer
+  and Android's installer still requires user approval — nothing installs
+  silently, and local customer-location features never depend on the server.
+
 
 ### Documentation sync rule
 

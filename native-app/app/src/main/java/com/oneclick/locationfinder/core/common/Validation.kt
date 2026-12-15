@@ -49,6 +49,38 @@ object Validation {
         return trimmed
     }
 
+    /**
+     * Escape a user query for a SQL `LIKE … ESCAPE '\'` pattern so `%`, `_`
+     * and `\` typed by the user match literally instead of acting as
+     * wildcards. Pairs with the `ESCAPE '\'` clauses in the DAO.
+     */
+    fun escapeForLike(query: String): String = buildString(query.length) {
+        for (ch in query) {
+            if (ch == '\\' || ch == '%' || ch == '_') append('\\')
+            append(ch)
+        }
+    }
+
+    /**
+     * Offline, case-insensitive partial match used by the map search bar
+     * over records already loaded from Room. Blank query matches nothing
+     * (callers show the full map instead of a suggestion list).
+     */
+    fun matchesCustomerQuery(
+        name: String,
+        address: String,
+        notes: String,
+        category: String,
+        query: String,
+    ): Boolean {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return false
+        return q in normalizeName(name).lowercase(Locale.ROOT) ||
+            q in address.trim().lowercase(Locale.ROOT) ||
+            q in notes.trim().lowercase(Locale.ROOT) ||
+            q in category.trim().lowercase(Locale.ROOT)
+    }
+
     /** Stable key at display precision (6 decimals ≈ 11 cm), as in v2. */
     fun coordinateKey(lat: Double, lng: Double): String =
         String.format(Locale.US, "%.6f,%.6f", lat, lng)

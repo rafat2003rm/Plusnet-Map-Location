@@ -21,7 +21,7 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-// Plusnet Map Location v3.2.0 — no Google Maps SDK, no API key, no billing.
+// Plusnet Map Location v3.2.1 — no Google Maps SDK, no API key, no billing.
 // Embedded tiles come from OpenStreetMap via OpenFreeMap (see
 // core/map/MapProviderConfig.kt); GPS uses the platform LocationManager.
 
@@ -31,19 +31,21 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.0 (Plusnet Map Location): in-app forced-update system
-        // (core/update) + GitHub Release automation. Package id and Room
-        // database name are unchanged so a same-signer build installs as an
-        // in-place upgrade keeping every existing record. versionCode stays
-        // monotonic: 1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0.
+        // Version 3.2.1 (Plusnet Map Location): UI/UX refinement, Home/Map
+        // offline search, navigation transitions, Saved-layout fixes,
+        // Export redesign and the professional About page. Package id and
+        // Room database name are unchanged so a same-signer build installs
+        // as an in-place upgrade keeping every existing record.
+        // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
+        // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1.
         // NOTE: v3.1.0 test APKs were debug-signed; the first production
         // release (v3.2.0) uses the stable release key, so phones on the
         // debug-signed test build need the one-time backup/uninstall/
         // reinstall/import migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "3.2.0"
+        versionCode = 5
+        versionName = "3.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

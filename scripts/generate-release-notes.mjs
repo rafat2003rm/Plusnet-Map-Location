@@ -55,7 +55,7 @@ const fallbackChanges = [
   '',
 ].join('\n');
 
-const notes = `# Plusnet Map Location ${tag}
+const notes = `# Plusweb Location ${tag}
 
 - **Version name:** ${tag.slice(1)}
 - **Version code:** ${versionCode}
@@ -69,7 +69,7 @@ ${changes || fallbackChanges}
 
 ## Security improvements
 
-- The APK in this release is signed with the stable Plusnet production
+- The APK in this release is signed with the stable Plusweb production
   release key and its SHA-256 checksum is published in \`SHA256.txt\`
   next to the APK and in \`version.json\` on \`main\`.
 - The in-app updater verifies the download SHA-256, package id,

@@ -1,4 +1,4 @@
-# ARCHITECTURE.md — Plusnet Map Location (native Android, offline-first)
+# ARCHITECTURE.md — Plusweb Location (native Android, offline-first)
 
 ## Vision & core principle
 
@@ -52,6 +52,24 @@ accuracyMeters, gpsSource, address, notes, category, isDraft,
 createdAt/updatedAt; indexes on `createdAt` and `name`. Schema changes need
 a new `@Database(version)` + explicit `Migration` — destructive fallback is
 prohibited. See `docs/DATA_MODEL.md` for the full column/query reference.
+
+## v3.2.1 UI notes (Plusweb Location)
+
+- Navigation: fade + short slide (deeper slide only for Settings/About/
+  Licenses detail pushes), reversed on pop; transitions collapse to none
+  when the system animator duration scale is 0 (reduced motion).
+- Home/Map search are Room-only (offline): Home uses the DAO
+  `LIKE … ESCAPE '\'` search flow; the Map bar filters the Room-backed
+  list with the pure `Validation.matchesCustomerQuery` predicate (name +
+  saved address). No remote geocoding is used for customer search.
+- Map: floating search + GPS pill, selected-marker highlight layer,
+  modal-bottom-sheet marker details, density-aware (56 dp) tap threshold,
+  camera persisted on pause.
+- Scaffold padding is consumed once per destination (double-padding
+  clipping fix); `CustomerCard` actions live in a full-width row for
+  narrow screens / large font scales. Display identity is
+  **Plusweb Location** (Plusweb Solution Ltd., Founder Rafat); package,
+  DB, repo, release-asset filename and backup id are unchanged contracts.
 
 ## Capture workflow (critical path)
 

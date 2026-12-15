@@ -1,11 +1,77 @@
 # Changelog
 
-All notable changes to Plusnet Map Location are recorded here.
+All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.1] — 2026-12-16
+
+UI/UX refinement, bug-fix and rebrand release candidate (`versionCode 5`),
+prepared as a **local Testing APK only** under the two-stage,
+approval-gated process (see `AGENT.md`). Nothing public was published for
+this version; publication requires the owner's explicit
+`Approve and publish version 3.2.1` approval.
+
+### Changed — product identity
+
+- Final app name is **Plusweb Location**; company **Plusweb Solution Ltd.**;
+  Founder **Rafat**. Display name, About page, PDF report title/footer,
+  export/backup filenames and docs now use these exact names. Package id
+  (`com.oneclick.locationfinder`), Room database name, GitHub repository,
+  release-asset filename contract and backup-format id are unchanged so
+  records and update compatibility are preserved.
+
+### Added
+
+- **Home customer search**: Room-backed, partial, case-insensitive field on
+  Home with clear button and helpful empty state; results show saved
+  coordinates and open customer details. Works fully offline.
+- **Map search**: modern floating search bar (customer name + saved
+  address, offline Room records only, no remote geocoding), suggestion
+  list with clear button; selecting a result animates the camera, shows a
+  larger highlighted pin, and opens the marker bottom sheet. The offline
+  fallback list is searchable too.
+- **Map redesign**: floating rounded search + GPS-status pill, bottom-sheet
+  marker details, relocated loading/empty notices, persistent OSM
+  attribution, and a clear current-location FAB.
+- **Navigation transitions**: subtle fade + short slide (detail screens
+  slide further), consistent enter/exit/pop motion, disabled when the
+  system animator duration scale is 0 (reduced motion).
+- **Export redesign**: total + today's-count stat cards, export preview
+  (count + first records), progress indicator while generating, and
+  icon-led PDF/CSV cards. PDF/CSV contents and Bangla/English support are
+  unchanged.
+- **Professional About page** (entirely in English): full product
+  description, Developer **Rafat**, Organization **Plusweb Solution Ltd.**,
+  and the credit "Created by Rafat — Founder".
+
+### Fixed
+
+- Saved/Home/Map (and other screens) side clipping/dead gaps: the Scaffold
+  padding was applied twice (NavHost modifier + each screen). Padding is
+  now consumed once per screen; `CustomerCard` actions moved to a
+  full-width row so long names/coordinates and large font scales wrap
+  inside the card on narrow screens.
+- Saved-screen state (query/sort/filter) now survives rotation/process
+  recreation; search fields gained clear buttons.
+- SQL `LIKE` wildcards (`%`, `_`, `\`) typed into search now match
+  literally via `ESCAPE '\'` pattern escaping in the repository.
+- Map camera is persisted on pause (not only on dispose), and the marker
+  tap threshold is density-aware (56 dp) instead of a fixed 160 px.
+- Customer edit form resets when opened for a different record (stale
+  field values bug).
+- PDF footer no longer hard-codes an old version string.
+
+### Release process
+
+- Two-stage approval-gated workflow (`scripts/prepare-release.ps1`,
+  `scripts/publish-approved-release.ps1`): Stage 1 builds/verifies a local
+  Testing APK in `Testing-APK/`; Stage 2 publishes only after the exact
+  owner approval phrase. No public tag, push, or `version.json` change
+  happens at Stage 1.
 
 ## [3.2.0] — 2026-12-16
 

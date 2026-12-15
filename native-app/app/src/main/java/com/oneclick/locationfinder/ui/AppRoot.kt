@@ -1,5 +1,13 @@
 package com.oneclick.locationfinder.ui
 
+import android.provider.Settings
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -69,6 +77,8 @@ private object Routes {
     const val LICENSES = "licenses"
 }
 
+private val DETAIL_ROUTES = setOf(Routes.SETTINGS, Routes.ABOUT, Routes.LICENSES)
+
 /**
  * App shell: Material 3 scaffold with a lightweight top bar (settings in the
  * actions), native bottom navigation (Home / Map / Saved / Export) and the
@@ -118,6 +128,19 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     }
 
     val navController = rememberNavController()
+    // Respect Android's reduced-motion setting (animator duration scale 0):
+    // navigation then cross-fades instantly instead of sliding.
+    val reducedMotion = remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        } catch (e: Exception) {
+            false
+        }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
     val snackbarHostState = remember { SnackbarHostState() }
@@ -213,7 +236,48 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
-            modifier = Modifier.padding(padding),
+            // NOTE: no Modifier.padding(padding) here — each destination
+            // consumes the Scaffold padding itself (v3.2.1 clipping fix:
+            // applying it both places double-counted the bottom-bar inset
+            // and left a dead gap / squeezed content on small screens).
+            enterTransition = {
+                if (reducedMotion) {
+                    EnterTransition.None
+                } else if (targetState.destination.route in DETAIL_ROUTES) {
+                    fadeIn(animationSpec = tween(200)) +
+                        slideInHorizontally(animationSpec = tween(260)) { it / 3 }
+                } else {
+                    fadeIn(animationSpec = tween(200)) +
+                        slideInHorizontally(animationSpec = tween(220)) { it / 8 }
+                }
+            },
+            exitTransition = {
+                if (reducedMotion) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(animationSpec = tween(160)) +
+                        slideOutHorizontally(animationSpec = tween(200)) { -it / 8 }
+                }
+            },
+            popEnterTransition = {
+                if (reducedMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(animationSpec = tween(200)) +
+                        slideInHorizontally(animationSpec = tween(220)) { -it / 8 }
+                }
+            },
+            popExitTransition = {
+                if (reducedMotion) {
+                    ExitTransition.None
+                } else if (initialState.destination.route in DETAIL_ROUTES) {
+                    fadeOut(animationSpec = tween(160)) +
+                        slideOutHorizontally(animationSpec = tween(260)) { it / 3 }
+                } else {
+                    fadeOut(animationSpec = tween(160)) +
+                        slideOutHorizontally(animationSpec = tween(200)) { it / 8 }
+                }
+            },
         ) {
             composable(Routes.HOME) {
                 HomeScreen(

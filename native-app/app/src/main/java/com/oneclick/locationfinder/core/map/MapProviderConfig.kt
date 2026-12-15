@@ -3,7 +3,7 @@ package com.oneclick.locationfinder.core.map
 /**
  * Single source of truth for the embedded-map provider.
  *
- * Plusnet Map Location renders OpenStreetMap data with MapLibre Native
+ * Plusweb Location renders OpenStreetMap data with MapLibre Native
  * using OpenFreeMap's public style/tiles — no API key, no paid service,
  * no Google dependency. Swapping providers means changing the values
  * here (and, at most, the style), never the screens.
@@ -25,7 +25,7 @@ object MapProviderConfig {
 
     /** Identifying User-Agent for provider requests (Nominatim + docs). */
     const val USER_AGENT: String =
-        "PlusnetMapLocation/3.2.0 (com.oneclick.locationfinder; Android)"
+        "PluswebLocation/3.2.1 (com.oneclick.locationfinder; Android)"
 
     /** Optional reverse-geocode endpoint (explicit, throttled use only). */
     const val NOMINATIM_REVERSE_URL: String =

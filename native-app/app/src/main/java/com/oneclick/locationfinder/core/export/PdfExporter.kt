@@ -225,7 +225,7 @@ class PdfExporter {
             // Footer: app label left, page number right.
             val footerY = pageHeight - margin + 4f
             canvas.drawLine(margin, footerY - 14f, margin + contentWidth, footerY - 14f, headerRulePaint)
-            canvas.drawText("Plusnet Map Location · v3.1.0", margin, footerY + 2f, footerPaint)
+            canvas.drawText("Plusweb Location · v${com.oneclick.locationfinder.BuildConfig.VERSION_NAME}", margin, footerY + 2f, footerPaint)
             val pageText = "Page $pageNumber / $totalPages"
             val pageTextWidth = footerPaint.measureText(pageText)
             canvas.drawText(pageText, margin + contentWidth - pageTextWidth, footerY + 2f, footerPaint)

@@ -1,4 +1,4 @@
-# Plusnet Map Location — automated signed public release.
+# Plusweb Location — automated signed public release.
 #
 # Trigger: push a strict semver tag (vMAJOR.MINOR.PATCH, e.g. v3.2.0).
 # The job runs the unit tests and Android lint, verifies that the tag
@@ -206,7 +206,7 @@ jobs:
           echo "APK_SHA256=$apk_sha" >> "$GITHUB_ENV"
           echo "CERT_SHA256=$cert_sha" >> "$GITHUB_ENV"
           {
-            echo "### Plusnet Map Location $TAG"
+            echo "### Plusweb Location $TAG"
             echo ""
             echo "- APK: \`$asset_name\`"
             echo "- SHA-256: \`$apk_sha\`"
@@ -237,7 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           assets="$RUNNER_TEMP/release-assets"
-          title="Plusnet Map Location ${TAG}"
+          title="Plusweb Location ${TAG}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$assets/Plusnet-Map-Location-${TAG}.apk" "$assets/SHA256.txt" --clobber
             gh release edit "$TAG" --title "$title" --notes-file "$assets/RELEASE_NOTES.md"
@@ -268,7 +268,7 @@ jobs:
             --version-code "$VERSION_CODE" \
             --sha256 "$APK_SHA256" \
             --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --notes "Plusnet Map Location ${TAG}: security improvements, bug fixes and performance enhancements. See the GitHub Release notes."
+            --notes "Plusweb Location ${TAG}: security improvements, bug fixes and performance enhancements. See the GitHub Release notes."
           node scripts/generate-version-json.mjs --check version.json
           git add version.json
           if git diff --cached --quiet; then

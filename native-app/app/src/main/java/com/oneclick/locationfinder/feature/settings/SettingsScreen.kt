@@ -162,7 +162,7 @@ fun SettingsScreen(
             .padding(
                 start = 16.dp,
                 end = 16.dp,
-                top = 12.dp,
+                top = contentPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
     ) {
@@ -335,7 +335,7 @@ fun SettingsScreen(
                 Button(onClick = {
                     pendingExportPassword = if (exportUsePassword) exportPassword.trim() else null
                     showExportPasswordDialog = false
-                    val name = "plusnet-map-location-backup-${Format.fileStamp(System.currentTimeMillis())}.json"
+                    val name = "plusweb-location-backup-${Format.fileStamp(System.currentTimeMillis())}.json"
                     exportLauncher.launch(name)
                 }) { Text(strings.exportBackup) }
             },

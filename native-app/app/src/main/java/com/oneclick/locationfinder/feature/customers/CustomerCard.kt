@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,13 @@ import java.util.Locale
 /**
  * One saved customer row/card. Drafts (coordinates captured, name pending)
  * are visually distinct and carry the "Add Customer Name" action; named
- * records show quick Navigate / Edit / Delete actions.
+ * records show quick actions.
+ *
+ * Layout is narrow-screen safe (v3.2.1 audit fix): the header row only
+ * holds avatar + text (weight 1f), and Navigate/Edit/Delete live in a
+ * full-width action row underneath, so long names, long coordinate
+ * strings and large font scales wrap/ellipsize inside the card instead
+ * of being clipped at the screen edge.
  */
 @Composable
 fun CustomerCard(
@@ -78,11 +85,11 @@ fun CustomerCard(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
@@ -101,12 +108,12 @@ fun CustomerCard(
                         )
                     }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = if (isDraft) strings.unnamedLocation else customer.name,
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -115,6 +122,7 @@ fun CustomerCard(
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = true,
                     )
                     val accuracy = Format.accuracy(customer.accuracyMeters)
                     val meta = buildList {
@@ -140,13 +148,31 @@ fun CustomerCard(
                         )
                     }
                 }
-                Column {
-                    IconButton(onClick = onNavigate) {
-                        Icon(
-                            Icons.Filled.Send,
-                            contentDescription = strings.navigate,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                IconButton(onClick = onNavigate) {
+                    Icon(
+                        Icons.Filled.Send,
+                        contentDescription = strings.navigate,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            if (isDraft && onAddName != null) {
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onAddName,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.addCustomerName)
+                }
+            } else if (onEdit != null || onDelete != null) {
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onNavigate, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Send, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.navigate, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (onEdit != null) {
                         IconButton(onClick = onEdit) {
@@ -162,17 +188,6 @@ fun CustomerCard(
                             )
                         }
                     }
-                }
-            }
-            if (isDraft && onAddName != null) {
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = onAddName,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Filled.Edit, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.addCustomerName)
                 }
             }
         }

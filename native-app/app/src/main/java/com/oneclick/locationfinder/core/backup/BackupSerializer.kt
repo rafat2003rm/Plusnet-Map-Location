@@ -137,7 +137,7 @@ object BackupSerializer {
 
         val app = obj["app"] as? String
         if (app != BACKUP_APP && app != LEGACY_BACKUP_APP) {
-            throw BackupParseException("This file was not created by Plusnet Map Location.")
+            throw BackupParseException("This file was not created by Plusweb Location.")
         }
         val version = (obj["version"] as? Number)?.toInt()
             ?: throw BackupParseException("This backup file is damaged (missing version).")

@@ -27,12 +27,12 @@ interface CustomerLocationDao {
         """
         SELECT * FROM customers
         WHERE createdAt BETWEEN :fromMillis AND :toMillis
-          AND (:query = '' OR name LIKE '%' || :query || '%'
-               OR notes LIKE '%' || :query || '%'
-               OR category LIKE '%' || :query || '%'
-               OR address LIKE '%' || :query || '%'
-               OR CAST(latitude AS TEXT) LIKE '%' || :query || '%'
-               OR CAST(longitude AS TEXT) LIKE '%' || :query || '%')
+          AND (:query = '' OR name LIKE '%' || :query || '%' ESCAPE '\'
+               OR notes LIKE '%' || :query || '%' ESCAPE '\'
+               OR category LIKE '%' || :query || '%' ESCAPE '\'
+               OR address LIKE '%' || :query || '%' ESCAPE '\'
+               OR CAST(latitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\'
+               OR CAST(longitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY createdAt DESC
         """
     )
@@ -46,12 +46,12 @@ interface CustomerLocationDao {
         """
         SELECT * FROM customers
         WHERE createdAt BETWEEN :fromMillis AND :toMillis
-          AND (:query = '' OR name LIKE '%' || :query || '%'
-               OR notes LIKE '%' || :query || '%'
-               OR category LIKE '%' || :query || '%'
-               OR address LIKE '%' || :query || '%'
-               OR CAST(latitude AS TEXT) LIKE '%' || :query || '%'
-               OR CAST(longitude AS TEXT) LIKE '%' || :query || '%')
+          AND (:query = '' OR name LIKE '%' || :query || '%' ESCAPE '\'
+               OR notes LIKE '%' || :query || '%' ESCAPE '\'
+               OR category LIKE '%' || :query || '%' ESCAPE '\'
+               OR address LIKE '%' || :query || '%' ESCAPE '\'
+               OR CAST(latitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\'
+               OR CAST(longitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY createdAt ASC
         """
     )

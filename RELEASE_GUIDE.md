@@ -1,4 +1,4 @@
-# RELEASE_GUIDE.md — Plusnet Map Location releases, signing, updates
+# RELEASE_GUIDE.md — Plusweb Location releases, signing, updates
 
 This is the canonical release-engineering guide for the native app in
 `native-app/`. Repository:
@@ -15,15 +15,36 @@ This is the canonical release-engineering guide for the native app in
 | Upgrades test builds? | Yes (same debug signer) | **No — see Signing migration** | n/a (same-signer production→production only) |
 | `version.json` touched? | Never | Yes, after publish (`forceUpdate=true`) | This *is* the forcing mechanism |
 
-A request for a "new version" (see `AGENT.md` §Automated Release Protocol)
-means the middle column. Never attach a debug APK to a GitHub Release.
+A request for a "new version" (see `AGENT.md` §Two-Stage Approval-Gated
+Release Protocol) means **Stage 1 only** until the owner approves. Never
+attach a debug APK to a GitHub Release.
+
+## Two-stage process (mandatory)
+
+```powershell
+# Stage 1 — local testing candidate (never publishes/tags/touches version.json)
+.\scripts\prepare-release.ps1                 # patch bump + tests/lint + Testing-APK\Plusweb-Location-vX.Y.Z-debug.apk + report
+.\scripts\prepare-release.ps1 -NewVersion 3.2.1   # explicit target (idempotent if already set)
+# → owner installs + tests the APK on a real device, then replies exactly:
+#   "Approve and publish version X.Y.Z"
+# Stage 2 — approved publication (refuses without the exact phrase + matching SHA-256)
+.\scripts\publish-approved-release.ps1 -Version X.Y.Z -ApprovalPhrase "Approve and publish version X.Y.Z" -ApprovedSha256 <sha256 from Stage 1 report>
+```
+
+Stage 2 re-verifies the candidate hash, re-runs tests/lint, builds/verifies
+the signed production APK, commits, plain-pushes `main`, tags `vX.Y.Z`,
+monitors GitHub Actions, and verifies the public release + `version.json`
+(updated by the workflow only after the asset exists). Both scripts refuse
+duplicate tags and `versionCode` reuse, never force-push, and never embed,
+request, or print tokens (owner git/gh auth locally; `GITHUB_TOKEN` in CI;
+signing secrets only in GitHub repository secrets).
 
 ## Versioning rules
 
 - `versionName` (semver `MAJOR.MINOR.PATCH`) lives in
   `native-app/app/build.gradle.kts` and must equal the Git tag minus `v`.
 - `versionCode` is a monotonically increasing integer, **never reused**:
-  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, …
+  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, …
 - Tags are strict `vMAJOR.MINOR.PATCH` (`v3.2.0`, `v3.2.1`, `v4.0.0`).
   The workflow rejects anything else (leading zeros, suffixes, `v3.2`…).
 - The workflow also rejects a tag whose `versionCode` does not exceed the
@@ -132,7 +153,7 @@ immutable SHAs. Steps, in order:
    `scripts/extract-changelog-section.mjs`): version name/code, date,
    changes, security, install instructions, minimum Android, limitations.
 8. Publish the GitHub Release via `gh` + `GITHUB_TOKEN`
-   (title `Plusnet Map Location <tag>`; re-runs upload `--clobber`).
+   (title `Plusweb Location <tag>`; re-runs upload `--clobber`).
 9. **Only now** update `version.json` on `main`
    (`scripts/generate-version-json.mjs`: `forceUpdate=true`,
    `minimumSupportedVersionCode` = new code, real URL + SHA-256; refuses

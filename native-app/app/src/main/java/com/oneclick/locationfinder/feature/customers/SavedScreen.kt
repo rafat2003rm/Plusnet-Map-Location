@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -62,9 +65,12 @@ fun SavedScreen(
 ) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var newestFirst by remember { mutableStateOf(true) }
-    var dateFilter by remember { mutableStateOf(DateFilter.ALL) }
+    // Saveable so rotation / process recreation keeps the user's search
+    // and filters instead of silently resetting (v3.2.1 audit fix).
+    var query by rememberSaveable { mutableStateOf("") }
+    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    var dateFilterOrdinal by rememberSaveable { mutableStateOf(DateFilter.ALL.ordinal) }
+    val dateFilter = DateFilter.values()[dateFilterOrdinal.coerceIn(DateFilter.values().indices)]
     var selectedCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
     var editingCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
     var customerToDelete by remember { mutableStateOf<CustomerLocationEntity?>(null) }
@@ -88,7 +94,7 @@ fun SavedScreen(
             .padding(
                 start = 16.dp,
                 end = 16.dp,
-                top = 12.dp,
+                top = contentPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding(),
             ),
     ) {
@@ -97,6 +103,13 @@ fun SavedScreen(
             onValueChange = { query = it },
             placeholder = { Text(strings.searchHint) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = strings.clearSearch)
+                    }
+                }
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -121,19 +134,19 @@ fun SavedScreen(
             Spacer(Modifier.width(16.dp))
             FilterChip(
                 selected = dateFilter == DateFilter.ALL,
-                onClick = { dateFilter = DateFilter.ALL },
+                onClick = { dateFilterOrdinal = DateFilter.ALL.ordinal },
                 label = { Text(strings.filterAll) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = dateFilter == DateFilter.TODAY,
-                onClick = { dateFilter = DateFilter.TODAY },
+                onClick = { dateFilterOrdinal = DateFilter.TODAY.ordinal },
                 label = { Text(strings.filterToday) },
             )
             Spacer(Modifier.width(8.dp))
             FilterChip(
                 selected = dateFilter == DateFilter.WEEK,
-                onClick = { dateFilter = DateFilter.WEEK },
+                onClick = { dateFilterOrdinal = DateFilter.WEEK.ordinal },
                 label = { Text(strings.filterWeek) },
             )
         }
@@ -155,6 +168,7 @@ fun SavedScreen(
             }
         } else {
             LazyColumn(
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(customers, key = { it.id }) { customer ->

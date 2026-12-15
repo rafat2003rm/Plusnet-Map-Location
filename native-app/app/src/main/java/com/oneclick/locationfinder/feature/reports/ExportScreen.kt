@@ -12,20 +12,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -33,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +52,7 @@ import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.export.CsvExporter
 import com.oneclick.locationfinder.core.export.PdfExporter
 import com.oneclick.locationfinder.ui.components.Intents
+import com.oneclick.locationfinder.ui.components.StatCard
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +86,10 @@ fun ExportScreen(
     var showFromPicker by remember { mutableStateOf(false) }
     var showToPicker by remember { mutableStateOf(false) }
     var recordCount by remember { mutableStateOf(0) }
+    var previewNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    val totalCount by viewModel.totalCount.collectAsState()
+    val todayCount by viewModel.todayCount.collectAsState()
     var pendingRange by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var pendingKind by remember { mutableStateOf(ExportKind.PDF) }
 
@@ -99,6 +109,12 @@ fun ExportScreen(
 
     LaunchedEffect(fromMillis, toMillis) {
         recordCount = viewModel.countInRange(fromMillis, toMillis)
+        previewNames = viewModel.recordsInRange(fromMillis, toMillis)
+            .take(4)
+            .map { record ->
+                val displayName = record.name.ifBlank { strings.unnamedLocation }
+                "$displayName · ${Format.dateTime(record.createdAt, locale)}"
+            }
     }
 
     suspend fun generateBytes(kind: ExportKind, from: Long, to: Long): ByteArray {
@@ -119,7 +135,7 @@ fun ExportScreen(
 
     fun fileNameFor(kind: ExportKind): String {
         val stamp = Format.fileStamp(System.currentTimeMillis())
-        return if (kind == ExportKind.PDF) "plusnet-map-location-$stamp.pdf" else "plusnet-map-location-$stamp.csv"
+        return if (kind == ExportKind.PDF) "plusweb-location-$stamp.pdf" else "plusweb-location-$stamp.csv"
     }
 
     fun mimeFor(kind: ExportKind): String =
@@ -179,7 +195,7 @@ fun ExportScreen(
             .padding(
                 start = 16.dp,
                 end = 16.dp,
-                top = 12.dp,
+                top = contentPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
     ) {
@@ -190,6 +206,21 @@ fun ExportScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(16.dp))
+
+        Row(Modifier.fillMaxWidth()) {
+            StatCard(
+                value = totalCount.toString(),
+                label = strings.totalSaved,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            StatCard(
+                value = todayCount.toString(),
+                label = strings.todaysCaptures,
+                modifier = Modifier.weight(1f),
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         Row(
@@ -264,10 +295,52 @@ fun ExportScreen(
             )
         }
 
+        if (previewNames.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        strings.exportPreviewTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    previewNames.forEach { line ->
+                        Text(
+                            text = "•  $line",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (busy) {
+            Spacer(Modifier.height(16.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = androidx.compose.ui.Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(strings.exportGenerating, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
         Spacer(Modifier.height(16.dp))
         ExportKindCard(
             title = strings.pdfTitle,
             description = strings.pdfDesc,
+            icon = { Icon(Icons.Filled.Create, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             saveLabel = strings.saveFile,
             shareLabel = strings.shareFile,
             enabled = recordCount > 0 && !busy,
@@ -278,6 +351,7 @@ fun ExportScreen(
         ExportKindCard(
             title = strings.csvTitle,
             description = strings.csvDesc,
+            icon = { Icon(Icons.Filled.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             saveLabel = strings.saveFile,
             shareLabel = strings.shareFile,
             enabled = recordCount > 0 && !busy,
@@ -316,6 +390,7 @@ fun ExportScreen(
 private fun ExportKindCard(
     title: String,
     description: String,
+    icon: @Composable () -> Unit,
     saveLabel: String,
     shareLabel: String,
     enabled: Boolean,
@@ -330,7 +405,11 @@ private fun ExportKindCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                icon()
+                Spacer(Modifier.width(10.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 description,

@@ -40,7 +40,7 @@ class MapProviderConfigTest {
 
     @Test
     fun `user agent identifies the app for provider requests`() {
-        assertTrue(MapProviderConfig.USER_AGENT.contains("PlusnetMapLocation"))
+        assertTrue(MapProviderConfig.USER_AGENT.contains("PluswebLocation"))
         assertTrue(MapProviderConfig.USER_AGENT.contains("com.oneclick.locationfinder"))
     }
 }

@@ -53,10 +53,13 @@ fun CustomerFormSheet(
     checkDuplicate: suspend (name: String) -> Boolean,
     onConfirm: suspend (name: String, notes: String, category: String, address: String) -> Boolean,
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var notes by remember { mutableStateOf(initialNotes) }
-    var category by remember { mutableStateOf(initialCategory) }
-    var address by remember { mutableStateOf(initialAddress ?: "") }
+    // Keyed on the initial values so reusing this sheet for a different
+    // record (Home detail → Edit → another record) resets the fields
+    // instead of showing the previous customer's text (v3.2.1 audit fix).
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var notes by remember(initialNotes) { mutableStateOf(initialNotes) }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var address by remember(initialAddress) { mutableStateOf(initialAddress ?: "") }
     var nameError by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }

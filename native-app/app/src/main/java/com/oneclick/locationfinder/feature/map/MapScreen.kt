@@ -15,26 +15,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,10 +52,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +70,7 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.map.MapProviderConfig
 import com.oneclick.locationfinder.core.permissions.PermissionUtils
@@ -87,12 +99,15 @@ import kotlin.math.hypot
 
 private const val SOURCE_NAMED = "customers-named"
 private const val SOURCE_DRAFTS = "customers-drafts"
+private const val SOURCE_SELECTED = "customer-selected"
 private const val SOURCE_MY_LOCATION = "my-location"
 private const val LAYER_NAMED = "customers-named-layer"
 private const val LAYER_DRAFTS = "customers-drafts-layer"
+private const val LAYER_SELECTED = "customer-selected-layer"
 private const val LAYER_MY_LOCATION = "my-location-layer"
 private const val ICON_NAMED = "pin-named"
 private const val ICON_DRAFT = "pin-draft"
+private const val ICON_SELECTED = "pin-selected"
 
 private const val STYLE_LOAD_TIMEOUT_MS = 15_000L
 
@@ -132,8 +147,58 @@ fun MapScreen(
     var cameraInitialized by remember { mutableStateOf(false) }
     var namedSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var draftSource by remember { mutableStateOf<GeoJsonSource?>(null) }
+    var selectedSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var myLocationSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     val mapState by rememberUpdatedState(mapLibreMap)
+    val density = LocalDensity.current.density
+
+    // Offline map search (v3.2.1): filters the Room-backed customer list
+    // already held by this screen — no network, no remote geocoding for
+    // customer-name searches. State survives rotation/process recreation.
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var suggestionsVisible by rememberSaveable { mutableStateOf(false) }
+    val searchMatches = remember(searchQuery, customers) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            emptyList()
+        } else {
+            customers.filter { customer ->
+                Validation.matchesCustomerQuery(
+                    name = customer.name,
+                    address = customer.address,
+                    notes = customer.notes,
+                    category = customer.category,
+                    query = q,
+                )
+            }.take(8)
+        }
+    }
+
+    fun selectCustomer(customer: CustomerLocationEntity) {
+        selected = customer
+        suggestionsVisible = false
+        val map = mapLibreMap ?: return
+        val reducedMotion = try {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        } catch (e: Exception) {
+            false
+        }
+        val update = org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder()
+                .target(LatLng(customer.latitude, customer.longitude))
+                .zoom(15.5)
+                .build(),
+        )
+        if (reducedMotion) {
+            map.moveCamera(update)
+        } else {
+            map.animateCamera(update, 700)
+        }
+    }
 
     val mapView = remember(context) {
         // MapLibre must be initialised before the first MapView exists.
@@ -150,7 +215,19 @@ fun MapScreen(
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_PAUSE -> {
+                    // Persist the camera on pause too (v3.2.1 audit fix):
+                    // previously it was only saved on dispose, so a process
+                    // kill lost the user's last map position.
+                    mapState?.cameraPosition?.let { pos ->
+                        pos.target?.let { target ->
+                            viewModel.saveMapCamera(
+                                target.latitude, target.longitude, pos.zoom.toFloat(),
+                            )
+                        }
+                    }
+                    mapView.onPause()
+                }
                 Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
             }
@@ -193,11 +270,14 @@ fun MapScreen(
             map.setStyle(Style.Builder().fromUri(MapProviderConfig.STYLE_URL)) { style ->
                 style.addImage(ICON_NAMED, createPinBitmap(AndroidColor.rgb(0, 148, 68)))
                 style.addImage(ICON_DRAFT, createPinBitmap(AndroidColor.rgb(230, 150, 10)))
+                style.addImage(ICON_SELECTED, createSelectedPinBitmap())
                 val named = GeoJsonSource(SOURCE_NAMED)
                 val drafts = GeoJsonSource(SOURCE_DRAFTS)
+                val selectedSrc = GeoJsonSource(SOURCE_SELECTED)
                 val mine = GeoJsonSource(SOURCE_MY_LOCATION)
                 style.addSource(named)
                 style.addSource(drafts)
+                style.addSource(selectedSrc)
                 style.addSource(mine)
                 style.addLayer(
                     SymbolLayer(LAYER_NAMED, SOURCE_NAMED).withProperties(
@@ -218,6 +298,15 @@ fun MapScreen(
                     ),
                 )
                 style.addLayer(
+                    SymbolLayer(LAYER_SELECTED, SOURCE_SELECTED).withProperties(
+                        PropertyFactory.iconImage(ICON_SELECTED),
+                        PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true),
+                        PropertyFactory.iconSize(0.62f),
+                    ),
+                )
+                style.addLayer(
                     CircleLayer(LAYER_MY_LOCATION, SOURCE_MY_LOCATION).withProperties(
                         PropertyFactory.circleRadius(22f),
                         PropertyFactory.circleColor(AndroidColor.argb(55, 33, 110, 240)),
@@ -234,12 +323,13 @@ fun MapScreen(
                 )
                 namedSource = named
                 draftSource = drafts
+                selectedSource = selectedSrc
                 myLocationSource = mine
                 styleLoaded = true
                 mapError = false
 
                 map.addOnMapClickListener { tapped ->
-                    val hit = nearestCustomer(map, tapped, customersState)
+                    val hit = nearestCustomer(map, tapped, customersState, density)
                     selected = hit
                     hit != null
                 }
@@ -276,6 +366,25 @@ fun MapScreen(
         )
         if (selected != null && customers.none { it.id == selected?.id }) {
             selected = null
+        }
+    }
+
+    // Selected-marker highlight: a larger pin rendered above all others.
+    LaunchedEffect(styleLoaded, selected) {
+        val source = selectedSource ?: return@LaunchedEffect
+        val current = selected
+        if (current == null) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+        } else {
+            source.setGeoJson(
+                FeatureCollection.fromFeatures(
+                    listOf(
+                        Feature.fromGeometry(
+                            Point.fromLngLat(current.longitude, current.latitude),
+                        ).apply { addStringProperty("id", current.id) },
+                    ),
+                ),
+            )
         }
     }
 
@@ -336,11 +445,29 @@ fun MapScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 12.dp,
+                start = 16.dp, end = 16.dp,
+                top = contentPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
         ) {
             item {
+                // Offline search still works against local records here.
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(strings.mapSearchHint) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = strings.clearSearch)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -389,7 +516,30 @@ fun MapScreen(
                     )
                 }
             }
-            items(customers, key = { it.id }) { customer ->
+            val offlineList = if (searchQuery.isBlank()) {
+                customers
+            } else {
+                customers.filter { customer ->
+                    Validation.matchesCustomerQuery(
+                        name = customer.name,
+                        address = customer.address,
+                        notes = customer.notes,
+                        category = customer.category,
+                        query = searchQuery,
+                    )
+                }
+            }
+            if (searchQuery.isNotBlank() && offlineList.isEmpty()) {
+                item {
+                    Text(
+                        strings.mapSearchNoResults,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
+            items(offlineList, key = { it.id }) { customer ->
                 CustomerCard(
                     customer = customer,
                     strings = strings,
@@ -406,18 +556,152 @@ fun MapScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = contentPadding.calculateBottomPadding()),
+            .padding(
+                top = contentPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
     ) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+
+        // ── Modern floating search (offline, Room-backed) ──
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        suggestionsVisible = it.isNotBlank()
+                    },
+                    placeholder = { Text(strings.mapSearchHint) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = {
+                                searchQuery = ""
+                                suggestionsVisible = false
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = strings.clearSearch)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // GPS status pill
+            Spacer(Modifier.height(8.dp))
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val hasPermission = PermissionUtils.hasAnyLocation(context)
+                    val locationOn = PermissionUtils.isLocationEnabled(context)
+                    if (hasPermission && locationOn) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.gpsReady, style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (!hasPermission) strings.noPermissionShort else strings.gpsOffShort,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            if (suggestionsVisible && searchQuery.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (searchMatches.isEmpty()) {
+                        Text(
+                            strings.mapSearchNoResults,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 264.dp),
+                        ) {
+                            items(searchMatches, key = { it.id }) { customer ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectCustomer(customer) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = if (customer.name.isBlank()) {
+                                            strings.unnamedLocation
+                                        } else {
+                                            customer.name
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = customer.address.ifBlank {
+                                            Format.coordinatePair(customer.latitude, customer.longitude)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (!styleLoaded) {
             Card(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 16.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 72.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -433,8 +717,9 @@ fun MapScreen(
         if (customers.isEmpty() && styleLoaded) {
             Card(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 16.dp, start = 16.dp, end = 16.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 72.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
@@ -452,7 +737,7 @@ fun MapScreen(
         AttributionNotice(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 10.dp, bottom = if (selected != null) 196.dp else 10.dp),
+                .padding(start = 10.dp, bottom = 10.dp),
             onClick = { Intents.openUrl(context, MapProviderConfig.ATTRIBUTION_URL) },
         )
 
@@ -485,25 +770,22 @@ fun MapScreen(
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = if (selected != null) 196.dp else 16.dp),
+                .padding(end = 16.dp, bottom = 16.dp),
         ) {
             Icon(Icons.Filled.Place, contentDescription = strings.locateMe)
         }
+    }
 
-        selected?.let { customer ->
-            CustomerMarkerCard(
-                customer = customer,
-                strings = strings,
-                locale = locale,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                onClose = { selected = null },
-                onNavigate = { Intents.navigate(context, customer) },
-                onOpenInMaps = { Intents.openInMaps(context, customer) },
-            )
-        }
+    // Marker detail as a proper bottom sheet (opens on search/pin tap).
+    selected?.let { customer ->
+        CustomerMarkerSheet(
+            customer = customer,
+            strings = strings,
+            locale = locale,
+            onClose = { selected = null },
+            onNavigate = { Intents.navigate(context, customer) },
+            onOpenInMaps = { Intents.openInMaps(context, customer) },
+        )
     }
 }
 
@@ -527,28 +809,29 @@ private fun AttributionNotice(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CustomerMarkerCard(
+private fun CustomerMarkerSheet(
     customer: CustomerLocationEntity,
     strings: AppStrings,
     locale: Locale,
-    modifier: Modifier,
     onClose: () -> Unit,
     onNavigate: () -> Unit,
     onOpenInMaps: () -> Unit,
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-    ) {
-        Column(Modifier.padding(16.dp)) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = if (customer.name.isBlank()) strings.unnamedLocation else customer.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -576,7 +859,7 @@ private fun CustomerMarkerCard(
                             customer.address,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -585,7 +868,7 @@ private fun CustomerMarkerCard(
                             customer.notes,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -594,7 +877,7 @@ private fun CustomerMarkerCard(
                     Icon(Icons.Filled.Close, contentDescription = strings.cancel)
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = onNavigate, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Filled.Send, contentDescription = null)
@@ -604,9 +887,10 @@ private fun CustomerMarkerCard(
                 OutlinedButton(onClick = onOpenInMaps, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Filled.Place, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(strings.openInMaps)
+                    Text(strings.openInMaps, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -616,6 +900,7 @@ private fun nearestCustomer(
     map: MapLibreMap,
     tapped: LatLng,
     customers: List<CustomerLocationEntity>,
+    density: Float,
 ): CustomerLocationEntity? {
     val projection = map.projection
     val tappedPoint = projection.toScreenLocation(tapped)
@@ -632,9 +917,10 @@ private fun nearestCustomer(
             best = customer
         }
     }
-    // ~56 dp worth of pixels: generous for fingers, tight enough to
-    // avoid surprising selections between neighbouring pins.
-    return if (bestDistance <= 160.0) best else null
+    // 56 dp in pixels (density-aware — the old fixed 160 px threshold was
+    // far too small on high-density phones and too large on low-density).
+    val thresholdPx = 56.0 * density.coerceAtLeast(1f)
+    return if (bestDistance <= thresholdPx) best else null
 }
 
 /** Flat teardrop location pin with a white centre dot, drawn at 2x. */
@@ -658,5 +944,20 @@ private fun createPinBitmap(color: Int): Bitmap {
         this.color = AndroidColor.WHITE
     }
     canvas.drawCircle(72f, 72f, 26f, dot)
+    return bitmap
+}
+
+/** Larger, white-ringed pin for the currently selected customer. */
+private fun createSelectedPinBitmap(): Bitmap {
+    val bitmap = createPinBitmap(AndroidColor.rgb(0, 105, 63))
+    val canvas = Canvas(bitmap)
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 10f
+        color = AndroidColor.WHITE
+    }
+    canvas.drawCircle(72f, 72f, 52f, ring)
+    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
+    canvas.drawCircle(72f, 72f, 22f, dot)
     return bitmap
 }

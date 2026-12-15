@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,14 +33,18 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +93,16 @@ fun HomeScreen(
     var customerToDelete by remember { mutableStateOf<CustomerLocationEntity?>(null) }
     var editingCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
 
+    // Home customer search (v3.2.1): queries the local Room database via
+    // searchFlow (partial, case-insensitive LIKE on name/notes/category/
+    // address/coordinates). Fully offline — no network is ever used here.
+    var homeQuery by rememberSaveable { mutableStateOf("") }
+    val trimmedQuery = homeQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val searchResults by remember(trimmedQuery) {
+        viewModel.searchFlow(trimmedQuery, newestFirst = true, fromMillis = 0L, toMillis = Long.MAX_VALUE)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
     fun startIfLocationOn() {
         if (!PermissionUtils.isLocationEnabled(context)) {
             showGpsOffDialog = true
@@ -125,7 +141,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = contentPadding.calculateTopPadding() + 12.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
     ) {
@@ -150,6 +166,24 @@ fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(18.dp))
+
+            // Customer search — immediately visible, works fully offline.
+            OutlinedTextField(
+                value = homeQuery,
+                onValueChange = { homeQuery = it },
+                placeholder = { Text(strings.homeSearchHint) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (homeQuery.isNotEmpty()) {
+                        IconButton(onClick = { homeQuery = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.clearSearch)
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
 
             // GPS status pill
             Card(
@@ -255,6 +289,45 @@ fun HomeScreen(
             Spacer(Modifier.height(8.dp))
         }
 
+        if (isSearching) {
+            item { SectionTitle(strings.recentCustomers) }
+            if (searchResults.isEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(18.dp)) {
+                            Text(strings.noResults, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                strings.searchEmptyHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(searchResults, key = { "search-${it.id}" }) { customer ->
+                    CustomerCard(
+                        customer = customer,
+                        strings = strings,
+                        locale = locale,
+                        onClick = { selectedCustomer = customer },
+                        onNavigate = { Intents.navigate(context, customer) },
+                        onAddName = if (customer.isDraft) {
+                            { viewModel.openDraftForNaming(customer.id) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+            }
+        } else {
         if (drafts.isNotEmpty()) {
             item { SectionTitle(strings.pendingDraftsTitle) }
             items(drafts, key = { "draft-${it.id}" }) { draft ->
@@ -312,6 +385,7 @@ fun HomeScreen(
                 )
             }
         }
+        } // end non-searching branch
     }
 
     selectedCustomer?.let { customer ->
