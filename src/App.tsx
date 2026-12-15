@@ -10,9 +10,29 @@ import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AccessDeniedContent, BootScreen, NotFoundContent } from './pages/StatePages';
 import { UsersPage } from './pages/UsersPage';
+import { FirstRunSetupPage } from './pages/FirstRunSetupPage';
+import { HomePage } from './pages/HomePage';
+import { RecordsPage } from './pages/RecordsPage';
+import { ExportBackupPage } from './pages/ExportBackupPage';
 import { useRouter } from './router';
 
 const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
+  '/home': {
+    title: 'Home',
+    subtitle: 'Your on-device location workspace at a glance. Everything works offline.',
+  },
+  '/saved': {
+    title: 'Saved Locations',
+    subtitle: 'Search, filter and reopen the locations saved on this device.',
+  },
+  '/notes': {
+    title: 'Notes',
+    subtitle: 'Location notes and history, stored only on this device.',
+  },
+  '/export': {
+    title: 'Export & Backup',
+    subtitle: 'PDF and CSV reports, encrypted backups and validated restore — all local.',
+  },
   '/dashboard': {
     title: 'Admin dashboard',
     subtitle: 'Users, saved locations, recent activity, security alerts and system health.',
@@ -26,8 +46,8 @@ const ROUTE_META: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Sign-ins, account changes, exports and security events, newest first.',
   },
   '/profile': {
-    title: 'Profile',
-    subtitle: 'Your account, permissions, active session and password.',
+    title: 'Profile & Settings',
+    subtitle: 'Your account, permissions, active session, security and password.',
   },
 };
 
@@ -55,7 +75,15 @@ function ShellRoute({ path, navigate, onLogout, can, canViewDashboard }: ShellRo
     return <AccessDeniedContent onNavigate={navigate} canViewDashboard={canViewDashboard} />;
   };
 
-  if (path === '/dashboard') {
+  if (path === '/home') {
+    content = <HomePage user={user} navigate={navigate} />;
+  } else if (path === '/saved') {
+    content = <RecordsPage user={user} navigate={navigate} variant="saved" />;
+  } else if (path === '/notes') {
+    content = <RecordsPage user={user} navigate={navigate} variant="notes" />;
+  } else if (path === '/export') {
+    content = <ExportBackupPage user={user} />;
+  } else if (path === '/dashboard') {
     content = can(PERMISSIONS.DASHBOARD_VIEW) ? <DashboardPage /> : denied('View dashboard');
   } else if (path === '/users') {
     content = can(PERMISSIONS.USERS_VIEW) ? <UsersPage /> : denied('View user directory');
@@ -121,7 +149,7 @@ export default function App() {
     }
     if (path !== '/change-password') postChangeTargetRef.current = null;
     if (path === '/login') {
-      const target = intendedPathRef.current ?? '/';
+      const target = intendedPathRef.current ?? '/home';
       intendedPathRef.current = null;
       navigate(target, { replace: true });
     } else if (path === '/change-password') {
@@ -138,13 +166,17 @@ export default function App() {
   }, [logout]);
 
   const handlePasswordChanged = useCallback(() => {
-    const target = intendedPathRef.current ?? '/';
+    const target = intendedPathRef.current ?? '/home';
     intendedPathRef.current = null;
     postChangeTargetRef.current = target;
     navigate(target, { replace: true });
   }, [navigate]);
 
   if (status === 'loading') return <BootScreen />;
+
+  if (status === 'needs-setup') {
+    return <FirstRunSetupPage />;
+  }
 
   if (status === 'unauthenticated' || !user) {
     return <LoginPage />;

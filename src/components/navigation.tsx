@@ -6,7 +6,11 @@ import {
 } from '../../shared/auth';
 import {
   ActivityIcon,
+  BookmarkIcon,
   DashboardIcon,
+  DownloadIcon,
+  HomeIcon,
+  ListIcon,
   MapIcon,
   UserIcon,
   UsersIcon,
@@ -19,45 +23,29 @@ export interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
 }
 
+/**
+ * Primary mobile navigation (spec order): Home, Map, Saved Locations, Notes,
+ * Export & Backup, Profile & Settings — plus permission-gated admin entries
+ * (Dashboard, User Management for Super Admin, Activity).
+ */
 export function getNavItems(can: (permission: Permission) => boolean): NavItem[] {
   const items: NavItem[] = [
-    {
-      href: '/',
-      label: 'Map',
-      description: 'Pick points, save notes and export',
-      icon: MapIcon,
-    },
+    { href: '/home', label: 'Home', description: 'Overview and quick actions', icon: HomeIcon },
+    { href: '/', label: 'Map', description: 'Pick points, save notes and export', icon: MapIcon },
+    { href: '/saved', label: 'Saved', description: 'Your saved locations', icon: BookmarkIcon },
+    { href: '/notes', label: 'Notes', description: 'Location notes and history', icon: ListIcon },
+    { href: '/export', label: 'Export & Backup', description: 'PDF, CSV, backup and restore', icon: DownloadIcon },
   ];
   if (can(PERMISSIONS.DASHBOARD_VIEW)) {
-    items.push({
-      href: '/dashboard',
-      label: 'Dashboard',
-      description: 'Users, activity and system health',
-      icon: DashboardIcon,
-    });
+    items.push({ href: '/dashboard', label: 'Dashboard', description: 'Users, activity and device health', icon: DashboardIcon });
   }
   if (can(PERMISSIONS.USERS_VIEW)) {
-    items.push({
-      href: '/users',
-      label: 'Users',
-      description: 'Accounts, roles and permissions',
-      icon: UsersIcon,
-    });
+    items.push({ href: '/users', label: 'Users', description: 'Accounts, roles and permissions', icon: UsersIcon });
   }
   if (can(PERMISSIONS.AUDIT_VIEW)) {
-    items.push({
-      href: '/activity',
-      label: 'Activity',
-      description: 'Audit log, sign-ins and security events',
-      icon: ActivityIcon,
-    });
+    items.push({ href: '/activity', label: 'Activity', description: 'Audit log, sign-ins and security events', icon: ActivityIcon });
   }
-  items.push({
-    href: '/profile',
-    label: 'Profile',
-    description: 'Account details and password',
-    icon: UserIcon,
-  });
+  items.push({ href: '/profile', label: 'Profile', description: 'Settings, account and password', icon: UserIcon });
   return items;
 }
 

@@ -14,7 +14,7 @@ import { SavedLocationsPanel } from '../components/SavedLocationsPanel';
 import { SetupNotice } from '../components/SetupNotice';
 import { Toasts, type Toast } from '../components/Toasts';
 import { PinIcon, SpinnerIcon } from '../components/icons';
-import { useApiSavedLocations, type LocationScope } from '../hooks/useApiSavedLocations';
+import { useLocalSavedLocations, type LocationScope } from '../hooks/useLocalSavedLocations';
 import { saveRuntimeApiKey, useGoogleMaps } from '../hooks/useGoogleMaps';
 import { useTheme } from '../hooks/useTheme';
 import { buildCsvBlob } from '../lib/csvExport';
@@ -94,6 +94,20 @@ export function LocationPage({ user, path, navigate, onLogout }: LocationPagePro
   const [isLocating, setIsLocating] = useState(false);
   const [history, setHistory] = useState<LocationHistoryEntry[]>(() => loadHistory(user.id));
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+
+  useEffect(() => {
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
 
   const [gpsStatus, setGpsStatus] = useState<GpsStatus>('idle');
   const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | undefined>(undefined);
@@ -156,7 +170,7 @@ export function LocationPage({ user, path, navigate, onLogout }: LocationPagePro
     deleteLocation,
     recordExport,
     canManage,
-  } = useApiSavedLocations({ notify, scope: effectiveScope, user });
+  } = useLocalSavedLocations({ notify, scope: effectiveScope, user });
 
   /** Records in the sidebar's current sort order — also the export order. */
   const sortedSavedRecords = useMemo(
@@ -282,6 +296,28 @@ export function LocationPage({ user, path, navigate, onLogout }: LocationPagePro
     autoLocateAttemptedRef.current = true;
     void locateRef.current?.({ auto: true });
   }, [mapsStatus]);
+
+  // Reopen a record handed over from the Saved/Notes pages (sessionStorage).
+  useEffect(() => {
+    if (mapsStatus !== 'ready') return;
+    let raw: string | null = null;
+    try {
+      raw = window.sessionStorage.getItem('ocl-pending-focus');
+      if (raw) window.sessionStorage.removeItem('ocl-pending-focus');
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as { lat?: unknown; lng?: unknown };
+      if (typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+        setFocusRequest({ lat: parsed.lat, lng: parsed.lng, nonce: ++focusSeqRef.current, zoom: 15 });
+        selectLocation(parsed.lat, parsed.lng, 'saved');
+      }
+    } catch {
+      /* malformed handover — ignore */
+    }
+  }, [mapsStatus, selectLocation]);
 
   const handleSelectHistory = useCallback(
     (entry: LocationHistoryEntry) => {
@@ -462,7 +498,7 @@ export function LocationPage({ user, path, navigate, onLogout }: LocationPagePro
   const panelSubtitle =
     effectiveScope === 'all'
       ? 'All users’ location notes — records you do not own are read-only.'
-      : 'Your private location notes, synced to your account.';
+      : 'Your private location notes, stored only on this device.';
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -483,6 +519,15 @@ export function LocationPage({ user, path, navigate, onLogout }: LocationPagePro
           errorMessage={errorMessage}
           onSaveRuntimeKey={handleSaveRuntimeKey}
         />
+      )}
+
+      {!isOnline && (
+        <div
+          role="status"
+          className="absolute left-1/2 top-16 z-40 -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-1.5 text-xs font-semibold text-white shadow-lift dark:bg-amber-500 dark:text-slate-950"
+        >
+          Offline — GPS, saving, notes &amp; exports still work. Map tiles need a connection.
+        </div>
       )}
 
       {/* Thin busy bar while geolocating / reverse-geocoding. */}

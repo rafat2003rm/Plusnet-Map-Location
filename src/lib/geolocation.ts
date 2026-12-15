@@ -79,7 +79,7 @@ export interface GetCurrentPositionOptions {
  * The Geolocation API only works in secure contexts (HTTPS or localhost) —
  * outside one we fail fast with a clear message instead of a cryptic error.
  */
-export function getCurrentPosition(options: GetCurrentPositionOptions = {}): Promise<CurrentPosition> {
+function getBrowserPosition(options: GetCurrentPositionOptions = {}): Promise<CurrentPosition> {
   const { maximumAge = 0, timeout = 15_000, enableHighAccuracy = true } = options;
 
   if (typeof window !== 'undefined' && !window.isSecureContext) {
@@ -113,4 +113,57 @@ export function getCurrentPosition(options: GetCurrentPositionOptions = {}): Pro
       { enableHighAccuracy, maximumAge, timeout },
     );
   });
+}
+
+/**
+ * Resolve the current position, preferring the native Capacitor Geolocation
+ * plugin inside the Android app (proper runtime permissions + GPS hardware)
+ * and falling back to the browser API on the web/PWA. Both paths work fully
+ * offline — only the hardware/permission state matters.
+ */
+export async function getCurrentPosition(options: GetCurrentPositionOptions = {}): Promise<CurrentPosition> {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor.isNativePlatform()) {
+      const { Geolocation } = await import('@capacitor/geolocation');
+      const permission = await Geolocation.checkPermissions();
+      if (permission.location === 'denied') {
+        const request = await Geolocation.requestPermissions();
+        if (request.location === 'denied') {
+          throw new CurrentLocationError(
+            'denied',
+            'Location permission was denied. Allow location access for this app in your phone settings, then try again.',
+          );
+        }
+      }
+      try {
+        const position = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: options.enableHighAccuracy ?? true,
+          maximumAge: options.maximumAge ?? 0,
+          timeout: options.timeout ?? 15_000,
+        });
+        return {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy ?? 0,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/denied|permission/i.test(message)) {
+          throw new CurrentLocationError(
+            'denied',
+            'Location permission was denied. Allow location access for this app in your phone settings, then try again.',
+          );
+        }
+        throw new CurrentLocationError(
+          'unavailable',
+          'Your current position is unavailable. Check that location services are turned on and try again.',
+        );
+      }
+    }
+  } catch (error) {
+    if (error instanceof CurrentLocationError) throw error;
+    // Not a native platform / plugin unavailable — use the browser path.
+  }
+  return getBrowserPosition(options);
 }

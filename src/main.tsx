@@ -16,3 +16,18 @@ createRoot(rootElement).render(
     </AuthProvider>
   </StrictMode>,
 );
+
+// PWA offline shell (production https/localhost only; native Capacitor
+// builds serve the same bundle and need no service worker).
+if (
+  import.meta.env.PROD &&
+  typeof navigator !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  window.location.protocol.startsWith('http')
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* offline caching is progressive enhancement — never block startup */
+    });
+  });
+}

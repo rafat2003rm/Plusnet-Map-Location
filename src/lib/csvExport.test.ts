@@ -44,10 +44,10 @@ describe('buildCsv', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
     const lines = csv.split('\r\n');
     expect(lines[0]).toBe(
-      `\uFEFF${['SL', 'Location Name', 'Full Address', 'Latitude', 'Longitude', 'Notes', 'Saved Date', 'Saved Time'].join(',')}`,
+      `\uFEFF${['SL', 'Location Name', 'Full Address', 'Latitude', 'Longitude', 'Notes', 'Saved Date', 'Saved Time', 'Owner'].join(',')}`,
     );
     expect(lines[1]).toBe(
-      '1,Dhaka Office,"Road 5, Dhanmondi, Dhaka, Bangladesh",23.810331,90.412531,Meet at gate 2,2026-12-15,14:30:05',
+      '1,Dhaka Office,"Road 5, Dhanmondi, Dhaka, Bangladesh",23.810331,90.412531,Meet at gate 2,2026-12-15,14:30:05,',
     );
     expect(csv.endsWith('\r\n')).toBe(true);
   });

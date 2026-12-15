@@ -1,5 +1,15 @@
 # Dependencies
 node_modules/
+node_modules_old/
+
+# Android build output + signing material (NEVER commit keystores/keys)
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.keystore
+*.jks
+keystore.properties
 
 # Build output
 dist/

@@ -7,6 +7,9 @@ export interface EditLocationPatch {
   title: string;
   address: string;
   notes: string;
+  favorite?: boolean;
+  category?: string;
+  tags?: string[];
 }
 
 interface EditLocationModalProps {
@@ -25,6 +28,9 @@ export function EditLocationModal({ record, onClose, onSave, isSaving = false }:
   const [title, setTitle] = useState(record.title);
   const [address, setAddress] = useState(record.address);
   const [notes, setNotes] = useState(record.notes);
+  const [favorite, setFavorite] = useState(record.favorite ?? false);
+  const [category, setCategory] = useState(record.category ?? '');
+  const [tagsText, setTagsText] = useState((record.tags ?? []).join(', '));
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -34,7 +40,14 @@ export function EditLocationModal({ record, onClose, onSave, isSaving = false }:
       return;
     }
     setError(null);
-    const outcome = await onSave(record.id, { title: title.trim(), address: address.trim(), notes });
+    const outcome = await onSave(record.id, {
+      title: title.trim(),
+      address: address.trim(),
+      notes,
+      favorite,
+      category: category.trim(),
+      tags: tagsText.split(',').map((t) => t.trim()).filter(Boolean),
+    });
     if (outcome.ok) {
       onClose();
     } else {
@@ -122,6 +135,45 @@ export function EditLocationModal({ record, onClose, onSave, isSaving = false }:
               className={`${inputClass} mt-1 resize-y`}
             />
           </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="edit-category" className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Category (optional)
+              </label>
+              <input
+                id="edit-category"
+                type="text"
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+                maxLength={60}
+                placeholder="Office, home, client…"
+                className={`${inputClass} mt-1`}
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-tags" className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Tags (comma-separated)
+              </label>
+              <input
+                id="edit-tags"
+                type="text"
+                value={tagsText}
+                onChange={(event) => setTagsText(event.target.value)}
+                placeholder="urgent, visited"
+                className={`${inputClass} mt-1`}
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+            <input
+              type="checkbox"
+              checked={favorite}
+              onChange={(event) => setFavorite(event.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+            />
+            Favourite location
+          </label>
 
           {error && (
             <p className="text-xs font-medium leading-relaxed text-rose-600 dark:text-rose-400" role="alert">

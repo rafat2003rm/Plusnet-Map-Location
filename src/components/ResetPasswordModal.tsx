@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { AdminUser } from '../../shared/admin';
-import { apiFetch, describeError } from '../auth/api';
+import { describeError } from '../auth/api';
+import { useAuth } from '../auth/AuthContext';
+import { resetLocalUserPassword } from '../features/auth/adminService';
 import { generateStrongPassword } from '../lib/passwordPolicy';
 import { Modal } from './Modal';
 import { PasswordInput } from './PasswordInput';
@@ -17,6 +19,7 @@ interface ResetPasswordModalProps {
  * user's sessions and forces a password change at next sign-in.
  */
 export function ResetPasswordModal({ target, onClose, onDone }: ResetPasswordModalProps) {
+  const { user: currentUser } = useAuth();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -31,10 +34,8 @@ export function ResetPasswordModal({ target, onClose, onDone }: ResetPasswordMod
     }
     setIsSaving(true);
     try {
-      await apiFetch<void>(`/api/admin/users/${encodeURIComponent(target.id)}/reset-password`, {
-        method: 'POST',
-        body: { newPassword: password },
-      });
+      if (!currentUser) throw new Error('You must be signed in to reset a password.');
+      await resetLocalUserPassword(currentUser.id, target.id, password);
       onDone(
         `Password reset for @${target.username}. Their sessions were revoked and they must choose a new password at next sign-in.`,
       );

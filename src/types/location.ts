@@ -41,7 +41,7 @@ export interface MapFocusRequest {
 export interface SavedLocation {
   /** Unique record ID (UUID when available). */
   id: string;
-  /** Owning account ID (present for API-backed records). */
+  /** Owning account ID — every locally stored record has an owner. */
   userId?: string;
   /** Username / display name of the owner (present when listed cross-user). */
   ownerUsername?: string;
@@ -58,6 +58,12 @@ export interface SavedLocation {
   accuracyMeters?: number;
   /** How the point was originally picked. */
   source?: SelectionSource;
+  /** Starred/favourite flag (default false). */
+  favorite?: boolean;
+  /** Optional free-form category label, e.g. "Office". */
+  category?: string;
+  /** Optional tags (user-entered labels). */
+  tags?: string[];
   /** Creation time (epoch ms). */
   createdAt: number;
   /** Last-edit time (epoch ms). */

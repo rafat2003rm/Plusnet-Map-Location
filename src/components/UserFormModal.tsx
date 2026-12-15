@@ -10,7 +10,8 @@ import {
   type Role,
 } from '../../shared/auth';
 import type { AdminUser } from '../../shared/admin';
-import { apiFetch, describeError } from '../auth/api';
+import { describeError } from '../auth/api';
+import { createLocalUser, updateLocalUser } from '../features/auth/adminService';
 import { generateStrongPassword } from '../lib/passwordPolicy';
 import { Modal } from './Modal';
 import { PasswordInput } from './PasswordInput';
@@ -104,34 +105,23 @@ export function UserFormModal({ mode, target, currentUser, onClose, onSaved }: U
     try {
       let saved: AdminUser;
       if (mode === 'create') {
-        const data = await apiFetch<{ user: AdminUser }>('/api/admin/users', {
-          method: 'POST',
-          body: {
-            username: username.trim(),
-            displayName: displayName.trim(),
-            email: email.trim(),
-            role,
-            password,
-            ...(role === 'ADMIN' ? { permissions } : {}),
-          },
+        saved = await createLocalUser(currentUser.id, {
+          username: username.trim(),
+          displayName: displayName.trim(),
+          email: email.trim(),
+          role,
+          password,
+          ...(role === 'ADMIN' ? { permissions } : {}),
         });
-        saved = data.user;
       } else {
         if (!target) throw new Error('No user selected.');
-        const data = await apiFetch<{ user: AdminUser }>(
-          `/api/admin/users/${encodeURIComponent(target.id)}`,
-          {
-            method: 'PATCH',
-            body: {
-              username: username.trim(),
-              displayName: displayName.trim(),
-              email: email.trim(),
-              role,
-              permissions: role === 'ADMIN' ? permissions : [],
-            },
-          },
-        );
-        saved = data.user;
+        saved = await updateLocalUser(currentUser.id, target.id, {
+          username: username.trim(),
+          displayName: displayName.trim(),
+          email: email.trim(),
+          role,
+          permissions: role === 'ADMIN' ? permissions : [],
+        });
       }
       onSaved(saved);
     } catch (caught) {

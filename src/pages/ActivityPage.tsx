@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ActivityResponse } from '../../shared/admin';
 import { ActivityList } from '../components/ActivityList';
 import { AlertIcon, RefreshIcon, SearchIcon, SpinnerIcon } from '../components/icons';
-import { apiFetch, describeError } from '../auth/api';
+import { describeError } from '../auth/api';
+import { useAuth } from '../auth/AuthContext';
+import { listActivity } from '../features/auth/adminService';
 import { pluralize } from '../lib/adminFormat';
 
 const ACTION_GROUPS = [
@@ -28,6 +30,7 @@ interface Filters {
  * family and free-text search, newest entries first.
  */
 export function ActivityPage() {
+  const { user } = useAuth();
   const [filters, setFilters] = useState<Filters>({ action: '', search: '', limit: 100 });
   const [searchDraft, setSearchDraft] = useState('');
   const [entries, setEntries] = useState<ActivityResponse['entries']>([]);
@@ -41,14 +44,15 @@ export function ActivityPage() {
     if (mode === 'refresh') setIsRefreshing(true);
     else setIsLoading(true);
     setError(null);
-    const params = new URLSearchParams();
-    params.set('limit', String(current.limit));
-    if (current.action) params.set('action', current.action);
-    if (current.search) params.set('search', current.search);
     try {
-      const data = await apiFetch<ActivityResponse>(`/api/admin/activity?${params.toString()}`);
+      if (!user) throw new Error('You must be signed in to view activity.');
+      const entries = await listActivity(user.id, {
+        action: current.action || undefined,
+        search: current.search || undefined,
+        limit: current.limit,
+      });
       if (seqRef.current !== requestId) return;
-      setEntries(data.entries);
+      setEntries(entries);
     } catch (caught) {
       if (seqRef.current !== requestId) return;
       setError(describeError(caught, 'The activity log could not be loaded.'));
@@ -58,7 +62,7 @@ export function ActivityPage() {
         setIsRefreshing(false);
       }
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     void load(filters);

@@ -6,7 +6,12 @@ import { AlertIcon, KeyIcon, PencilIcon, PlusIcon, RefreshIcon, SearchIcon, Shie
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ResetPasswordModal } from '../components/ResetPasswordModal';
 import { UserFormModal } from '../components/UserFormModal';
-import { apiFetch, describeError } from '../auth/api';
+import { describeError } from '../auth/api';
+import {
+  deleteLocalUser,
+  listAdminUsers,
+  setLocalUserActive,
+} from '../features/auth/adminService';
 import { formatRelativeTime, formatTimestamp, initialsFor, permissionLabel, pluralize, roleLabel } from '../lib/adminFormat';
 import { roleBadgeClass } from '../components/navigation';
 
@@ -36,7 +41,7 @@ function permissionsSummary(target: AdminUser): string[] {
 /**
  * User directory. Accounts with `users.view` get a read-only, filterable list;
  * only Super Admins see and can use the create / edit / reset / (de)activate /
- * delete actions (the API enforces the same rules server-side).
+ * delete actions (the local admin service enforces the same rules).
  */
 export function UsersPage() {
   const { user: currentUser, refreshSession } = useAuth();
@@ -61,17 +66,15 @@ export function UsersPage() {
     if (mode === 'refresh') setIsRefreshing(true);
     else setIsLoading(true);
     setLoadError(null);
-    const params = new URLSearchParams();
-    if (current.search) params.set('search', current.search);
-    if (current.role) params.set('role', current.role);
-    if (current.status) params.set('status', current.status);
-    const query = params.toString();
     try {
-      const data = await apiFetch<{ users: AdminUser[] }>(
-        `/api/admin/users${query ? `?${query}` : ''}`,
-      );
+      if (!currentUser) throw new Error('You must be signed in to view users.');
+      const rows = await listAdminUsers(currentUser.id, {
+        search: current.search || undefined,
+        role: current.role || undefined,
+        status: current.status || undefined,
+      });
       if (seqRef.current !== requestId) return;
-      setUsers(data.users);
+      setUsers(rows);
     } catch (caught) {
       if (seqRef.current !== requestId) return;
       setLoadError(describeError(caught, 'The user list could not be loaded.'));
@@ -81,7 +84,7 @@ export function UsersPage() {
         setIsRefreshing(false);
       }
     }
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     void load(filters);
@@ -128,16 +131,14 @@ export function UsersPage() {
     const nextActive = !statusTarget.isActive;
     setIsBusy(true);
     try {
-      const data = await apiFetch<{ user: AdminUser }>(
-        `/api/admin/users/${encodeURIComponent(statusTarget.id)}/status`,
-        { method: 'POST', body: { isActive: nextActive } },
-      );
-      replaceUser(data.user);
+      if (!currentUser) throw new Error('You must be signed in to change account status.');
+      const updated = await setLocalUserActive(currentUser.id, statusTarget.id, nextActive);
+      replaceUser(updated);
       setFeedback({
         kind: 'success',
         message: nextActive
-          ? `Activated @${data.user.username}.`
-          : `Deactivated @${data.user.username} and revoked all of their sessions.`,
+          ? `Activated @${updated.username}.`
+          : `Deactivated @${updated.username} and revoked all of their sessions.`,
       });
       setStatusTarget(null);
     } catch (caught) {
@@ -153,9 +154,8 @@ export function UsersPage() {
     if (!deleteTarget) return;
     setIsBusy(true);
     try {
-      await apiFetch<void>(`/api/admin/users/${encodeURIComponent(deleteTarget.id)}`, {
-        method: 'DELETE',
-      });
+      if (!currentUser) throw new Error('You must be signed in to delete an account.');
+      await deleteLocalUser(currentUser.id, deleteTarget.id);
       setUsers((current) => current.filter((item) => item.id !== deleteTarget.id));
       setFeedback({
         kind: 'success',

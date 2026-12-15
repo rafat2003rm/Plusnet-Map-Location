@@ -17,7 +17,7 @@
 import type { SavedLocation } from '../types/location';
 import { formatCoordinate, formatSavedDate, formatSavedTime } from './format';
 
-export const CSV_HEADERS = ['SL', 'Location Name', 'Full Address', 'Latitude', 'Longitude', 'Notes', 'Saved Date', 'Saved Time'] as const;
+export const CSV_HEADERS = ['SL', 'Location Name', 'Full Address', 'Latitude', 'Longitude', 'Notes', 'Saved Date', 'Saved Time', 'Owner'] as const;
 
 /**
  * Prefix a user-controlled text value if a spreadsheet could interpret it as
@@ -54,6 +54,7 @@ function rowForRecord(record: SavedLocation, serial: number): string[] {
     escapeCsvText(record.notes),
     escapeCsvField(formatSavedDate(record.createdAt)),
     escapeCsvField(formatSavedTime(record.createdAt)),
+    escapeCsvText(record.ownerUsername ?? record.ownerDisplayName ?? record.userId ?? ''),
   ];
 }
 

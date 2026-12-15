@@ -23,6 +23,9 @@ export interface CreateSavedLocationInput {
   notes: string;
   accuracyMeters?: number;
   source?: SelectionSource;
+  favorite?: boolean;
+  category?: string;
+  tags?: string[];
 }
 
 export interface SaveLocationDraft {
@@ -108,6 +111,9 @@ export function createSavedLocation(input: CreateSavedLocationInput, now: number
       ? { accuracyMeters: input.accuracyMeters }
       : {}),
     ...(input.source ? { source: input.source } : {}),
+    favorite: input.favorite ?? false,
+    category: input.category ?? '',
+    tags: input.tags ?? [],
     createdAt: now,
     updatedAt: now,
   };

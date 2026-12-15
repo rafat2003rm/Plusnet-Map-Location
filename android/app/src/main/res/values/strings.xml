@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OneClick Location Finder</string>
+    <string name="title_activity_main">OneClick Location Finder</string>
+    <string name="package_name">com.oneclick.locationfinder</string>
+    <string name="custom_url_scheme">com.oneclick.locationfinder</string>
+</resources>

@@ -81,7 +81,7 @@ export function LoginPage() {
           setError(caught.message);
         } else if (caught.status === 0) {
           setError(caught.message);
-        } else if (caught.code === 'VALIDATION_ERROR' || caught.code === 'CSRF_FAILED') {
+        } else if (caught.code === 'VALIDATION_ERROR') {
           setError(caught.message);
         } else {
           // Generic credential failure: keep the same message for unknown
@@ -126,7 +126,7 @@ export function LoginPage() {
 
         <div className="relative max-w-md">
           <h1 className="text-3xl font-bold leading-tight tracking-tight xl:text-4xl">
-            Enterprise location notes, secured for every team.
+            Your locations, secured on your phone — works fully offline.
           </h1>
           <p className="mt-4 text-sm leading-relaxed text-blue-100/80">
             Sign in to capture coordinates, organize location notes and export them as PDF or CSV.
@@ -139,7 +139,7 @@ export function LoginPage() {
               </span>
               <span>
                 <span className="block font-semibold">Protected sessions</span>
-                <span className="text-blue-100/70">HttpOnly cookies, idle expiry and CSRF protection.</span>
+                <span className="text-blue-100/70">Local sign-in with lockout, idle auto-lock and hashed passwords.</span>
               </span>
             </li>
             <li className="flex items-start gap-3">
@@ -148,7 +148,7 @@ export function LoginPage() {
               </span>
               <span>
                 <span className="block font-semibold">Role-based access</span>
-                <span className="text-blue-100/70">Super Admin, Admin and User permissions enforced by the API.</span>
+                <span className="text-blue-100/70">Super Admin, Admin and User permissions enforced on-device.</span>
               </span>
             </li>
             <li className="flex items-start gap-3">

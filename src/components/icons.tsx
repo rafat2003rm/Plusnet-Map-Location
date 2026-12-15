@@ -23,6 +23,24 @@ export function PinIcon(props: IconProps) {
   );
 }
 
+/** Home / dashboard landing icon. */
+export function HomeIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-6h5v6" />
+    </svg>
+  );
+}
+
+/** Star for favourite locations. */
+export function StarIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path strokeLinejoin="round" d="m12 3.5 2.47 5.27 5.8.7-4.25 4 1.12 5.73L12 16.4l-5.14 2.8L8 13.47 3.73 9.47l5.8-.7L12 3.5Z" />
+    </svg>
+  );
+}
+
 /** Crosshair / "my location" target. */
 export function CrosshairIcon(props: IconProps) {
   return (

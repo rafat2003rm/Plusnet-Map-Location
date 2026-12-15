@@ -11,7 +11,7 @@ import { roleBadgeClass } from '../components/navigation';
  * details and the voluntary password-change form.
  */
 export function ProfilePage() {
-  const { user, session, logout } = useAuth();
+  const { user, session, logout, lockNow } = useAuth();
   const [passwordChanged, setPasswordChanged] = useState(false);
   const [formVersion, setFormVersion] = useState(0);
 
@@ -151,7 +151,7 @@ export function ProfilePage() {
             </span>
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">This session</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Server-enforced expiry</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Enforced locally on this device (auto-locks when idle)</p>
             </div>
           </div>
           {session ? (
@@ -180,12 +180,23 @@ export function ProfilePage() {
           )}
           <button
             type="button"
+            onClick={() => void lockNow()}
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-amber-900/60 dark:hover:bg-amber-950/30 dark:hover:text-amber-300"
+          >
+            <LockIcon className="h-4 w-4" />
+            Lock now (ends this session)
+          </button>
+          <button
+            type="button"
             onClick={() => void logout()}
-            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-rose-900 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+            className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-rose-900 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
           >
             <LockIcon className="h-4 w-4" />
             Sign out of this device
           </button>
+          <p className="mt-3 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+            Settings: theme persists on this device. Interface and notes support Bangla (বাংলা) and English text. Keep a backup — uninstalling the app removes its local database.
+          </p>
         </section>
 
         {/* Permissions */}

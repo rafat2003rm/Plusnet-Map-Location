@@ -12,7 +12,9 @@ import {
   SpinnerIcon,
   UsersIcon,
 } from '../components/icons';
-import { apiFetch, describeError } from '../auth/api';
+import { describeError } from '../auth/api';
+import { useAuth } from '../auth/AuthContext';
+import { getDashboardData } from '../features/auth/adminService';
 import { formatRelativeTime, formatTimestamp, formatUptime, pluralize } from '../lib/adminFormat';
 
 const cardClass =
@@ -73,6 +75,7 @@ function StatCard({
  * hashes, sessions or secrets; this view renders only aggregate/summary data.
  */
 export function DashboardPage() {
+  const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +86,8 @@ export function DashboardPage() {
     else setIsRefreshing(true);
     setError(null);
     try {
-      const result = await apiFetch<DashboardData>('/api/admin/dashboard');
+      if (!user) throw new Error('You must be signed in to view the dashboard.');
+      const result = await getDashboardData(user.id);
       setData(result);
     } catch (caught) {
       setError(describeError(caught, 'The dashboard could not be loaded.'));
@@ -91,7 +95,7 @@ export function DashboardPage() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     void load('initial');
@@ -255,7 +259,7 @@ export function DashboardPage() {
                 <h2 id="system-health-heading" className="text-sm font-bold text-slate-900 dark:text-white">
                   System health
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Live API and database status</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">On-device database status (no server)</p>
               </div>
             </div>
             <span
@@ -285,7 +289,7 @@ export function DashboardPage() {
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-3 dark:border-slate-800 dark:bg-slate-800/40">
               <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Runtime</dt>
               <dd className="mt-1 break-words text-sm font-bold text-slate-800 dark:text-slate-100">
-                Node {systemHealth.nodeVersion}
+                {systemHealth.nodeVersion}
               </dd>
               <dd className="text-[11px] text-slate-500 dark:text-slate-400">
                 {systemHealth.environment} · {systemHealth.memoryUsageMb} MB memory

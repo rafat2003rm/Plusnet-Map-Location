@@ -4,20 +4,23 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import type { AuthResponse, Permission, PublicUser, SessionInfo } from '../../shared/auth';
+import type { Permission, PublicUser, SessionInfo } from '../../shared/auth';
 import { hasPermission as sharedHasPermission } from '../../shared/auth';
 import {
-  ApiError,
-  UNAUTHORIZED_EVENT,
-  apiFetch,
-  isApiError,
-  setStoredCsrfToken,
-} from './api';
+  bootstrapLocalAuth,
+  changeOwnPassword,
+  createFirstSuperAdmin,
+  login as loginService,
+  logoutCurrentSession,
+  restoreSession,
+  type AuthServiceResult,
+} from '../features/auth/authService';
 
-export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
+export type AuthStatus = 'loading' | 'needs-setup' | 'authenticated' | 'unauthenticated';
 
 interface AuthState {
   status: AuthStatus;
@@ -37,13 +40,16 @@ export interface AuthContextValue {
   status: AuthStatus;
   user: PublicUser | null;
   session: SessionInfo | null;
-  /** Informational banner for the login page (e.g. session expired). */
   notice: string | null;
-  /** Set when the initial /auth/me call could not reach the server. */
   bootError: string | null;
+  /** True when no account exists yet and first-run Super Admin setup is required. */
+  needsSetup: boolean;
   login: (input: LoginInput) => Promise<PublicUser>;
   logout: () => Promise<void>;
+  /** Lock the app immediately (ends the local session). */
+  lockNow: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<PublicUser>;
+  createSuperAdmin: (input: { username: string; displayName: string; email?: string; password: string }) => Promise<PublicUser>;
   refreshSession: () => Promise<void>;
   clearNotice: () => void;
   can: (permission: Permission) => boolean;
@@ -57,6 +63,12 @@ const UNAUTHENTICATED: Omit<AuthState, 'notice' | 'bootError'> = {
   session: null,
 };
 
+/**
+ * Local authentication provider. On boot it initialises IndexedDB (seeding
+ * the dev admin only in dev/test builds), restores any live session and
+ * computes idle-lock deadlines. There is no server to contact, so boot
+ * never fails because of the network.
+ */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     status: 'loading',
@@ -65,201 +77,117 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     notice: null,
     bootError: null,
   });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const applyResult = useCallback((result: AuthServiceResult) => {
+    setState({ status: 'authenticated', user: result.user, session: result.session, notice: null, bootError: null });
+  }, []);
 
   const refreshSession = useCallback(async () => {
     try {
-      const data = await apiFetch<AuthResponse>('/api/auth/me', {
-        suppressUnauthorizedEvent: true,
-      });
-      setStoredCsrfToken(data.session.csrfToken);
-      setState((current) => ({
-        ...current,
-        status: 'authenticated',
-        user: data.user,
-        session: data.session,
-        bootError: null,
-      }));
-    } catch (error) {
-      if (isApiError(error) && error.status === 401) {
-        setStoredCsrfToken(null);
-        setState((current) => ({
-          ...UNAUTHENTICATED,
-          notice:
-            current.status === 'authenticated'
-              ? 'Your session has expired. Please sign in again.'
-              : current.notice,
-          bootError: null,
-        }));
+      const result = await restoreSession();
+      if (result) {
+        applyResult(result);
+      } else if (stateRef.current.status === 'authenticated') {
+        setState({ ...UNAUTHENTICATED, notice: 'Your session has expired or was locked. Please sign in again.', bootError: null });
       }
-      // Network errors keep the current state; the next request revalidates.
+    } catch {
+      /* keep current state; next interaction revalidates */
     }
-  }, []);
+  }, [applyResult]);
 
-  // Initial session check.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const data = await apiFetch<AuthResponse>('/api/auth/me', {
-          suppressUnauthorizedEvent: true,
-        });
+        const { needsSetup } = await bootstrapLocalAuth();
         if (cancelled) return;
-        setStoredCsrfToken(data.session.csrfToken);
-        setState({
-          status: 'authenticated',
-          user: data.user,
-          session: data.session,
-          notice: null,
-          bootError: null,
-        });
+        if (needsSetup) {
+          setState({ status: 'needs-setup', user: null, session: null, notice: null, bootError: null });
+          return;
+        }
+        const restored = await restoreSession();
+        if (cancelled) return;
+        if (restored) applyResult(restored);
+        else setState({ ...UNAUTHENTICATED, notice: null, bootError: null });
       } catch (error) {
         if (cancelled) return;
-        const unreachable = isApiError(error) && error.status === 0;
         setState({
           ...UNAUTHENTICATED,
           notice: null,
-          bootError: unreachable
-            ? 'Unable to reach the server. Make sure the API is running, then refresh the page.'
-            : null,
+          bootError: error instanceof Error ? `Local storage could not be opened: ${error.message}` : 'Local storage could not be opened.',
         });
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    return () => { cancelled = true; };
+  }, [applyResult]);
 
-  // Any API call that receives a 401 broadcasts this event.
-  useEffect(() => {
-    const onUnauthorized = () => {
-      setStoredCsrfToken(null);
-      setState((current) => {
-        if (current.status === 'unauthenticated') return current;
-        return {
-          ...UNAUTHENTICATED,
-          notice:
-            current.status === 'authenticated'
-              ? 'Your session has expired. Please sign in again.'
-              : current.notice,
-          bootError: null,
-        };
-      });
-    };
-    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-  }, []);
-
-  // Revalidate when the tab becomes visible again (catches server-side expiry).
+  // Refresh (and extend idle expiry) when the app becomes visible again;
+  // restoreSession drops the session if the idle deadline already passed.
   useEffect(() => {
     if (state.status !== 'authenticated') return undefined;
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') void refreshSession();
-    };
+    const onVisibility = () => { if (document.visibilityState === 'visible') void refreshSession(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [state.status, refreshSession]);
 
-  // Proactively revalidate at the session's absolute or idle deadline.
+  // Auto-lock at the idle/absolute deadline.
   useEffect(() => {
     if (state.status !== 'authenticated' || !state.session) return undefined;
     const deadline = Math.min(state.session.expiresAt, state.session.idleExpiresAt);
     const delay = Math.max(500, Math.min(deadline - Date.now() + 250, 2_147_483_647));
-    const timer = window.setTimeout(() => {
-      void refreshSession();
-    }, delay);
+    const timer = window.setTimeout(() => { void refreshSession(); }, delay);
     return () => window.clearTimeout(timer);
   }, [state.status, state.session, refreshSession]);
 
   const login = useCallback(async (input: LoginInput): Promise<PublicUser> => {
-    const data = await apiFetch<AuthResponse>('/api/auth/login', {
-      method: 'POST',
-      body: input,
-      suppressUnauthorizedEvent: true,
-    });
-    setStoredCsrfToken(data.session.csrfToken);
-    setState({
-      status: 'authenticated',
-      user: data.user,
-      session: data.session,
-      notice: null,
-      bootError: null,
-    });
-    return data.user;
-  }, []);
+    const result = await loginService(input);
+    applyResult(result);
+    return result.user;
+  }, [applyResult]);
 
   const logout = useCallback(async (): Promise<void> => {
-    try {
-      await apiFetch<void>('/api/auth/logout', {
-        method: 'POST',
-        suppressUnauthorizedEvent: true,
-      });
-    } catch (error) {
-      // Even if the server cannot be reached, clear local auth state. A 401
-      // means the session was already gone.
-      if (!(error instanceof ApiError)) throw error;
-    } finally {
-      setStoredCsrfToken(null);
-      setState({ ...UNAUTHENTICATED, notice: null, bootError: null });
-    }
+    try { await logoutCurrentSession(); } catch { /* local state still clears below */ }
+    setState({ ...UNAUTHENTICATED, notice: null, bootError: null });
   }, []);
 
-  const changePassword = useCallback(
-    async (currentPassword: string, newPassword: string): Promise<PublicUser> => {
-      const data = await apiFetch<AuthResponse>('/api/auth/change-password', {
-        method: 'POST',
-        body: { currentPassword, newPassword },
-        suppressUnauthorizedEvent: true,
-      });
-      setStoredCsrfToken(data.session.csrfToken);
-      setState({
-        status: 'authenticated',
-        user: data.user,
-        session: data.session,
-        notice: null,
-        bootError: null,
-      });
-      return data.user;
-    },
-    [],
-  );
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string): Promise<PublicUser> => {
+    const userId = stateRef.current.user?.id;
+    if (!userId) throw new Error('You must be signed in to change your password.');
+    const result = await changeOwnPassword(userId, currentPassword, newPassword);
+    applyResult(result);
+    return result.user;
+  }, [applyResult]);
+
+  const createSuperAdmin = useCallback(async (input: { username: string; displayName: string; email?: string; password: string }): Promise<PublicUser> => {
+    const result = await createFirstSuperAdmin(input);
+    applyResult(result);
+    return result.user;
+  }, [applyResult]);
 
   const clearNotice = useCallback(() => {
     setState((current) => (current.notice ? { ...current, notice: null } : current));
   }, []);
 
-  const can = useCallback(
-    (permission: Permission) => sharedHasPermission(state.user, permission),
-    [state.user],
-  );
+  const can = useCallback((permission: Permission) => sharedHasPermission(state.user, permission), [state.user]);
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      status: state.status,
-      user: state.user,
-      session: state.session,
-      notice: state.notice,
-      bootError: state.bootError,
-      login,
-      logout,
-      changePassword,
-      refreshSession,
-      clearNotice,
-      can,
-    }),
-    [
-      state.status,
-      state.user,
-      state.session,
-      state.notice,
-      state.bootError,
-      login,
-      logout,
-      changePassword,
-      refreshSession,
-      clearNotice,
-      can,
-    ],
-  );
+  const value = useMemo<AuthContextValue>(() => ({
+    status: state.status,
+    user: state.user,
+    session: state.session,
+    notice: state.notice,
+    bootError: state.bootError,
+    needsSetup: state.status === 'needs-setup',
+    login,
+    logout,
+    lockNow: logout,
+    changePassword,
+    createSuperAdmin,
+    refreshSession,
+    clearNotice,
+    can,
+  }), [state, login, logout, changePassword, createSuperAdmin, refreshSession, clearNotice, can]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

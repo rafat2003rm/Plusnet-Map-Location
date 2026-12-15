@@ -76,6 +76,9 @@ describe('EditLocationModal', () => {
         title: 'HQ Dhaka',
         address: 'Road 7, Dhaka',
         notes: 'বাংলা নোট',
+        favorite: false,
+        category: '',
+        tags: [],
       }),
     );
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
