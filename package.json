@@ -1,0 +1,50 @@
+{
+  "name": "oneclick-location-finder",
+  "private": true,
+  "version": "1.0.0",
+  "description": "OneClick Location Finder — click anywhere on Google Maps to instantly get exact latitude, longitude and address.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "node node_modules/vite/bin/vite.js",
+    "dev:server": "node scripts/dev-server.mjs",
+    "build:client": "node node_modules/typescript/bin/tsc -b && node node_modules/vite/bin/vite.js build",
+    "build:server": "node node_modules/typescript/bin/tsc -p server/tsconfig.json",
+    "build": "npm run build:client && npm run build:server",
+    "start": "node dist-server/server/index.js",
+    "preview": "vite preview",
+    "typecheck": "node node_modules/typescript/bin/tsc -b && node node_modules/typescript/bin/tsc -p server/tsconfig.json --noEmit && node node_modules/typescript/bin/tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@googlemaps/js-api-loader": "^1.16.8",
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "helmet": "^8.1.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "overrides": {
+    "rollup": "4.60.0"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/express": "^5.0.5",
+    "@types/google.maps": "^3.58.1",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "^10.4.21",
+    "jsdom": "^29.1.1",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.11"
+  }
+}
