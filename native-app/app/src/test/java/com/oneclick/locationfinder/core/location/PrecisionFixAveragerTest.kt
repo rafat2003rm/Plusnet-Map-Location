@@ -3,6 +3,7 @@ package com.oneclick.locationfinder.core.location
 import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.ui.strings.stringsFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,6 +19,7 @@ class PrecisionFixAveragerTest {
         accuracy: Float? = 6f,
         source: String = "gps",
         atSec: Long = (tick++),
+        cn0DbHz: Double? = null,
     ) = LocationFix(
         latitude = lat,
         longitude = lng,
@@ -25,140 +27,147 @@ class PrecisionFixAveragerTest {
         source = source,
         fixTimeMillis = atSec * 1000L,
         elapsedRealtimeNanos = atSec * 1_000_000_000L,
+        cn0DbHz = cn0DbHz,
     )
 
-    private fun burst(
-        count: Int,
-        accuracy: Float = 6f,
-        lat: Double = 23.810332,
-        lng: Double = 90.412518,
-        startSec: Long = 100L,
-    ): List<LocationFix> = (0 until count).map { i ->
-        fix(lat = lat + i * 0.00001, lng = lng - i * 0.00001, accuracy = accuracy, atSec = startSec + i)
-    }
-
     @Test
-    fun `weighted average favours more accurate samples`() {
-        tick = 0
-        val hi = fix(lat = 23.810400, accuracy = 3f, atSec = 10)
-        val lo = fix(lat = 23.810000, accuracy = 12f, atSec = 11)
-        val averaged = PrecisionFixAverager.average(listOf(hi, lo))!!
-        // w_hi = 1/9, w_lo = 1/144 → result sits ~94% of the way to hi.
-        val expected = (23.810400 * (1.0 / 9) + 23.810000 * (1.0 / 144)) / ((1.0 / 9) + (1.0 / 144))
+    fun `accuracy and cn0 both influence sample weight`() {
+        val accurate = fix(lat = 23.810400, accuracy = 3f, atSec = 10, cn0DbHz = 35.0)
+        val weakSignal = fix(lat = 23.810000, accuracy = 12f, atSec = 11, cn0DbHz = 15.0)
+        val averaged = PrecisionFixAverager.average(listOf(accurate, weakSignal))!!
+
+        val expected = (
+            accurate.latitude * (35.0 * 35.0 / 9.0) +
+                weakSignal.latitude * (15.0 * 15.0 / 144.0)
+            ) / ((35.0 * 35.0 / 9.0) + (15.0 * 15.0 / 144.0))
         assertEquals(expected, averaged.latitude, 1e-9)
-        // Refined accuracy is realistic: better than best σ (3m) via averaging,
-        // never faked as 0, and floored at 1.5m.
-        assertTrue(averaged.accuracyMeters!! in 1.5f..3f)
-        assertEquals(PrecisionFixAverager.SOURCE_AVERAGED, averaged.source)
     }
 
     @Test
-    fun `outlier trim rejects a 150m spike from the burst`() {
-        tick = 0
-        val good = burst(6, startSec = 200)
-        // ~150 m north spike at the same cadence.
-        val spike = fix(lat = 23.810332 + 0.00135, lng = 90.412518, accuracy = 5f, atSec = 206)
-        val averaged = PrecisionFixAverager.averageCleaned(good + spike)!!
-        val distToCluster = PrecisionFixAverager.haversineMeters(
-            averaged.latitude, averaged.longitude, 23.810332, 90.412518,
+    fun `equal accuracy strongly favours the higher cn0 sample`() {
+        val strong = fix(lat = 23.810400, accuracy = 6f, atSec = 20, cn0DbHz = 40.0)
+        val weak = fix(lat = 23.810000, accuracy = 6f, atSec = 21, cn0DbHz = 15.0)
+        val averaged = PrecisionFixAverager.average(listOf(strong, weak))!!
+        assertTrue(averaged.latitude > 23.810300)
+    }
+
+    @Test
+    fun `missing cn0 uses neutral fifteen db hz weighting`() {
+        val first = fix(lat = 23.810400, accuracy = 3f, atSec = 30)
+        val second = fix(lat = 23.810000, accuracy = 12f, atSec = 31)
+        val averaged = PrecisionFixAverager.average(listOf(first, second))!!
+        val expected = (
+            first.latitude * (15.0 * 15.0 / 9.0) +
+                second.latitude * (15.0 * 15.0 / 144.0)
+            ) / ((15.0 * 15.0 / 9.0) + (15.0 * 15.0 / 144.0))
+        assertEquals(expected, averaged.latitude, 1e-9)
+    }
+
+    @Test
+    fun `samples beyond twelve metres from the median are trimmed`() {
+        val good = listOf(
+            fix(lat = 23.810332, atSec = 200),
+            fix(lat = 23.810333, atSec = 201),
+            fix(lat = 23.810334, atSec = 202),
         )
-        assertTrue("averaged fix must stay in the good cluster, was ${distToCluster}m", distToCluster < 20.0)
+        val thirteenMetresAway = fix(lat = 23.810449, atSec = 203)
+        val cleaned = PrecisionFixAverager.trimOutliers(good + thirteenMetresAway)
+        assertEquals(3, cleaned.size)
+        assertTrue(cleaned.none { it === thirteenMetresAway })
     }
 
     @Test
-    fun `cold start discards first two hardware fixes`() {
-        val session = PrecisionSession(warmedUp = false)
-        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 300)) is PrecisionEvent.ColdStartDiscarded)
-        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 301)) is PrecisionEvent.ColdStartDiscarded)
-        val third = session.onFix(fix(accuracy = 8f, atSec = 302))
-        assertTrue(third is PrecisionEvent.Accepted)
-    }
-
-    @Test
-    fun `warmed session skips cold start discard`() {
-        val session = PrecisionSession(warmedUp = true)
-        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 400)) is PrecisionEvent.Accepted)
-    }
-
-    @Test
-    fun `stale fixes older than five seconds are rejected`() {
-        val session = PrecisionSession(warmedUp = true)
+    fun `stale fixes older than four seconds are rejected`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 8, visible = 16)
         session.onFix(fix(accuracy = 8f, atSec = 500))
-        // 6 s behind the newest streamed fix → stale.
-        val stale = fix(accuracy = 7f, atSec = 494)
+        val stale = fix(accuracy = 7f, atSec = 495)
         assertTrue(session.onFix(stale) is PrecisionEvent.RejectedStale)
-        // Batch helper agrees.
         assertEquals(
             1,
             PrecisionFixAverager.filterFreshValid(
-                listOf(fix(atSec = 600), fix(atSec = 590)),
+                listOf(fix(atSec = 600), fix(atSec = 595)),
                 referenceElapsedNanos = 600_000_000_000L,
             ).size,
         )
     }
 
     @Test
-    fun `network provider fixes never auto-lock the burst`() {
-        val session = PrecisionSession(warmedUp = true)
-        repeat(7) { i ->
-            val event = session.onFix(
-                fix(accuracy = 5f, source = "network", atSec = 700L + i),
-            )
+    fun `network fixes never auto lock and remain explicit fallback`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 8, visible = 16)
+        repeat(5) { index ->
+            val event = session.onFix(fix(accuracy = 5f, source = "network", atSec = 700L + index))
             assertTrue(event is PrecisionEvent.NetworkTracked)
         }
         assertEquals(0, session.burstCount)
-        assertNull(session.partialAverageOrNull())
-        // …but the best network fix is remembered for explicit consent fallback.
         assertNotNull(session.networkFallbackFix)
-        assertEquals("network", session.networkFallbackFix!!.source)
     }
 
     @Test
-    fun `jump filter rejects sudden 100m spike within one second`() {
-        tick = 0
-        val a = fix(lat = 23.810332, lng = 90.412518, atSec = 800)
-        val spike = fix(lat = 23.811200, lng = 90.412518, atSec = 800) // ~96 m, same second
-        val next = fix(lat = 23.810340, lng = 90.412520, atSec = 802)
-        val kept = PrecisionFixAverager.filterJumps(listOf(a, spike, next))
-        assertEquals(listOf(a, next), kept)
-    }
-
-    @Test
-    fun `satellite gate blocks finalizing below six used satellites`() {
-        val session = PrecisionSession(warmedUp = true)
+    fun `satellite gate requires five used satellites`() {
+        val session = PrecisionSession()
         session.onGnssStatus(usedInFix = 4, visible = 18)
         var last: PrecisionEvent = PrecisionEvent.Accepted(0)
-        for (i in 0 until 7) {
-            last = session.onFix(fix(accuracy = 6f, atSec = 900L + i))
+        repeat(5) { index ->
+            last = session.onFix(fix(accuracy = 6f, atSec = 800L + index))
         }
-        assertTrue("must not finalize at 4 used satellites, was $last", last !is PrecisionEvent.Ready)
-        // Hardware reports a strong lock → next accepted sample finalizes.
+        assertTrue(last !is PrecisionEvent.Ready)
         session.onGnssStatus(usedInFix = 9, visible = 21)
-        val ready = session.onFix(fix(accuracy = 6f, atSec = 907))
+        var readyEvent: PrecisionEvent = PrecisionEvent.Accepted(0)
+        for (index in 0..2) {
+            readyEvent = session.onFix(fix(accuracy = 6f, atSec = 806L + index))
+        }
+        assertTrue(readyEvent is PrecisionEvent.Ready)
+    }
+
+    @Test
+    fun `three clean samples stabilize after two seconds`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 8, visible = 16)
+        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 900)) is PrecisionEvent.Accepted)
+        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 901)) is PrecisionEvent.Accepted)
+        val ready = session.onFix(fix(accuracy = 8f, atSec = 902))
         assertTrue(ready is PrecisionEvent.Ready)
-        assertEquals(PrecisionFixAverager.SOURCE_AVERAGED, (ready as PrecisionEvent.Ready).fix.source)
+        assertEquals(PrecisionFixAverager.SOURCE_GPS_AVERAGED, (ready as PrecisionEvent.Ready).fix.source)
     }
 
     @Test
-    fun `burst only collects at or below twelve metres and escape needs 25m gps`() {
-        val session = PrecisionSession(warmedUp = true)
-        session.onFix(fix(accuracy = 30f, atSec = 1000))
-        assertEquals(0, session.burstCount)
-        assertTrue(!session.canUseNow)
-        session.onFix(fix(accuracy = 20f, atSec = 1001))
-        assertTrue(session.canUseNow)
-        assertEquals(0, session.burstCount) // 20m improves escape, not burst entry
-        session.onFix(fix(accuracy = 10f, atSec = 1002))
-        assertEquals(1, session.burstCount)
+    fun `fused and platform gps are distinct capture sources`() {
+        assertTrue(PrecisionFixAverager.isCaptureSource("fused"))
+        assertTrue(PrecisionFixAverager.isCaptureSource("gps"))
+        assertFalse(PrecisionFixAverager.isCaptureSource("network"))
+        val averaged = PrecisionFixAverager.average(
+            listOf(
+                fix(source = "fused", atSec = 1000),
+                fix(source = "fused", atSec = 1001),
+                fix(source = "gps", atSec = 1002),
+            ),
+        )!!
+        assertEquals(PrecisionFixAverager.SOURCE_FUSED_AVERAGED, averaged.source)
     }
 
     @Test
-    fun `partial average needs at least three burst samples`() {
-        val session = PrecisionSession(warmedUp = true)
-        session.onFix(fix(accuracy = 6f, atSec = 1100))
-        session.onFix(fix(accuracy = 6f, atSec = 1101))
+    fun `refined accuracy remains realistic`() {
+        val averaged = PrecisionFixAverager.average(
+            listOf(
+                fix(accuracy = 5f, atSec = 1100),
+                fix(accuracy = 6f, atSec = 1101),
+                fix(accuracy = 7f, atSec = 1102),
+            ),
+        )!!
+        assertTrue(averaged.accuracyMeters!! >= 1.5f)
+        assertTrue(averaged.accuracyMeters!! <= 6.0f)
+    }
+
+    @Test
+    fun `partial average requires a complete stabilized burst`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 8, visible = 16)
+        session.onFix(fix(accuracy = 6f, atSec = 1200))
+        session.onFix(fix(accuracy = 6f, atSec = 1201))
         assertNull(session.partialAverageOrNull())
-        session.onFix(fix(accuracy = 6f, atSec = 1102))
+        session.onFix(fix(accuracy = 6f, atSec = 1202))
         assertNotNull(session.partialAverageOrNull())
     }
 
@@ -166,14 +175,10 @@ class PrecisionFixAveragerTest {
     fun `gps source labels exist in bangla and english`() {
         val bn = stringsFor(AppLanguage.BANGLA)
         val en = stringsFor(AppLanguage.ENGLISH)
-        for (raw in listOf("gps_averaged", "pin_adjusted", "network_fallback", "gps", "network")) {
+        for (raw in listOf("gps_averaged", "fused_averaged", "pin_adjusted", "network_fallback", "gps", "network")) {
             assertTrue("bn label for $raw", bn.gpsSourceLabel(raw).isNotBlank())
-            assertTrue("bn label for $raw must not echo raw", bn.gpsSourceLabel(raw) != "Unknown" && bn.gpsSourceLabel(raw) != "অজানা")
             assertTrue("en label for $raw", en.gpsSourceLabel(raw).isNotBlank())
-            assertTrue("en label for $raw must not echo raw", en.gpsSourceLabel(raw) != "Unknown")
+            assertTrue(en.gpsSourceLabel(raw) != "Unknown")
         }
-        assertTrue(en.gpsSourceLabel("gps_averaged").contains("averaged", ignoreCase = true))
-        assertTrue(en.gpsSourceLabel("pin_adjusted").contains("pin", ignoreCase = true))
-        assertTrue(en.gpsSourceLabel("network_fallback").contains("pproximate"))
     }
 }

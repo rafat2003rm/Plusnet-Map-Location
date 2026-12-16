@@ -18,10 +18,11 @@
   update channel (public `version.json` + signed APK GETs — no personal
   data is ever sent). GPS capture, database CRUD, PDF/CSV and backup work
   fully offline.
-- **No tracking.** Location is requested only when the user taps Capture
-  Location or Locate-me. There is no background location permission, no
-  foreground service, and no continuous tracking. Location updates are
-  unregistered as soon as a fix is accepted or the user cancels.
+- **No tracking.** Location is requested when the user taps Capture
+  Location or Locate-me. Foreground pre-warm may run only on Home/Map while
+  the activity is resumed. There is no background location permission, no
+  foreground service, and no continuous background tracking. All updates are
+  unregistered on pause, completion or cancellation.
 
 ## Permissions
 
@@ -53,8 +54,10 @@ GPS off → dialog shortcut to Location Settings. Nothing is fabricated.
 
 ## Updates & release signing
 
-- No Maps API key exists any more: tiles are OpenStreetMap via
-  OpenFreeMap/MapLibre (no key, no billing, no Google dependency).
+- The default map needs no Maps API key: tiles are OpenStreetMap via
+  OpenFreeMap/MapLibre (no key, no billing). An optional native Google Maps
+  key may be supplied outside Git and is never committed; Google Cloud key
+  restrictions remain the operator's responsibility.
 - Test builds are signed with the standard Android Debug certificate
   (v3.1.0 signer SHA-256 `51:18:0C:11:…:EE:B5` — full value in
   `../RELEASE_GUIDE.md`), so same-signer test upgrades verify.

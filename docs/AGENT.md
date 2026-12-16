@@ -5,21 +5,23 @@
 > native-app rules; where anything here conflicts with `../AGENT.md` or the
 > other root docs (`ARCHITECTURE.md`, `RELEASE_GUIDE.md`,
 > `SECURITY_PRIVACY.md`, `TESTING_QA.md`, `CHANGELOG.md`), the root docs win.
-> This mirror previously described v3.0.0 (Google Maps SDK / Fused
-> location); that stack was replaced in v3.1.0 and must not be revived.
+> This mirror previously described v3.0.0. The v3.2.8 release restores
+> optional fused location and native Google Maps only behind non-committed
+> build-time configuration; the keyless MapLibre path remains canonical.
 
 ## Product in one paragraph
 
 Plusweb Location (`com.oneclick.locationfinder`, current native line
-v3.2.3 / versionCode 7) is a single-owner, offline-first native Android app
+v3.2.8 / versionCode 12) is a single-owner, offline-first native Android app
 (Kotlin + Jetpack Compose + Material 3, Room/SQLite). One tap captures the
 real GPS position; the coordinate is written to Room **before** the name
 sheet opens (draft-first — dismissing/crashing never loses a capture);
-marking permanent OpenStreetMap markers via MapLibre/OpenFreeMap (no API
-key, no Google dependency); platform `LocationManager` GPS (works offline,
-no Play Services); native PDF + hand-rolled CSV export; JSON backup
-(optional PBKDF2/AES-GCM encryption) with validated, duplicate-skipping
-import incl. legacy v2 web backups. Bangla-default UI, English toggle.
+marking permanent OpenStreetMap markers via MapLibre/OpenFreeMap by default
+(no API key), with an optional native Google Maps engine; optional fused
+location with platform `LocationManager` GPS fallback; native PDF + hand-rolled
+CSV export; JSON backup (optional PBKDF2/AES-GCM encryption) with validated,
+duplicate-skipping import incl. legacy v2 web backups. English-default UI,
+Bangla toggle.
 No backend, accounts, telemetry or sync — ever. The update channel
 (`../version.json` + GitHub Releases, `core/update/`) is the only remote
 surface besides map tiles and explicit-tap address lookup, and it carries

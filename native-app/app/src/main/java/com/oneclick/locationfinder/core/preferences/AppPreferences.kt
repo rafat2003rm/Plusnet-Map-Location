@@ -3,7 +3,7 @@ package com.oneclick.locationfinder.core.preferences
 import android.content.Context
 import android.content.SharedPreferences
 
-/** UI language. Bangla is the product default; English is one tap away. */
+/** UI language. English is the fresh-install default; Bangla is one tap away. */
 enum class AppLanguage(val code: String) {
     BANGLA("bn"),
     ENGLISH("en"),
@@ -11,17 +11,14 @@ enum class AppLanguage(val code: String) {
 
     companion object {
         fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code == code } ?: BANGLA
+            entries.firstOrNull { it.code == code } ?: ENGLISH
     }
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/**
- * Embedded-map basemap (v3.2.4). Dark Street is not stored: it is derived
- * automatically from the active theme while [STREET] is selected.
- */
-enum class MapLayerMode { STREET, SATELLITE }
+/** Embedded-map basemap selected explicitly in the floating Layers switcher. */
+enum class MapLayerMode { STREET, SATELLITE, DARK }
 
 /**
  * Tiny SharedPreferences-backed settings store (language/theme). Record data
@@ -32,7 +29,7 @@ class AppPreferences(context: Context) {
         context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
 
     var language: AppLanguage
-        get() = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.BANGLA.code))
+        get() = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.code))
         set(value) {
             prefs.edit().putString(KEY_LANGUAGE, value.code).apply()
         }
@@ -56,7 +53,7 @@ class AppPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_FAST_GPS_PREWARM, value).apply()
         }
 
-    /** Persisted map layer choice (Street / Satellite Hybrid). */
+    /** Persisted map layer choice (Street / Satellite Hybrid / Dark Street). */
     var mapLayerMode: MapLayerMode
         get() = runCatching {
             MapLayerMode.valueOf(

@@ -14,9 +14,10 @@ offline-first native Android app for one-tap customer GPS capture. A field
 worker taps **Capture Location**, the GPS coordinate is saved instantly
 (draft-first, before any name is typed), the worker adds the customer name,
 and at day's end everything exports to professional **PDF/CSV** or an
-optional encrypted **backup**. An embedded OpenStreetMap (MapLibre +
-OpenFreeMap, no API key) shows permanent markers; navigation uses standard
-`geo:` intents into whatever maps app the user has.
+optional encrypted **backup**. The default embedded map is OpenStreetMap
+(MapLibre + OpenFreeMap, no API key); an optional native Google Maps engine
+can be enabled at build time with a non-committed key. Navigation uses
+standard `geo:` intents into whatever maps app the user has.
 
 **Core principle — THE PHONE IS THE SERVER, DATABASE AND PRIMARY
 ENVIRONMENT.** There is no runtime backend, no cloud database, no accounts,
@@ -32,7 +33,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.7 (`versionCode 11`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.8 (`versionCode 12`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -52,7 +53,9 @@ native, 3 = v3.1.0 native (MapLibre/OSM, debug-signed test APK), 4 = v3.2.0
 averaging + foreground pre-warm, Satellite Pin-Adjust for drafts),
 10 = v3.2.6 (same features; CI then exposed a `.gitignore` `data/` rule
 swallowing `core/data/` sources since the native rewrite),
-11 = v3.2.7 (both CI root causes fixed — first public production release).
+11 = v3.2.7 (both CI root causes fixed — first public production release),
+12 = v3.2.8 (hybrid Fused + C/N0 GNSS precision, high-contrast/optional
+Google map engines, English default, TextureView transition hardening).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -60,9 +63,10 @@ internals (package id, DB name, repo, asset filename, backup id) did not.
 ## 2. Technology stack (pinned — do not swap casually)
 
 Native app (`native-app/`): Kotlin 1.9.24, Jetpack Compose (BOM 2024.06.00)
-+ Material 3, Room 2.6.1 (KSP), platform `LocationManager` GPS (no Play
-Services, no Google dependency), MapLibre Native 11.x rendering OpenStreetMap
-vector tiles from OpenFreeMap (no key, no billing), Android `PdfDocument`
++ Material 3, Room 2.6.1 (KSP), optional Google Play Services fused location
+with platform `LocationManager` GPS fallback, MapLibre Native 11.x rendering
+OpenStreetMap vector tiles from OpenFreeMap (no key, no billing), optional
+Google Maps Compose behind a non-committed build-time key, Android `PdfDocument`
 PDF, hand-rolled CSV writer, pure-Kotlin `MiniJson` JSON, JUnit 4 JVM tests.
 Toolchain: JDK 17, Android SDK 34, Gradle 8.2.1 wrapper, AGP 8.2.1.
 No new dependency without justification (bundle size on low-end phones is a
@@ -114,8 +118,9 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`) *before*
   the name sheet appears. Dismissing the sheet, a crash or a restart keeps
   the coordinate. Coordinates are never fabricated, never (0,0), and never
-  changed by edits. Location is requested only on an explicit Capture tap;
-  no background/continuous tracking.
+  changed by edits. A capture request begins only on an explicit Capture tap.
+  Foreground pre-warm may run only on Home/Map between ON_RESUME and ON_PAUSE;
+  it is never a service and never tracks in the background.
 
 ## Project Structure, File Organization & Code Hygiene Rules (Mandatory for All Future AI Agents)
 
@@ -220,8 +225,9 @@ unless a later, explicitly approved architecture decision replaces it.
 ## 5. UI / i18n rules
 
 - Material 3, edge-to-edge, bottom nav (Home/Map/Saved/Export), Settings
-  from the top bar. No web-dashboard patterns, no heavy animation.
-- **Bangla is the default language**; English is one toggle away. Every
+  from the top bar. The floating map layer switcher exposes Street, Dark
+  Street and Satellite Hybrid explicitly. No web-dashboard patterns, no heavy animation.
+- **English is the default language** on fresh installs; Bangla is one toggle away. Every
   user-visible string lives in `ui/strings/AppStrings.kt` and **must be
   added to both the Bangla and English instances**. Data digits stay Latin.
 - Touch targets ≥48dp; haptics only where the existing code does (capture

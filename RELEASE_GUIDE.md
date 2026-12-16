@@ -44,7 +44,7 @@ signing secrets only in GitHub repository secrets).
 - `versionName` (semver `MAJOR.MINOR.PATCH`) lives in
   `native-app/app/build.gradle.kts` and must equal the Git tag minus `v`.
 - `versionCode` is a monotonically increasing integer, **never reused**:
-  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, …
+  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, …
 - Tags are strict `vMAJOR.MINOR.PATCH` (`v3.2.0`, `v3.2.1`, `v4.0.0`).
   The workflow rejects anything else (leading zeros, suffixes, `v3.2`…).
 - The workflow also rejects a tag whose `versionCode` does not exceed the
@@ -213,6 +213,12 @@ Local signing for a personal release build: set all four env vars with
 `ANDROID_KEYSTORE_PATH` pointing at your keystore file (same names as CI).
 Without them `assembleRelease` stays unsigned — by design, never silently
 debug-signed.
+
+`GOOGLE_MAPS_API_KEY` is optional. Set it in the local environment or
+`native-app/local.properties` only when a native Google Maps build is
+wanted; it is never read from Git and the default empty value uses the
+keyless MapLibre/OpenStreetMap engine. Do not print, document or commit
+the key.
 
 ## Release checklist
 

@@ -183,6 +183,19 @@ internal fun MapSearchOverlay(
                             layersOpen = false
                         },
                     )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    LayerOptionRow(
+                        title = strings.layerDark,
+                        description = strings.layerDarkDesc,
+                        selected = layerMode == MapLayerMode.DARK,
+                        onClick = {
+                            onLayerModeChange(MapLayerMode.DARK)
+                            layersOpen = false
+                        },
+                    )
                 }
             }
         }

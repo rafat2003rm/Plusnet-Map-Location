@@ -88,6 +88,7 @@ internal fun CustomerMarkerSheet(
     onClose: () -> Unit,
     onNavigate: () -> Unit,
     onOpenInMaps: () -> Unit,
+    onVerifyInGoogleMaps: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coords = remember(customer.latitude, customer.longitude) {
@@ -202,6 +203,23 @@ internal fun CustomerMarkerSheet(
             }
 
             Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = onVerifyInGoogleMaps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = strings.verifyInGoogleMaps,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

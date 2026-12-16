@@ -5,56 +5,78 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/**
- * Pure Offline Precision GNSS engine (v3.2.5) — no Android imports, fully
- * JVM-unit-testable. Pipeline per capture:
- *
- * 1. **Hardware GNSS only for auto-lock:** `NETWORK_PROVIDER` samples are
- *    tracked as an explicit user-consented fallback candidate, never
- *    auto-accepted.
- * 2. **Freshness:** fixes older than [MAX_FIX_AGE_MS] against the newest
- *    streamed fix are rejected; cached last-known fixes never enter.
- * 3. **Cold-start discard:** the first [COLD_START_DISCARD] hardware GPS
- *    fixes after provider activation are dropped (multipath drift), unless
- *    the session starts already warmed up.
- * 4. **Jump filter:** a sample >[JUMP_DISTANCE_METERS] from the last accepted
- *    fix within [JUMP_WINDOW_MS] is rejected as an outlier spike.
- * 5. **Burst averaging:** once a fix reaches ≤[BURST_START_ACCURACY_METERS],
- *    collect [BURST_MIN]–[BURST_MAX] fresh samples, trim the farthest
- *    1–2 from the median, and compute the inverse-variance weighted average
- *    $w_i = 1/\max(\sigma_i, 1)^2$. The refined accuracy is honest
- *    ($\sqrt{1/\sum w_i}$, floored — never faked as 0 m).
- */
-object PrecisionFixAverager {
+/** GNSS telemetry captured at a specific monotonic time. */
+data class GnssTelemetrySnapshot(
+    val usedInFix: Int?,
+    val visible: Int?,
+    val medianCn0DbHz: Double?,
+    val elapsedRealtimeNanos: Long,
+)
 
-    const val MAX_FIX_AGE_MS = 5_000L
-    const val COLD_START_DISCARD = 2
-    const val BURST_MIN_SAMPLES = 5
-    const val BURST_MAX_SAMPLES = 7
-    const val BURST_START_ACCURACY_METERS = 12f
-    const val ESCAPE_ACCURACY_METERS = 25f
-    const val MIN_SATELLITES_USED = 6
-    const val JUMP_DISTANCE_METERS = 20.0
-    const val JUMP_WINDOW_MS = 1_000L
-    const val SOURCE_AVERAGED = "gps_averaged"
+/** Keeps only fresh GNSS telemetry and attaches its median C/N0 to streamed fixes. */
+class GnssTelemetryStore(private val maxAgeMs: Long = 2_000L) {
+    @Volatile private var latest: GnssTelemetrySnapshot? = null
+
+    fun update(snapshot: GnssTelemetrySnapshot) {
+        latest = snapshot
+    }
+
+    fun freshAt(observedElapsedRealtimeNanos: Long): GnssTelemetrySnapshot? {
+        val snapshot = latest ?: return null
+        val ageNanos = observedElapsedRealtimeNanos - snapshot.elapsedRealtimeNanos
+        return if (ageNanos in 0..(maxAgeMs * 1_000_000L)) snapshot else null
+    }
+
+    fun associate(
+        fix: LocationFix,
+        observedElapsedRealtimeNanos: Long = fix.elapsedRealtimeNanos,
+    ): LocationFix {
+        if (fix.cn0DbHz != null) return fix
+        val median = freshAt(observedElapsedRealtimeNanos)?.medianCn0DbHz ?: return fix
+        return fix.copy(cn0DbHz = median)
+    }
+}
+
+object PrecisionFixAverager {
+    const val MAX_FIX_AGE_MS = 4_000L
+    const val CLEAN_ACCURACY_METERS = 10f
+    const val BURST_START_ACCURACY_METERS = CLEAN_ACCURACY_METERS
+    const val BURST_MIN_SAMPLES = 3
+    const val STABILIZATION_MIN_MS = 2_000L
+    const val STABILIZATION_MAX_MS = 4_000L
+    const val MIN_SATELLITES_USED = 5
+    const val OUTLIER_RADIUS_METERS = 12.0
+    const val NEUTRAL_CN0_DB_HZ = 15.0
+    const val MIN_SIGMA_METERS = 1.0
+    const val MIN_REFINED_ACCURACY_METERS = 1.5
+    const val SOURCE_FUSED = "fused"
+    const val SOURCE_GPS = "gps"
+    const val SOURCE_FUSED_AVERAGED = "fused_averaged"
+    const val SOURCE_GPS_AVERAGED = "gps_averaged"
     const val SOURCE_NETWORK_FALLBACK = "network_fallback"
 
     private const val EARTH_RADIUS_METERS = 6_371_000.0
     private const val DEFAULT_SIGMA_METERS = 25.0
 
-    /** Hardware GNSS providers whose fixes may auto-lock a capture. */
-    fun isHardwareGps(fix: LocationFix): Boolean =
-        !fix.source.lowercase(Locale.US).contains("network") &&
-            !fix.source.lowercase(Locale.US).contains("passive")
+    fun isCaptureSource(source: String): Boolean {
+        val normalized = source.lowercase(Locale.US)
+        if (normalized.contains("network") || normalized.contains("passive")) return false
+        return normalized == SOURCE_FUSED ||
+            normalized.contains("fused") ||
+            normalized.contains("gps") ||
+            normalized.contains("gnss")
+    }
+
+    fun isHardwareGps(fix: LocationFix): Boolean = isCaptureSource(fix.source)
 
     fun isNetworkFix(fix: LocationFix): Boolean =
         fix.source.lowercase(Locale.US).contains("network")
 
-    /** Haversine distance in metres between two coordinates. */
     fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
         val dLat = Math.toRadians(lat2 - lat1)
         val dLng = Math.toRadians(lng2 - lng1)
@@ -73,39 +95,32 @@ object PrecisionFixAverager {
         return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
     }
 
-    /**
-     * Drop samples whose coordinates fall outside valid range or that are
-     * older than [MAX_FIX_AGE_MS] relative to [referenceElapsedNanos]
-     * (use the newest streamed fix's monotonic clock). Order preserved,
-     * time-sorted.
-     */
+    fun isFresh(fix: LocationFix, nowElapsedRealtimeNanos: Long): Boolean =
+        BestFixSelector.ageMillis(fix, nowElapsedRealtimeNanos) <= MAX_FIX_AGE_MS
+
     fun filterFreshValid(
         samples: List<LocationFix>,
         referenceElapsedNanos: Long,
     ): List<LocationFix> = samples
+        .filter { isCaptureSource(it.source) }
         .filter { Validation.isValidCoordinate(it.latitude, it.longitude) }
         .filter { fix ->
-            val acc = fix.accuracyMeters
-            acc == null || (acc.isFinite() && acc > 0f)
+            val accuracy = fix.accuracyMeters
+            accuracy == null || (accuracy.isFinite() && accuracy > 0f)
         }
         .filter { fix ->
             BestFixSelector.ageMillis(fix, referenceElapsedNanos) <= MAX_FIX_AGE_MS
         }
         .sortedBy { it.elapsedRealtimeNanos }
 
-    /**
-     * Sequential jump filter: after the first kept sample, any sample within
-     * [JUMP_WINDOW_MS] of the last kept sample but farther than
-     * [JUMP_DISTANCE_METERS] away is rejected (single-fix spike).
-     */
     fun filterJumps(samples: List<LocationFix>): List<LocationFix> {
         val kept = mutableListOf<LocationFix>()
         for (fix in samples) {
             val last = kept.lastOrNull()
             if (last != null) {
                 val dtMs = (fix.elapsedRealtimeNanos - last.elapsedRealtimeNanos) / 1_000_000L
-                if (dtMs in 0..JUMP_WINDOW_MS &&
-                    distanceMeters(fix, last) > JUMP_DISTANCE_METERS
+                if (dtMs in 0..1_000L &&
+                    distanceMeters(fix, last) > 20.0
                 ) {
                     continue
                 }
@@ -115,115 +130,118 @@ object PrecisionFixAverager {
         return kept
     }
 
-    /**
-     * Trim the samples farthest from the median coordinate: 2 when there are
-     * at least [BURST_MAX_SAMPLES], 1 when at least [BURST_MIN_SAMPLES],
-     * otherwise none. This removes spikes (e.g. a 150 m multipath jump) that
-     * survived the sequential filter.
-     */
+    /** Removes every sample farther than 12 m from the 2D median coordinate. */
     fun trimOutliers(samples: List<LocationFix>): List<LocationFix> {
-        val dropCount = when {
-            samples.size >= BURST_MAX_SAMPLES -> 2
-            samples.size >= BURST_MIN_SAMPLES -> 1
-            else -> 0
+        if (samples.size < 2) return samples
+        val medianLatitude = median(samples.map { it.latitude })
+        val medianLongitude = median(samples.map { it.longitude })
+        return samples.filter { fix ->
+            haversineMeters(
+                fix.latitude,
+                fix.longitude,
+                medianLatitude,
+                medianLongitude,
+            ) <= OUTLIER_RADIUS_METERS
         }
-        if (dropCount == 0 || samples.size <= dropCount) return samples
-        val medLat = median(samples.map { it.latitude })
-        val medLng = median(samples.map { it.longitude })
-        val byDistance = samples.sortedBy { fix ->
-            haversineMeters(fix.latitude, fix.longitude, medLat, medLng)
-        }
-        return byDistance.dropLast(dropCount).sortedBy { it.elapsedRealtimeNanos }
     }
 
-    /**
-     * Inverse-variance weighted average of [samples] (assumed already
-     * freshness/jump/outlier filtered). $w_i = 1/\max(\sigma_i, 1)^2$;
-     * null accuracy counts as σ=25 m. Refined accuracy is
-     * $\sqrt{1/\sum w_i}$ floored at 1.5 m and never above the median σ —
-     * realistic, never faked as 0.0 m. Returns null for empty input.
-     */
-    fun average(samples: List<LocationFix>): LocationFix? {
-        if (samples.isEmpty()) return null
-        var sumW = 0.0
-        var sumLat = 0.0
-        var sumLng = 0.0
-        val sigmas = DoubleArray(samples.size)
-        samples.forEachIndexed { index, fix ->
-            val sigma = (fix.accuracyMeters?.toDouble() ?: DEFAULT_SIGMA_METERS)
-                .coerceAtLeast(1.0)
-            sigmas[index] = sigma
-            val w = 1.0 / (sigma * sigma)
-            sumW += w
-            sumLat += w * fix.latitude
-            sumLng += w * fix.longitude
+    fun rawSigmaMeters(fix: LocationFix): Double {
+        val accuracy = fix.accuracyMeters?.toDouble() ?: return DEFAULT_SIGMA_METERS
+        return if (accuracy.isFinite() && accuracy > 0.0) accuracy else DEFAULT_SIGMA_METERS
+    }
+
+    fun sigmaMeters(fix: LocationFix): Double =
+        max(rawSigmaMeters(fix), MIN_SIGMA_METERS)
+
+    fun weightFor(fix: LocationFix): Double {
+        val cn0 = fix.cn0DbHz
+            ?.takeIf { it.isFinite() }
+            ?: NEUTRAL_CN0_DB_HZ
+        val signalFactor = max(cn0, NEUTRAL_CN0_DB_HZ)
+        val sigma = max(sigmaMeters(fix), MIN_SIGMA_METERS)
+        return signalFactor.pow(2) / sigma.pow(2)
+    }
+
+    fun averagedSource(samples: List<LocationFix>): String {
+        val hasFused = samples.any { fix ->
+            fix.source.lowercase(Locale.US).contains("fused")
         }
-        val theoretical = sqrt(1.0 / sumW)
-        val medianSigma = median(sigmas.toList())
-        val refined = theoretical.coerceAtLeast(1.5).coerceAtMost(medianSigma.coerceAtLeast(1.5))
-        val latest = samples.maxByOrNull { it.elapsedRealtimeNanos } ?: samples.last()
+        return if (hasFused) SOURCE_FUSED_AVERAGED else SOURCE_GPS_AVERAGED
+    }
+
+    /** Weighted average using C/N0 and accuracy, with a bounded RMS accuracy. */
+    fun average(samples: List<LocationFix>): LocationFix? {
+        val eligible = samples.filter { isCaptureSource(it.source) }
+        if (eligible.isEmpty()) return null
+        var sumWeight = 0.0
+        var sumLatitude = 0.0
+        var sumLongitude = 0.0
+        var sumWeightedSigmaSquared = 0.0
+        val rawSigmas = DoubleArray(eligible.size)
+        eligible.forEachIndexed { index, fix ->
+            val rawSigma = rawSigmaMeters(fix)
+            val sigma = max(rawSigma, MIN_SIGMA_METERS)
+            val weight = weightFor(fix)
+            rawSigmas[index] = rawSigma
+            sumWeight += weight
+            sumLatitude += weight * fix.latitude
+            sumLongitude += weight * fix.longitude
+            sumWeightedSigmaSquared += weight * sigma * sigma
+        }
+        val weightedRms = sqrt(sumWeightedSigmaSquared / sumWeight)
+        val medianRawSigma = median(rawSigmas.toList())
+        val upperBound = max(medianRawSigma, MIN_REFINED_ACCURACY_METERS)
+        val refinedAccuracy = weightedRms.coerceIn(
+            MIN_REFINED_ACCURACY_METERS,
+            upperBound,
+        )
+        val latest = eligible.maxByOrNull { it.elapsedRealtimeNanos } ?: eligible.last()
         return LocationFix(
-            latitude = sumLat / sumW,
-            longitude = sumLng / sumW,
-            accuracyMeters = refined.toFloat(),
-            source = SOURCE_AVERAGED,
+            latitude = sumLatitude / sumWeight,
+            longitude = sumLongitude / sumWeight,
+            accuracyMeters = refinedAccuracy.toFloat(),
+            source = averagedSource(eligible),
             fixTimeMillis = latest.fixTimeMillis,
             elapsedRealtimeNanos = latest.elapsedRealtimeNanos,
+            cn0DbHz = eligible.mapNotNull { it.cn0DbHz }.takeIf { it.isNotEmpty() }?.let {
+                median(it)
+            },
         )
     }
 
-    /** Full batch pipeline: fresh/valid → jumps → outlier trim → average. */
     fun averageCleaned(samples: List<LocationFix>): LocationFix? {
-        val reference = samples.maxOfOrNull { it.elapsedRealtimeNanos } ?: return null
-        val clean = trimOutliers(filterJumps(filterFreshValid(samples, reference)))
+        val eligible = samples.filter { isCaptureSource(it.source) }
+        val reference = eligible.maxOfOrNull { it.elapsedRealtimeNanos } ?: return null
+        val clean = trimOutliers(filterJumps(filterFreshValid(eligible, reference)))
         return average(clean)
     }
 }
 
-/** Result of feeding one streamed fix into [PrecisionSession]. */
 sealed interface PrecisionEvent {
-    /** Cold-start fix discarded (first fixes after activation). */
     data object ColdStartDiscarded : PrecisionEvent
-
-    /** Stale (>5 s) or invalid fix rejected. */
     data object RejectedStale : PrecisionEvent
-
-    /** Network-provider fix: tracked as fallback only, never auto-accepted. */
+    data object RejectedSource : PrecisionEvent
+    data object RejectedAccuracy : PrecisionEvent
+    data object RejectedSatellites : PrecisionEvent
     data object NetworkTracked : PrecisionEvent
-
-    /** Sudden-jump outlier rejected. */
     data object RejectedJump : PrecisionEvent
-
-    /** Accepted into the burst (or warm-up best tracking). */
     data class Accepted(val burstCount: Int) : PrecisionEvent
-
-    /** Burst complete and satellite gate passed — [fix] is the averaged fix. */
     data class Ready(val fix: LocationFix) : PrecisionEvent
 }
 
-/**
- * Streaming state machine for one capture attempt (pure; the Android
- * provider feeds it `Location`s + GNSS satellite counts). Create with
- * [warmedUp] = true only when the foreground pre-warm already has a strong
- * lock (usedInFix ≥ 6 and a ≤10 m fix moments ago) — then cold-start
- * discard is skipped and the burst starts immediately.
- */
-class PrecisionSession(private val warmedUp: Boolean = false) {
-
-    private var coldStartRemaining = if (warmedUp) 0 else PrecisionFixAverager.COLD_START_DISCARD
+/** Pure streaming state machine for one precision capture. */
+class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) {
     private var newestElapsedNanos: Long = Long.MIN_VALUE
-
+    private var cleanRunStartedNanos: Long? = null
+    private var lastCleanElapsedNanos: Long? = null
     private val burst = mutableListOf<LocationFix>()
 
-    /** Latest hardware GPS fix (any accuracy) — the "use now" escape and UI meter. */
     var bestGpsFix: LocationFix? = null
         private set
 
-    /** Latest network fix, persisted ONLY after explicit user consent. */
     var networkFallbackFix: LocationFix? = null
         private set
 
-    /** Satellites used in fix as last reported by hardware; null = unreported. */
     var satellitesUsedInFix: Int? = null
         private set
 
@@ -232,72 +250,85 @@ class PrecisionSession(private val warmedUp: Boolean = false) {
 
     val burstCount: Int get() = burst.size
 
-    /** True once a ≤[PrecisionFixAverager.ESCAPE_ACCURACY_METERS] GPS fix exists. */
     val canUseNow: Boolean
-        get() = bestGpsFix?.accuracyMeters?.let { it.isFinite() && it <= PrecisionFixAverager.ESCAPE_ACCURACY_METERS } == true
+        get() = bestGpsFix?.accuracyMeters?.let {
+            it.isFinite() && it <= 15f
+        } == true
 
-    fun onGnssStatus(usedInFix: Int?, visible: Int?) {
-        if (usedInFix != null) satellitesUsedInFix = usedInFix
-        if (visible != null) satellitesVisible = visible
-    }
-
-    /** Satellite gate: passes when unreported, else needs ≥6 satellites used. */
     val satelliteGatePassed: Boolean
         get() = satellitesUsedInFix == null ||
             satellitesUsedInFix!! >= PrecisionFixAverager.MIN_SATELLITES_USED
 
-    fun onFix(fix: LocationFix): PrecisionEvent {
-        if (fix.elapsedRealtimeNanos > newestElapsedNanos) {
-            newestElapsedNanos = fix.elapsedRealtimeNanos
+    fun onGnssStatus(usedInFix: Int?, visible: Int?) {
+        if (usedInFix != null) {
+            satellitesUsedInFix = usedInFix
+            if (usedInFix < PrecisionFixAverager.MIN_SATELLITES_USED) resetCleanRun()
         }
-        // Freshness first: never build a capture on stale fixes.
-        val ageMs = BestFixSelector.ageMillis(fix, newestElapsedNanos)
-        if (ageMs > PrecisionFixAverager.MAX_FIX_AGE_MS ||
+        if (visible != null) satellitesVisible = visible
+    }
+
+    fun onFix(
+        fix: LocationFix,
+        nowElapsedRealtimeNanos: Long? = null,
+    ): PrecisionEvent {
+        val referenceNanos = maxOf(newestElapsedNanos, fix.elapsedRealtimeNanos)
+        val referenceAge = BestFixSelector.ageMillis(fix, referenceNanos)
+        val observedAge = nowElapsedRealtimeNanos?.let {
+            BestFixSelector.ageMillis(fix, it)
+        }
+        if (referenceAge > PrecisionFixAverager.MAX_FIX_AGE_MS ||
+            observedAge?.let { it > PrecisionFixAverager.MAX_FIX_AGE_MS } == true ||
             !Validation.isValidCoordinate(fix.latitude, fix.longitude)
         ) {
             return PrecisionEvent.RejectedStale
         }
-        // Network fixes never auto-lock; remember the best as consent fallback.
+
         if (PrecisionFixAverager.isNetworkFix(fix)) {
-            val current = networkFallbackFix
-            if (current == null ||
-                PrecisionFixAverager.distanceMeters(fix, fix) >= 0.0 &&
-                    (fix.accuracyMeters ?: Float.POSITIVE_INFINITY) <=
-                    (current.accuracyMeters ?: Float.POSITIVE_INFINITY)
-            ) {
-                networkFallbackFix = fix
-            }
+            trackNetworkFallback(fix)
             return PrecisionEvent.NetworkTracked
         }
-        if (!PrecisionFixAverager.isHardwareGps(fix)) {
-            return PrecisionEvent.RejectedStale
+        if (!PrecisionFixAverager.isCaptureSource(fix.source)) {
+            return PrecisionEvent.RejectedSource
         }
-        if (coldStartRemaining > 0) {
-            coldStartRemaining--
-            trackBest(fix)
-            return PrecisionEvent.ColdStartDiscarded
-        }
+
+        newestElapsedNanos = maxOf(newestElapsedNanos, fix.elapsedRealtimeNanos)
         trackBest(fix)
+
         val accuracy = fix.accuracyMeters
         if (accuracy == null || !accuracy.isFinite() ||
-            accuracy > PrecisionFixAverager.BURST_START_ACCURACY_METERS
+            accuracy > PrecisionFixAverager.CLEAN_ACCURACY_METERS
         ) {
-            // Warm-up best only — burst collection starts at ≤12 m.
-            return PrecisionEvent.Accepted(burst.size)
+            resetCleanRun()
+            return PrecisionEvent.RejectedAccuracy
         }
-        // Jump filter against the last burst sample (or warm-up best).
-        val anchor = burst.lastOrNull() ?: bestGpsFix
-        if (anchor != null && anchor !== fix) {
-            val dtMs = (fix.elapsedRealtimeNanos - anchor.elapsedRealtimeNanos) / 1_000_000L
-            if (dtMs in 0..PrecisionFixAverager.JUMP_WINDOW_MS &&
-                PrecisionFixAverager.distanceMeters(fix, anchor) >
-                PrecisionFixAverager.JUMP_DISTANCE_METERS
-            ) {
-                return PrecisionEvent.RejectedJump
-            }
+        if (!satelliteGatePassed) {
+            resetCleanRun()
+            return PrecisionEvent.RejectedSatellites
         }
+
+        val lastClean = lastCleanElapsedNanos
+        if (lastClean != null && fix.elapsedRealtimeNanos <= lastClean) {
+            resetCleanRun()
+            return PrecisionEvent.RejectedStale
+        }
+
+        var runStart = cleanRunStartedNanos
+        if (runStart == null ||
+            fix.elapsedRealtimeNanos - runStart > PrecisionFixAverager.STABILIZATION_MAX_MS * 1_000_000L
+        ) {
+            runStart = fix.elapsedRealtimeNanos
+            cleanRunStartedNanos = runStart
+            burst.clear()
+        }
+        cleanRunStartedNanos = runStart
+        lastCleanElapsedNanos = fix.elapsedRealtimeNanos
         burst += fix
-        if (burst.size >= PrecisionFixAverager.BURST_MIN_SAMPLES && satelliteGatePassed) {
+
+        val stabilizationMs =
+            (fix.elapsedRealtimeNanos - runStart) / 1_000_000L
+        if (burst.size >= PrecisionFixAverager.BURST_MIN_SAMPLES &&
+            stabilizationMs >= PrecisionFixAverager.STABILIZATION_MIN_MS
+        ) {
             val averaged = PrecisionFixAverager.average(
                 PrecisionFixAverager.trimOutliers(burst.toList()),
             )
@@ -306,13 +337,44 @@ class PrecisionSession(private val warmedUp: Boolean = false) {
         return PrecisionEvent.Accepted(burst.size)
     }
 
-    /**
-     * Timeout/escape partial result: averaged fix from whatever clean burst
-     * samples exist (≥3), else null. Caller decides consent fallbacks.
-     */
-    fun partialAverageOrNull(): LocationFix? {
-        if (burst.size < 3) return null
-        return PrecisionFixAverager.average(PrecisionFixAverager.trimOutliers(burst.toList()))
+    fun partialAverageOrNull(nowElapsedRealtimeNanos: Long? = null): LocationFix? {
+        if (burst.size < PrecisionFixAverager.BURST_MIN_SAMPLES) return null
+        val runStart = cleanRunStartedNanos ?: return null
+        val lastClean = lastCleanElapsedNanos ?: return null
+        val stabilizationMs = (lastClean - runStart) / 1_000_000L
+        if (stabilizationMs < PrecisionFixAverager.STABILIZATION_MIN_MS ||
+            stabilizationMs > PrecisionFixAverager.STABILIZATION_MAX_MS
+        ) {
+            return null
+        }
+        if (nowElapsedRealtimeNanos != null &&
+            BestFixSelector.ageMillis(
+                LocationFix(
+                    latitude = 0.0,
+                    longitude = 0.0,
+                    accuracyMeters = null,
+                    source = "gps",
+                    fixTimeMillis = 0L,
+                    elapsedRealtimeNanos = lastClean,
+                ),
+                nowElapsedRealtimeNanos,
+            ) > PrecisionFixAverager.MAX_FIX_AGE_MS
+        ) {
+            return null
+        }
+        return PrecisionFixAverager.average(
+            PrecisionFixAverager.trimOutliers(burst.toList()),
+        )
+    }
+
+    private fun trackNetworkFallback(fix: LocationFix) {
+        val current = networkFallbackFix
+        if (current == null ||
+            (fix.accuracyMeters ?: Float.POSITIVE_INFINITY) <
+            (current.accuracyMeters ?: Float.POSITIVE_INFINITY)
+        ) {
+            networkFallbackFix = fix
+        }
     }
 
     private fun trackBest(fix: LocationFix) {
@@ -320,5 +382,11 @@ class PrecisionSession(private val warmedUp: Boolean = false) {
         if (current == null || BestFixSelector.isBetter(fix, current)) {
             bestGpsFix = fix
         }
+    }
+
+    private fun resetCleanRun() {
+        cleanRunStartedNanos = null
+        lastCleanElapsedNanos = null
+        burst.clear()
     }
 }

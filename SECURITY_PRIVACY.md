@@ -90,13 +90,20 @@ like a crown jewel (RELEASE_GUIDE.md).
   the (non-personal) update-manifest cache live on the phone. No
   analytics, telemetry, remote logging, sync or cloud backup by the app.
 - **What leaves the device, only when you use the feature online:**
-  OpenFreeMap tile requests when viewing the map; Nominatim reverse-geocode
-  requests (coordinates only, ≤1 req/s) when you explicitly tap
-  "Find address"; the public manifest/APK GETs described above.
+  OpenFreeMap tile requests when viewing the keyless map (or Google Maps
+  requests only in a build explicitly configured with a Google Maps key);
+  Nominatim reverse-geocode requests (coordinates only, ≤1 req/s) when you
+  explicitly tap "Find address"; the public manifest/APK GETs described
+  above. Fused location uses the device's installed Google Play Services
+  provider and does not upload customer records through this app.
 - **Core features never require those requests:** GPS capture (device
   hardware), saving/searching, PDF/CSV and backup/restore are fully local.
   When tiles/geocoding are unavailable the app says so and keeps working —
   no fake map or address data is ever shown or stored.
+- **Foreground-only location:** fine/coarse location is requested for
+  capture/recenter. Optional pre-warm runs only on Home/Map while resumed;
+  there is no background location permission, foreground service, or
+  background tracking.
 - **Permissions (least privilege):** fine/coarse location (foreground,
   requested at capture time only; no background location, no foreground
   service), INTERNET/ACCESS_NETWORK_STATE (tiles + updates), and

@@ -17,7 +17,7 @@ enum class MessageKey {
 }
 
 /**
- * Every user-visible string for the active language (Bangla by default).
+ * Every user-visible string for the active language (English by default).
  * Kept in code (not Android resources) so the toggle is instant and the
  * whole Bangla/English surface is reviewable in one file.
  */
@@ -75,6 +75,8 @@ data class AppStrings(
     val layerStreetDesc: String,
     val layerSatellite: String,
     val layerSatelliteDesc: String,
+    val layerDark: String,
+    val layerDarkDesc: String,
     val save: String,
     val cancel: String,
     val retry: String,
@@ -121,6 +123,13 @@ data class AppStrings(
     val accuracyWeak: String,
     val refiningPrecision: String, // {n} / {m}
     val useCurrentFixNow: String,
+    val captureStepAcquiring: String,
+    val captureStepStabilizing: String,
+    val captureStepLocked: String,
+    val captureIndoorHint: String,
+    val captureSignalQuality: String,
+    val verifyInGoogleMaps: String,
+    val adjustPinHighlighted: String,
     val networkFallbackWarning: String,
     val saveApproximateAnyway: String,
     val adjustPinButton: String,
@@ -260,6 +269,7 @@ data class AppStrings(
     fun gpsSourceLabel(raw: String?): String = when (raw?.trim()?.lowercase(Locale.US)) {
         "gps" -> if (isBangla) "GPS স্যাটেলাইট" else "GPS Satellite"
         "gps_averaged" -> if (isBangla) "GPS (প্রিসিশন গড়)" else "GPS (precision averaged)"
+        "fused_averaged" -> if (isBangla) "ফিউজড GPS (প্রিসিশন গড়)" else "Fused GPS (precision averaged)"
         "pin_adjusted" -> if (isBangla) "ম্যাপে পিন সমন্বয় করা" else "Pin adjusted on map"
         "network_fallback" -> if (isBangla) "আনুমানিক (নেটওয়ার্ক)" else "Approximate (network)"
         "network" -> if (isBangla) "নেটওয়ার্ক / Wi-Fi" else "Network / Wi-Fi"
@@ -324,6 +334,8 @@ private val Bangla = AppStrings(
     layerStreetDesc = "স্পষ্ট রাস্তা ও লেবেলসহ উজ্জ্বল স্ট্যান্ডার্ড ম্যাপ",
     layerSatellite = "স্যাটেলাইট হাইব্রিড",
     layerSatelliteDesc = "স্যাটেলাইট ছবির উপরে রাস্তা ও জায়গার নাম",
+    layerDark = "ডার্ক স্ট্রিট",
+    layerDarkDesc = "রাতের জন্য স্পষ্ট রাস্তা, লেবেল ও ভবনের বিস্তার",
     save = "সংরক্ষণ করুন",
     cancel = "বাতিল",
     retry = "আবার চেষ্টা করুন",
@@ -370,6 +382,13 @@ private val Bangla = AppStrings(
     accuracyWeak = "দুর্বল — খোলা আকাশে যান",
     refiningPrecision = "নির্ভুলতা উন্নত করা হচ্ছে ({n}/{m})…",
     useCurrentFixNow = "এই ফিক্সটি এখনই ব্যবহার করুন",
+    captureStepAcquiring = "স্যাটেলাইট অন্বেষণ হচ্ছে",
+    captureStepStabilizing = "নির্ভুলতা স্থিতিশীল হচ্ছে",
+    captureStepLocked = "সঠিক অবস্থান নিশ্চিত",
+    captureIndoorHint = "ভবনের ভেতরে নির্ভুলতা পাওয়া যাচ্ছে না। ম্যাপে পিন সমন্বয় করুন।",
+    captureSignalQuality = "সিগন্যাল মান",
+    verifyInGoogleMaps = "Google Maps-এ যাচাই করুন",
+    adjustPinHighlighted = "স্যাটেলাইট ম্যাপে পিন সমন্বয় করুন",
     networkFallbackWarning = "স্যাটেলাইট GPS পাওয়া যায়নি। নেটওয়ার্ক-ভিত্তিক আনুমানিক লোকেশন (নির্ভুলতা কম) ব্যবহার করা হবে।",
     saveApproximateAnyway = "আনুমানিক লোকেশন সংরক্ষণ করুন",
     adjustPinButton = "ম্যাপে পিন সমন্বয় করুন",
@@ -531,6 +550,8 @@ private val English = AppStrings(
     layerStreetDesc = "Bright standard map with clear roads and labels",
     layerSatellite = "Satellite Hybrid",
     layerSatelliteDesc = "Satellite imagery with roads and place labels",
+    layerDark = "Dark Street",
+    layerDarkDesc = "High-contrast roads, labels and buildings for night use",
     save = "Save",
     cancel = "Cancel",
     retry = "Retry",
@@ -577,6 +598,13 @@ private val English = AppStrings(
     accuracyWeak = "Weak — move to open sky",
     refiningPrecision = "Refining precision ({n}/{m})…",
     useCurrentFixNow = "Use current fix now",
+    captureStepAcquiring = "Acquiring satellites",
+    captureStepStabilizing = "Stabilizing precision",
+    captureStepLocked = "Locked",
+    captureIndoorHint = "The building is blocking satellite precision. Adjust the pin on the map.",
+    captureSignalQuality = "Signal quality",
+    verifyInGoogleMaps = "Verify in Google Maps",
+    adjustPinHighlighted = "Adjust pin on Satellite Map",
     networkFallbackWarning = "No satellite GPS lock. An approximate network-based location (low accuracy) will be used.",
     saveApproximateAnyway = "Save approximate location anyway",
     adjustPinButton = "Adjust pin on map",

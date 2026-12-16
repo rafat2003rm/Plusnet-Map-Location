@@ -1,54 +1,65 @@
 package com.oneclick.locationfinder.core.map
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapProviderConfigTest {
 
     @Test
-    fun `style is the official OpenFreeMap liberty style over https`() {
+    fun `street is the official OpenFreeMap liberty style over https`() {
         assertEquals(
             "https://tiles.openfreemap.org/styles/liberty",
             MapProviderConfig.STYLE_URL,
         )
-        assertTrue(MapProviderConfig.STYLE_URL.startsWith("https://"))
+        assertEquals(MapProviderConfig.STYLE_URL, MapProviderConfig.STREET_STYLE_URL)
+        assertTrue(MapProviderConfig.STREET_STYLE_URL.startsWith("https://"))
     }
 
     @Test
-    fun `attribution text and copyright link are the OSM notices`() {
+    fun `engine selection uses Google only for a nonblank key`() {
+        assertEquals(MapEngineType.MAPLIBRE, MapProviderConfig.engineForApiKey(""))
+        assertEquals(MapEngineType.MAPLIBRE, MapProviderConfig.engineForApiKey("   "))
+        assertEquals(MapEngineType.GOOGLE, MapProviderConfig.engineForApiKey("key"))
+    }
+
+    @Test
+    fun `attribution text and copyright link match the active providers`() {
         assertEquals("© OpenStreetMap contributors", MapProviderConfig.ATTRIBUTION_TEXT)
         assertEquals(
             "https://www.openstreetmap.org/copyright",
             MapProviderConfig.ATTRIBUTION_URL,
         )
+        assertTrue(MapProviderConfig.STREET_ATTRIBUTION_TEXT.contains("OpenFreeMap"))
+        assertTrue(MapProviderConfig.STREET_ATTRIBUTION_TEXT.contains("OpenStreetMap"))
+        assertTrue(MapProviderConfig.DARK_ATTRIBUTION_TEXT.contains("CARTO"))
+        assertTrue(MapProviderConfig.GOOGLE_ATTRIBUTION_TEXT.contains("Google"))
     }
 
     @Test
-    fun `no google maps endpoint or api key is configured`() {
+    fun `provider constants never embed a Google API key`() {
         val all = listOf(
             MapProviderConfig.STYLE_URL,
+            MapProviderConfig.STREET_STYLE_URL,
+            MapProviderConfig.DARK_STYLE_URL,
             MapProviderConfig.ATTRIBUTION_URL,
+            MapProviderConfig.GOOGLE_ATTRIBUTION_URL,
             MapProviderConfig.NOMINATIM_REVERSE_URL,
             MapProviderConfig.USER_AGENT,
         ).joinToString(" ")
-        assertTrue(all.contains("openfreemap.org") || all.contains("openstreetmap.org"))
-        assertTrue(!all.contains("googleapis", ignoreCase = true))
-        assertTrue(!all.contains("apiKey", ignoreCase = true))
-        assertTrue(!all.contains("AIza", ignoreCase = true))
+        assertFalse(all.contains("googleapis", ignoreCase = true))
+        assertFalse(all.contains("apiKey", ignoreCase = true))
+        assertFalse(all.contains("AIza", ignoreCase = true))
     }
 
     @Test
-    fun `street and dark styles are keyless CARTO vector styles over https`() {
-        assertEquals(
-            "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
-            MapProviderConfig.STREET_STYLE_URL,
-        )
+    fun `dark street remains the explicit CARTO dark matter style`() {
         assertEquals(
             "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
             MapProviderConfig.DARK_STYLE_URL,
         )
-        assertEquals("© OpenStreetMap contributors © CARTO", MapProviderConfig.STREET_ATTRIBUTION_TEXT)
+        assertTrue(MapProviderConfig.DARK_STYLE_URL.startsWith("https://"))
     }
 
     @Test
@@ -63,10 +74,10 @@ class MapProviderConfigTest {
         assertTrue(json.contains("\"type\":\"raster\""))
         assertTrue(json.contains("esri-imagery"))
         assertTrue(json.contains("labels-overlay"))
-        // Imagery must be BELOW the labels overlay in layer order.
         assertTrue(json.indexOf("esri-imagery") < json.indexOf("labels-overlay"))
         assertTrue(MapProviderConfig.SATELLITE_ATTRIBUTION_TEXT.contains("Esri"))
-        assertTrue(!json.contains("google", ignoreCase = true))
+        assertTrue(MapProviderConfig.SATELLITE_ATTRIBUTION_TEXT.contains("CARTO"))
+        assertFalse(json.contains("google", ignoreCase = true))
     }
 
     @Test

@@ -1,20 +1,9 @@
 package com.oneclick.locationfinder.ui
 
-import android.provider.Settings
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,17 +17,14 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -56,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
@@ -113,7 +98,6 @@ private val DETAIL_ROUTES = setOf(Routes.SETTINGS, Routes.ABOUT, Routes.LICENSES
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
-    val context = LocalContext.current
     val language by viewModel.language.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     // Resolved darkness shared by the Map basemap and the pin-adjust picker.
@@ -170,22 +154,12 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     }
 
     val navController = rememberNavController()
-    // Respect Android's reduced-motion setting (animator duration scale 0):
-    // navigation then cross-fades instantly instead of sliding.
-    val reducedMotion = remember(context) {
-        try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        } catch (e: Exception) {
-            false
-        }
-    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
     val isDetailRoute = currentRoute in DETAIL_ROUTES
+    LaunchedEffect(currentRoute) {
+        viewModel.setPrewarmScreenActive(currentRoute == Routes.HOME || currentRoute == Routes.MAP)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
 
@@ -291,46 +265,11 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             // consumes the Scaffold padding itself (v3.2.1 clipping fix:
             // applying it both places double-counted the bottom-bar inset
             // and left a dead gap / squeezed content on small screens).
-            enterTransition = {
-                if (reducedMotion) {
-                    EnterTransition.None
-                } else if (targetState.destination.route in DETAIL_ROUTES) {
-                    fadeIn(animationSpec = tween(180)) +
-                        slideInHorizontally(animationSpec = tween(220)) { it / 4 }
-                } else {
-                    // Fast, crisp 150–180 ms tab switch with minimal slide so
-                    // bottom-nav navigation feels snappy on low-end devices.
-                    fadeIn(animationSpec = tween(150)) +
-                        slideInHorizontally(animationSpec = tween(180)) { it / 12 }
-                }
-            },
-            exitTransition = {
-                if (reducedMotion) {
-                    ExitTransition.None
-                } else {
-                    fadeOut(animationSpec = tween(140)) +
-                        slideOutHorizontally(animationSpec = tween(160)) { -it / 12 }
-                }
-            },
-            popEnterTransition = {
-                if (reducedMotion) {
-                    EnterTransition.None
-                } else {
-                    fadeIn(animationSpec = tween(150)) +
-                        slideInHorizontally(animationSpec = tween(180)) { -it / 12 }
-                }
-            },
-            popExitTransition = {
-                if (reducedMotion) {
-                    ExitTransition.None
-                } else if (initialState.destination.route in DETAIL_ROUTES) {
-                    fadeOut(animationSpec = tween(160)) +
-                        slideOutHorizontally(animationSpec = tween(220)) { it / 4 }
-                } else {
-                    fadeOut(animationSpec = tween(140)) +
-                        slideOutHorizontally(animationSpec = tween(160)) { it / 12 }
-                }
-            },
+            enterTransition = { androidx.compose.animation.EnterTransition.None },
+            exitTransition = { androidx.compose.animation.ExitTransition.None },
+            popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+            popExitTransition = { androidx.compose.animation.ExitTransition.None },
+
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -425,103 +364,12 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
 
     when (val state = captureState) {
         is CaptureUiState.Locating -> {
-            // Live Precision Meter (v3.2.5): satellite counts, colour-coded
-            // accuracy band, burst progress and the "use now" escape hatch.
-            val acc = state.bestAccuracyMeters
-            val bandContainer = when {
-                acc == null -> MaterialTheme.colorScheme.surfaceVariant
-                acc <= 8f -> MaterialTheme.colorScheme.primaryContainer
-                acc <= 15f -> MaterialTheme.colorScheme.secondaryContainer
-                else -> MaterialTheme.colorScheme.tertiaryContainer
-            }
-            val bandContent = when {
-                acc == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                acc <= 8f -> MaterialTheme.colorScheme.onPrimaryContainer
-                acc <= 15f -> MaterialTheme.colorScheme.onSecondaryContainer
-                else -> MaterialTheme.colorScheme.onTertiaryContainer
-            }
-            val bandLabel = when {
-                acc == null -> strings.gpsSearching
-                acc <= 8f -> strings.accuracyExcellent
-                acc <= 15f -> strings.accuracyGood
-                else -> strings.accuracyWeak
-            }
-            AlertDialog(
-                onDismissRequest = { viewModel.cancelCapture() },
-                icon = {
-                    CircularProgressIndicator()
-                },
-                title = { Text(strings.capturingLocation) },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(strings.locatingHint)
-                        if (state.satellitesVisible != null) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = strings.satellitesLabel
-                                    .replace("{used}", (state.satellitesUsed ?: 0).toString())
-                                    .replace("{visible}", state.satellitesVisible.toString()),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(percent = 50),
-                            color = bandContainer,
-                            contentColor = bandContent,
-                        ) {
-                            Text(
-                                text = bandLabel + acc?.let { " · ${Format.accuracyUi(it)}" }.orEmpty(),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                        if (state.acceptedSamples > 0) {
-                            Spacer(Modifier.height(12.dp))
-                            LinearProgressIndicator(
-                                progress = {
-                                    (state.acceptedSamples.toFloat() / state.targetSamples)
-                                        .coerceIn(0f, 1f)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = strings.refiningPrecision
-                                    .replace("{n}", state.acceptedSamples.toString())
-                                    .replace("{m}", state.targetSamples.toString()),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { viewModel.useCurrentFixNow() },
-                        enabled = state.canUseNow,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            strings.useCurrentFixNow,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                dismissButton = {
-                    OutlinedButton(
-                        onClick = { viewModel.cancelCapture() },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(strings.cancel)
-                    }
-                },
+            com.oneclick.locationfinder.feature.capture.CaptureProgressDialog(
+                state = state,
+                strings = strings,
+                onUseCurrentFix = { viewModel.useCurrentFixNow() },
+                onRetry = { viewModel.retryCapture() },
+                onCancel = { viewModel.cancelCapture() },
             )
         }
 
@@ -543,7 +391,14 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                 },
                 confirmButton = {
                     Button(onClick = { viewModel.saveLowAccuracyAnyway() }) {
-                        Text(if (isNetworkFallback) strings.saveApproximateAnyway else strings.saveAnyway)
+                        Text(
+                            when {
+                                isNetworkFallback -> strings.saveApproximateAnyway
+                                state.fix.accuracyMeters != null && state.fix.accuracyMeters > 15f ->
+                                    strings.adjustPinHighlighted
+                                else -> strings.saveAnyway
+                            },
+                        )
                     }
                 },
                 dismissButton = {
@@ -582,6 +437,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     locale = locale,
                     onDismiss = { viewModel.dismissNameSheet() },
                     onAdjustPin = { pinAdjustDraft = draft },
+                    highlightAdjustPin = state.highlightPinAdjust,
                     checkDuplicate = { name ->
                         viewModel.findDuplicate(name, draft.latitude, draft.longitude, draft.id) != null
                     },

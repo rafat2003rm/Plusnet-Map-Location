@@ -23,8 +23,8 @@ never stores customer names, coordinates, notes or backups.
 │                         location-       optional sheet → cacheDir/        │
 │                         finder.db       updates/*.apk → verify →         │
 │                                         system PackageInstaller UI       │
-│  LocationManager GPS (on-device)                                          │
-│  MapLibre/OSM tiles (online only, degrades to marker list)                │
+│  Fused + platform GPS + C/N0 GNSS (on-device)                            │
+│  MapLibre/OSM tiles or optional native Google Maps (degradable)           │
 └───────────────────────────────────────────────────────────────────────────┘
         │ only map tiles / explicit address tap / update artefacts
         ▼
@@ -44,7 +44,7 @@ appendix at the end of this file. It is not the product surface any more.
 | Data | `core/database` (Room entity/DAO/AppDatabase, schema v2), `core/data/CustomerRepository` | Every business rule: draft-first insert, duplicate guard, search/sort queries, import merge. UI never sees the DAO. |
 | Platform | `core/location` (LocationManager provider), `core/address` (Nominatim, throttled/cached), `core/map` (MapProviderConfig), `core/export/PdfExporter`, `core/update` downloader/verifier/installer (Android halves) | GPS, tiles config, PDF rendering, HTTPS download, archive signature inspection, installer intent. |
 | State | `app/MainViewModel`, `core/update/UpdateViewModel` | Capture state machine; update state machine (checking → decision → downloading → verifying → ready-to-install). |
-| UI | `feature/*` screens, `ui/AppRoot.kt`, `ui/strings/AppStrings.kt`, `feature/update/MandatoryUpdateScreen.kt`, `feature/update/OptionalUpdateSheet.kt`, `ui/components/UpdateChangelogCard.kt` | Presentation only. Bangla-default strings (both languages in one file). AppRoot hoists capture overlays and the mandatory-update gate above the nav graph. |
+| UI | `feature/*` screens, `ui/AppRoot.kt`, `ui/strings/AppStrings.kt`, `feature/update/MandatoryUpdateScreen.kt`, `feature/update/OptionalUpdateSheet.kt`, `ui/components/UpdateChangelogCard.kt` | Presentation only. English-default strings with instant Bangla/English parity. AppRoot hoists capture overlays and the mandatory-update gate above the nav graph. |
 
 Room schema v2, table `customers`: id (UUID), name (`""` while draft),
 latitude/longitude (validated, never (0,0), immutable after capture),
@@ -55,6 +55,39 @@ explicit `Migration` — destructive fallback is prohibited.
 `MIGRATION_1_2` is `ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL
 DEFAULT ''`, so every pre-v2 record survives untouched. See
 `docs/DATA_MODEL.md` for the full column/query reference.
+
+## v3.2.8 notes (Hybrid Precision Fused/GNSS, dual map engines, English default)
+
+- **Hybrid precision location** (`core/location/`): the provider uses free
+  Google Play Services `FusedLocationProviderClient` with
+  `PRIORITY_HIGH_ACCURACY` and a 1000 ms interval when Play Services is
+  available, alongside live `GnssStatus.Callback` telemetry. Platform
+  `LocationManager.GPS_PROVIDER` remains the automatic fallback when fused
+  fixes are unavailable or unusable. No key, billing, connectivity probe, or
+  last-known-location capture is used.
+- **C/N0 multipath rejection:** only used-in-fix satellites contribute their
+  carrier-to-noise density. Each fresh sample is weighted by
+  `w_i = max(cn0_i, 15)^2 / max(sigma_i, 1)^2`; samples beyond 12 m from the
+  2-D median are trimmed, fixes older than 4 s are rejected, and refined
+  accuracy uses weighted RMS with honest 1.5 m/median-sigma clamps. Three
+  clean samples at `<=10 m` with at least five used satellites normally lock
+  in 2–4 seconds.
+- **Capture UX:** the locating dialog is a calm three-step indicator
+  (acquiring satellites → stabilizing precision → locked). The early "use
+  now" action is unavailable until the 12-second indoor fallback. A weak
+  indoor fix is saved only as a draft, with the naming sheet highlighting
+  Satellite Pin-Adjust; finalized coordinates remain immutable.
+- **Map engines:** the keyless default is MapLibre with OpenFreeMap Liberty
+  Street, explicit Dark Street, and Esri Satellite Hybrid. When a non-empty
+  `BuildConfig.GOOGLE_MAPS_API_KEY` is supplied outside Git, the same screens
+  use genuine Google Maps Compose with Normal/Hybrid/Dark types. Both
+  MapLibre views use TextureView mode to prevent Compose transition flashes.
+- **Language and lifecycle:** fresh installs now use English; existing saved
+  language choices and the instant English/বাংলা toggle are unchanged.
+  Foreground pre-warm runs only on Home/Map between ON_RESUME and ON_PAUSE;
+  fused, platform-GPS, and GNSS callbacks are always removed on cancellation,
+  pause, completion, and ViewModel clear.
+- Room remains schema v2 and no data migration is introduced.
 
 ## v3.2.7 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
 

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +64,7 @@ fun CustomerFormSheet(
     initialAddress: String?,
     initialPhone: String = "",
     onAdjustPin: (() -> Unit)? = null,
+    highlightAdjustPin: Boolean = false,
     onDismiss: () -> Unit,
     checkDuplicate: suspend (name: String) -> Boolean,
     onConfirm: suspend (name: String, notes: String, category: String, address: String, phone: String) -> Boolean,
@@ -227,6 +229,14 @@ fun CustomerFormSheet(
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onAdjustPin,
+                    colors = if (highlightAdjustPin) {
+                        ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    } else {
+                        ButtonDefaults.outlinedButtonColors()
+                    },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
                     Icon(
@@ -236,7 +246,7 @@ fun CustomerFormSheet(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        strings.adjustPinButton,
+                        if (highlightAdjustPin) strings.adjustPinHighlighted else strings.adjustPinButton,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

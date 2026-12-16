@@ -4,8 +4,61 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.8] — 2026-12-16
+
+Precision, map clarity, language and transition-stability release
+(`versionCode 12`). Existing customer records, drafts and encrypted backups
+remain fully compatible; Room schema stays v2 and the same permanent
+production signer supports an in-place upgrade from v3.2.7.
+
+### Added — Hybrid Fused + C/N0 precision
+
+- Free Google Play Services fused location is used at high accuracy with a
+  1000 ms interval when available, with automatic platform GPS fallback.
+  The engine never captures `getLastKnownLocation()` and remains usable
+  without Play Services.
+- Used-in-fix satellite C/N0 now contributes to each sample's weight
+  (`accuracy²` plus `signal²` confidence), so low-strength reflected signals
+  inside concrete buildings are strongly down-weighted.
+- Samples beyond 12 m from the median are trimmed, fixes older than 4 s are
+  rejected, and three clean samples at `<=10 m` with at least five used
+  satellites normally auto-lock in 2–4 seconds.
+
+### Improved — Calm, safe capture flow
+
+- The locating dialog now shows three clear stages: Acquiring satellites →
+  Stabilizing precision → Locked.
+- The early "Use current fix now" action is unavailable until the 12-second
+  indoor fallback. Weak indoor captures are stored only as drafts and the
+  naming sheet prominently highlights Satellite Pin-Adjust.
+- Foreground pre-warm is limited to Home and Map and always stops on pause;
+  no service or background tracking is introduced.
+
+### Improved — High-contrast maps with optional Google engine
+
+- The default keyless Street map now uses OpenFreeMap Liberty with crisp
+  cream roads, amber main roads, green parks, blue water, bilingual labels
+  and visible 3-D buildings. Explicit Dark Street and Esri Satellite Hybrid
+  layers remain available with correct attribution.
+- Native Google Maps Compose can be enabled with a non-committed
+  `GOOGLE_MAPS_API_KEY`; without a key the app uses MapLibre/OpenStreetMap
+  and never requires Google Play Services or billing.
+- Marker details and Satellite Pin-Adjust include one-tap verification in
+  Google Maps.
+
+### Fixed — English default and page-transition stability
+
+- Fresh installations now launch in English while preserving the saved
+  language choice and instant English/বাংলা Settings toggle.
+- MapLibre views use TextureView mode, removing the translucent layer flash
+  seen while switching pages. Bottom-tab changes are hard cuts with no
+  overlapping heavy-screen crossfade or slide.
+- Location, GNSS and map callbacks are lifecycle-scoped and removed on
+  cancellation, pause, completion and ViewModel clear to prevent leaks and
+  stale window-token access.
 
 ## [3.2.7] — 2026-12-16
 

@@ -4,6 +4,24 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+import java.util.Properties
+
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use(::load)
+    }
+}
+
+fun quotedBuildConfig(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val googleMapsApiKey = (
+    providers.environmentVariable("GOOGLE_MAPS_API_KEY").orNull
+        ?: localProperties.getProperty("GOOGLE_MAPS_API_KEY")
+        ?: ""
+).trim()
+
 // Production signing is configured ONLY from environment variables, which
 // GitHub Actions populates from repository secrets (see RELEASE_GUIDE.md):
 //   ANDROID_KEYSTORE_PATH     decoded keystore file on the CI runner
@@ -21,9 +39,9 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-        // Plusweb Location v3.2.5 — no Google Maps SDK, no API key, no billing.
-        // Embedded tiles come from OpenStreetMap via CARTO/Esri (see
-        // core/map/MapProviderConfig.kt); GPS uses the platform LocationManager.
+        // Plusweb Location v3.2.8 — optional Google Play Services location
+        // and optional Google Maps Compose engine. The default keyless build
+        // uses platform GPS fallback plus MapLibre/OpenStreetMap tiles.
 
 android {
     namespace = "com.oneclick.locationfinder"
@@ -31,16 +49,12 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.7 (Plusweb Location): Offline Precision GNSS Engine
-        // (hardware-GPS-only burst averaging with cold-start/stale/jump
-        // gates + ≥6-satellite lock, foreground-only pre-warm toggle, live
-        // precision meter) and Satellite Pin-Adjust for drafts; carries all
-        // of v3.2.4 (owner logo + adaptive icons, phone numbers with Room
-        // schema v2 + ACTION_DIAL + long-press copy, CARTO/Esri map layers
-        // + clustering, 7-day Canvas chart, Play Protect hardening).
-        // Package id and Room database name are unchanged (schema stays v2)
-        // so a same-signer build installs as an in-place upgrade keeping
-        // every existing record. First public production release.
+        // Version 3.2.8 (Plusweb Location): hybrid Fused + hardware GNSS
+        // precision with C/N0 weighting, streamlined capture UX, high-contrast
+        // keyless maps with optional native Google Maps Compose, English-first
+        // fresh installs, and TextureView transition hardening. Room stays v2.
+        // Package id and Room database name are unchanged so the permanent
+        // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
         // 8 = v3.2.4, 9 = v3.2.5 (tagged; CI stopped at gradlew exec-bit,
@@ -53,10 +67,12 @@ android {
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "3.2.7"
+        versionCode = 12
+        versionName = "3.2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))
+        manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = googleMapsApiKey
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -154,13 +170,19 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
-    // Location: platform LocationManager only (GPS/network providers).
-    // No Play Services, no Google dependency — capture works on any
-    // Android 7+ device, with or without Google apps, fully offline.
+    // Location: optional free Google Play Services fused provider with a
+    // platform LocationManager GPS fallback. No API key or billing required.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
     // Open-source embedded map: MapLibre Native (OpenGL ES build of the
     // android-sdk 11.x line for maximum low-end device compatibility)
     // rendering OpenStreetMap vector tiles from OpenFreeMap. No API key.
     implementation("org.maplibre.gl:android-sdk:11.13.5")
+
+    // Optional native Google Maps Compose engine. It is selected only when
+    // BuildConfig.GOOGLE_MAPS_API_KEY is non-empty; keyless builds use
+    // MapLibre/OpenStreetMap and never require Google Play Services.
+    implementation("com.google.maps.android:maps-compose:6.1.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 

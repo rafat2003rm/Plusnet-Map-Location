@@ -9,6 +9,8 @@ package com.oneclick.locationfinder.core.location
  * @param source short provider label persisted with the record
  *   (e.g. "fused_gps", "gps", "network").
  * @param elapsedRealtimeNanos monotonic fix time (for freshness checks).
+ * @param cn0DbHz median carrier-to-noise density of GNSS satellites used in
+ *   the fix, when fresh satellite telemetry is available.
  */
 data class LocationFix(
     val latitude: Double,
@@ -17,6 +19,7 @@ data class LocationFix(
     val source: String,
     val fixTimeMillis: Long,
     val elapsedRealtimeNanos: Long,
+    val cn0DbHz: Double? = null,
 )
 
 /**

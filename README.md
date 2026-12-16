@@ -6,8 +6,10 @@ A lightweight, privacy-first **customer location manager** for Android.
 One tap captures the phone's real GPS position, the coordinate is saved
 instantly, you add the customer name, and at day's end everything exports
 to a polished **PDF/CSV** report or an optional encrypted **backup**.
-The embedded map is OpenStreetMap (MapLibre with CARTO Street/Dark and
-Esri Satellite layers) — no Google dependency, no API key, no billing.
+The default embedded map is OpenStreetMap (MapLibre with OpenFreeMap Liberty
+Street/Dark and Esri Satellite layers) — no API key or billing. A native
+Google Maps Compose engine is optional and activates only when a build-time
+key is supplied outside the repository.
 
 > **The phone is the server.** There is no backend, cloud database,
 > account system or telemetry. Users' records, notes and settings live in
@@ -24,22 +26,22 @@ Esri Satellite layers) — no Google dependency, no API key, no billing.
 
 - **One-tap GPS capture** — the coordinate is written to the local database
   *before* the name sheet opens (draft-first), so dismissing the sheet, a
-  crash or a restart can never lose a capture. Platform location only:
-  works offline, with no Play Services requirement. The Offline Precision
-  GNSS Engine averages 5–7 fresh satellite fixes (cold-start/stale/jump
-  fixes filtered, ≥6 satellites used) for ~3–6 m accuracy outdoors, shows a
-  live precision meter, and offers optional Satellite Pin-Adjust right
-  after capture for indoor/RCC-building spots. Foreground-only Fast GPS
-  Pre-warm (Settings) keeps lock warm while the app is open.
+  crash or a restart can never lose a capture. The Hybrid Precision engine
+  uses free Google Play Services fused fixes when available and falls back
+  to platform GPS, while C/N0-weighted averaging rejects reflected/multipath
+  signals. The streamlined 3-step capture auto-locks a clean fix in roughly
+  2–4 seconds and offers Satellite Pin-Adjust for indoor/RCC-building spots.
+  Foreground-only Fast GPS Pre-warm (Settings) keeps lock warm on Home/Map
+  only; nothing runs in the background.
 - **Saved customers & notes** — name, optional phone number (tap to dial,
   long-press to copy), notes (Bangla + English), category, address, GPS
   accuracy; search by name/phone/notes, newest/oldest sort, date filters,
   duplicate guard, immutable coordinates. Long-press any detail field to
   copy it.
 - **Permanent embedded map** — every saved customer is a marker from the
-  same database, with a Street / Dark Street / Satellite Hybrid layer
-  switcher, native clustering for hundreds of pins, "© OpenStreetMap
-  contributors" (© CARTO / © Esri per layer) attribution,
+  same database, with a high-contrast Street / Dark Street / Satellite
+  Hybrid layer switcher, native clustering for hundreds of pins,
+  "© OpenStreetMap contributors" (© Esri per layer) attribution,
   offline-degraded list fallback, and one-tap navigation into any installed
   maps app (`geo:` intents). Optional explicit-tap address lookup
   (Nominatim, coordinates only). Home also shows a compact last-7-days
@@ -54,7 +56,8 @@ Esri Satellite layers) — no Google dependency, no API key, no billing.
   mandatory releases, blocks normal use until the verified signed update
   is installed through Android's official installer (see below).
 - **Mobile UI** — Home · Map · Saved · Export (+ Settings/About),
-  Bangla-default with English toggle, System-default theme (follows the
+  English-default on fresh installs with an instant বাংলা/English toggle,
+  System-default theme (follows the
   device Light/Dark setting; Light/Dark manual overrides in Settings),
   self-hosted fonts, reduced-motion aware. The legacy v2 web/PWA app remains in the
   repo root (`src/`, Capacitor `android/`) as reference only.
@@ -116,7 +119,9 @@ Outputs: `native-app/app/build/outputs/apk/debug/app-debug.apk` and
 `.../release/app-release.apk` (signed only when the release signing
 environment variables are set; unsigned locally otherwise). CI produces
 the signed public APK from a tag push — see
-[RELEASE_GUIDE.md](RELEASE_GUIDE.md).
+[RELEASE_GUIDE.md](RELEASE_GUIDE.md). An optional `GOOGLE_MAPS_API_KEY`
+may be supplied through the environment or ignored `local.properties`;
+without it the keyless MapLibre engine is used.
 
 Legacy web app (reference only): `npm install && npm run dev` (Node 22).
 

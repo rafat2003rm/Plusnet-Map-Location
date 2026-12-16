@@ -1,11 +1,12 @@
-# Plusweb Location v3.2.4 — native Android
+# Plusweb Location v3.2.8 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
-one-tap customer GPS capture. No WebView, no backend, no accounts, no
-Google Maps API key — everything lives in the on-device Room database
-and GPS/export work fully offline. The embedded map is OpenStreetMap
-rendered natively by MapLibre with keyless CARTO Street/Dark vector
-styles and an Esri Satellite Hybrid (imagery + labels) layer switcher.
+one-tap customer GPS capture. No WebView, backend or accounts — everything
+lives in the on-device Room database and GPS/export work fully offline.
+The default embedded map is OpenStreetMap rendered by MapLibre with
+OpenFreeMap Liberty Street, explicit Dark Street and Esri Satellite Hybrid.
+An optional native Google Maps Compose engine can be enabled with a
+build-time key supplied outside Git; no key is required for normal builds.
 
 Package id stays `com.oneclick.locationfinder` and the Room database
 name is unchanged. Same-signer builds install as in-place upgrades with
@@ -55,13 +56,14 @@ Requires the pre-installed JDK 17 / Android SDK 34 under
 - One-tap capture with **draft-first persistence**: coordinates hit Room
   before the name sheet opens, so nothing is ever lost.
 - Permanent Room-driven MapLibre/OSM markers (Street/Dark/Satellite layers,
-  native clustering) with © OpenStreetMap © CARTO / © Esri attribution per
+   native clustering) with © OpenStreetMap / © Esri attribution per
+
   layer, offline-degraded list fallback, and geo-intent navigation
   (any installed maps app). Optional customer phone numbers with one-tap
   dialer and long-press copy; compact 7-day Canvas activity chart on Home.
 - One-tap PDF/CSV export (date ranges, SAF save + share), local
   backup/restore with optional encryption, legacy v2/v3.0 backup import.
-- Bangla-default UI with English toggle; light/dark themes; optional,
+- English-default UI with an instant বাংলা toggle; light/dark themes; optional,
   explicit-tap-only Nominatim address lookup (1 req/s, cached).
 - Automatic updates with a mandatory gate for forced releases and a
   skippable prompt for optional ones; downloads are SHA-256/signer

@@ -50,6 +50,12 @@
         android:usesCleartextTraffic="false"
         tools:ignore="UnusedAttribute"><!-- dataExtractionRules targets API 31+; harmlessly ignored below (minSdk 24) -->
 
+        <!-- Empty by default. The optional Google Maps Compose engine is
+             enabled only when a non-blank key is supplied at build time. -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${GOOGLE_MAPS_API_KEY}" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

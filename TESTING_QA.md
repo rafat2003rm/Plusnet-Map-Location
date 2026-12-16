@@ -26,8 +26,9 @@ cd native-app
 | `CsvExporterTest` phone cases (v3.2.4) | `Phone Number` column after Customer Name; values exported, `+`-leading numbers formula-neutralised (`'+880…`), missing phone renders an empty field. |
 | `BackupSerializerTest` phone cases (v3.2.4) | `phone` round-trips in plain + encrypted backups; verbatim pre-v3.2.4 backup (no `phone` key) imports with `phone = ""`. |
 | `WeeklyActivityTest` (v3.2.4) | 7 local day-starts ending today; counts bucket today/yesterday/window-edge correctly, ignore out-of-window/future records; empty input yields seven zeros. |
-| `MapProviderConfigTest` (v3.2.4) | CARTO Voyager (Street) + Dark Matter URLs pinned; satellite style JSON layers Esri imagery below CARTO labels, attribution mentions Esri, no Google endpoints. |
-| `PrecisionFixAveragerTest` (v3.2.5) | Inverse-variance weighting favours accurate samples; refined accuracy realistic (never 0); 150 m spike trimmed from the burst cluster; cold-start discards first 2 hardware fixes (skipped when warmed); stale (>5 s) fixes rejected; `NETWORK_PROVIDER` never auto-locks (tracked as fallback only); >20 m/1 s jump rejected; satellite gate blocks finalizing below 6 used satellites and passes when unreported; burst entry ≤12 m only, escape needs ≤25 m GPS; partial average needs ≥3 samples; `gpsSourceLabel` for `gps_averaged`/`pin_adjusted`/`network_fallback` in Bangla + English. |
+| `MapProviderConfigTest` (v3.2.8) | OpenFreeMap Liberty Street + Dark Matter URLs pinned; satellite style JSON layers Esri imagery below labels, attribution mentions Esri/OSM, no embedded Google API key. |
+| `PrecisionFixAveragerTest` (v3.2.8) | Accuracy+C/N0 weighting favours clean strong signals; missing C/N0 uses neutral weighting; refined accuracy remains realistic (never 0 and never better than the median raw sigma); >12 m median-distance outliers are trimmed; fixes older than 4 s are rejected; the used-satellite gate requires at least 5; three clean samples are required for stabilization; fused and platform GPS candidates are distinguished while network-only fixes never auto-lock. |
+| `AppPreferencesTest` (v3.2.8) | Null/empty/unknown language codes resolve to English; saved `bn` and `en` values remain supported. |
 | `CustomerRepositoryTest` pin-adjust (v3.2.5) | Draft pin moves + `gpsSource = pin_adjusted` with accuracy metadata unchanged; finalized (named) record refuses pin moves — coordinates immutable. |
 
 The release workflow runs `testDebugUnitTest` + `lintRelease` before it
@@ -52,26 +53,29 @@ proof — reports must say which ran.
 
 ### Manual device checklist (physical phone, release candidate)
 
-1. Fresh install of the candidate; airplane mode: capture, save, search,
-   PDF/CSV, backup all work; no update modal appears.
-2. Online launch: update check completes silently when current.
-3. Publish/point at a test manifest: optional version → bottom sheet with
+1. Fresh install of the candidate launches in English; switching to বাংলা is instant and persists across restart. Airplane mode: capture, save, search, PDF/CSV, backup all work; no update modal appears.
+2. On a physical phone beside a multi-storey concrete building, confirm the 3-step capture auto-locks a clean outdoor fix in about 2–4 seconds and never offers "Use current fix now" before 12 seconds. Indoors, confirm the draft naming sheet highlights Satellite Pin-Adjust.
+3. With Google Play Services present, confirm fused fixes are used and platform GPS still works after Play Services is disabled; confirm the Play Store's location permission remains optional for the keyless map path.
+4. Compare keyless Street/Dark/Satellite layers and native Google Maps (when a valid build-time key is available) for labels, 3-D buildings, marker selection, layer switching, camera centring, and "Verify in Google Maps".
+5. Switch rapidly between Home and Map and confirm no translucent layer flash appears; repeat with the screen off/on and background/foreground to check for stale callbacks or leaked listeners.
+6. Online launch: update check completes silently when current.
+7. Publish/point at a test manifest: optional version → bottom sheet with
    version pill + structured changelog bullets; "Later" dismisses and stays
    dismissed for that version; Settings → Check for updates re-offers manually
    and shows last-checked time / subtle diagnostic on failure.
-4. Mandatory version → gate appears at launch with version pill + changelog
+8. Mandatory version → gate appears at launch with version pill + changelog
    card; Back does nothing; no other UI reachable.
-5. Download with progress; interrupt network → error + Retry; reconnect →
+9. Download with progress; interrupt network → error + Retry; reconnect →
    download completes, verification succeeds, Install button appears.
-6. With installs disallowed: guidance opens Settings; return → Install
+10. With installs disallowed: guidance opens Settings; return → Install
    works after allowing. Decline the system installer prompt → gate
    remains, records intact, retry/install still offered.
-7. Complete install → app reopens on the new version ungated; every
+11. Complete install → app reopens on the new version ungated; every
    record, draft and setting survived the upgrade.
-8. Debug→production first release: confirm Android/verifier refuse the
+12. Debug→production first release: confirm Android/verifier refuse the
    in-place install over v3.1.0 test build; run the documented
    backup/uninstall/reinstall/import migration; records restored.
-9. Corrupt-file check: tamper one byte of a downloaded APK → checksum
+13. Corrupt-file check: tamper one byte of a downloaded APK → checksum
    error, file never reaches the installer.
 
 ## Legacy web app (reference only; run when `src/` is touched)

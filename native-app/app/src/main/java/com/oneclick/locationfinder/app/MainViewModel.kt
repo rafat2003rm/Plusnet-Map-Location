@@ -1,6 +1,7 @@
 package com.oneclick.locationfinder.app
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.oneclick.locationfinder.PlusnetApp
@@ -32,8 +33,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 enum class CaptureFailure { NO_FIX, UNKNOWN }
+
+enum class CapturePhase { ACQUIRING_SATELLITES, STABILIZING_PRECISION, LOCKED }
+
+private const val INDOOR_FALLBACK_DELAY_MS = 12_000L
 
 /**
  * Capture state machine — the heart of the one-tap workflow:
@@ -60,10 +67,16 @@ sealed interface CaptureUiState {
         val targetSamples: Int = com.oneclick.locationfinder.core.location
             .PrecisionFixAverager.BURST_MIN_SAMPLES,
         val canUseNow: Boolean = false,
+        val elapsedMs: Long = 0L,
+        val phase: CapturePhase = CapturePhase.ACQUIRING_SATELLITES,
+        val showIndoorFallback: Boolean = false,
     ) : CaptureUiState
 
     data class LowAccuracy(val fix: LocationFix) : CaptureUiState
-    data class AwaitingName(val draftId: String) : CaptureUiState
+    data class AwaitingName(
+        val draftId: String,
+        val highlightPinAdjust: Boolean = false,
+    ) : CaptureUiState
     data class Failed(val reason: CaptureFailure) : CaptureUiState
 }
 
@@ -179,6 +192,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val fastGpsPrewarm: StateFlow<Boolean> = _fastGpsPrewarm.asStateFlow()
 
     private var appResumed = false
+    private var prewarmScreenActive = false
+
+    fun setPrewarmScreenActive(active: Boolean) {
+        prewarmScreenActive = active
+        maybeStartPrewarm()
+    }
 
     fun setFastGpsPrewarm(enabled: Boolean) {
         preferences.fastGpsPrewarm = enabled
@@ -204,6 +223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun maybeStartPrewarm() {
         if (!appResumed) return
+        if (!prewarmScreenActive) return
         if (!preferences.fastGpsPrewarm) return
         if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
         locationProvider.startPrewarm()
@@ -219,20 +239,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         captureJob?.cancel()
         escapeRequested.set(false)
         captureJob = viewModelScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
             _captureState.value = CaptureUiState.Locating()
+            val elapsedJob = launch {
+                while (isActive) {
+                    delay(250L)
+                    val current = _captureState.value as? CaptureUiState.Locating ?: continue
+                    val elapsed = SystemClock.elapsedRealtime() - startedAt
+                    val best = current.bestAccuracyMeters
+                    _captureState.value = current.copy(
+                        elapsedMs = elapsed,
+                        showIndoorFallback = elapsed >= INDOOR_FALLBACK_DELAY_MS,
+                        canUseNow = elapsed >= INDOOR_FALLBACK_DELAY_MS &&
+                            best != null && best.isFinite() && best <= 15f,
+                    )
+                }
+            }
             val outcome = try {
                 locationProvider.capturePrecisionFix(
                     timeoutMs = LocationProvider.PRECISION_TIMEOUT_MS,
                     escapeRequested = { escapeRequested.get() },
                     onProgress = { progress ->
                         if (_captureState.value is CaptureUiState.Locating) {
+                            val elapsed = SystemClock.elapsedRealtime() - startedAt
+                            val best = progress.bestAccuracyMeters
                             _captureState.value = CaptureUiState.Locating(
-                                bestAccuracyMeters = progress.bestAccuracyMeters,
+                                bestAccuracyMeters = best,
                                 satellitesUsed = progress.satellitesUsed,
                                 satellitesVisible = progress.satellitesVisible,
                                 acceptedSamples = progress.acceptedSamples,
                                 targetSamples = progress.targetSamples,
-                                canUseNow = progress.canUseNow,
+                                canUseNow = elapsed >= INDOOR_FALLBACK_DELAY_MS &&
+                                    best != null && best.isFinite() && best <= 15f,
+                                elapsedMs = elapsed,
+                                phase = if (best == null) {
+                                    CapturePhase.ACQUIRING_SATELLITES
+                                } else {
+                                    CapturePhase.STABILIZING_PRECISION
+                                },
+                                showIndoorFallback = elapsed >= INDOOR_FALLBACK_DELAY_MS,
                             )
                         }
                     },
@@ -242,22 +287,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 com.oneclick.locationfinder.core.location.PrecisionOutcome(null, null)
             }
+            elapsedJob.cancel()
             val fix = outcome.fix
             when {
                 fix == null ->
                     _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
                 outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.AVERAGED ||
-                    outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.SINGLE_GPS ->
+                    outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.SINGLE_GPS -> {
+                    _captureState.value = CaptureUiState.Locating(
+                        bestAccuracyMeters = fix.accuracyMeters,
+                        satellitesUsed = (_captureState.value as? CaptureUiState.Locating)?.satellitesUsed,
+                        acceptedSamples = (_captureState.value as? CaptureUiState.Locating)?.acceptedSamples ?: 0,
+                        targetSamples = (_captureState.value as? CaptureUiState.Locating)?.targetSamples ?: 3,
+                        elapsedMs = SystemClock.elapsedRealtime() - startedAt,
+                        phase = CapturePhase.LOCKED,
+                    )
+                    delay(350L)
                     persistDraft(fix)
-                // Weak hardware GPS or network fallback: ONLY after explicit
-                // user consent in the warning dialog (never auto-accepted).
+                }
                 else -> _captureState.value = CaptureUiState.LowAccuracy(fix)
             }
         }
     }
 
-    /** Escape hatch: finalize immediately with the best hardware fix (≤25 m). */
+    /** Override is intentionally unavailable until the 12-second indoor fallback. */
     fun useCurrentFixNow() {
+        val state = _captureState.value as? CaptureUiState.Locating ?: return
+        if (!state.canUseNow) return
         escapeRequested.set(true)
     }
 
@@ -269,14 +325,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveLowAccuracyAnyway() {
         val state = _captureState.value as? CaptureUiState.LowAccuracy ?: return
-        viewModelScope.launch { persistDraft(state.fix) }
+        val accuracy = state.fix.accuracyMeters
+        viewModelScope.launch {
+            persistDraft(state.fix, highlightPinAdjust = accuracy != null && accuracy > 15f)
+        }
     }
 
     fun discardLowAccuracy() {
         _captureState.value = CaptureUiState.Idle
     }
 
-    fun retryCapture() = startCapture()
+    fun retryCapture() {
+        captureJob?.cancel()
+        captureJob = null
+        _captureState.value = CaptureUiState.Idle
+        startCapture()
+    }
 
     /** Re-open the naming sheet for an existing pending draft. */
     fun openDraftForNaming(draftId: String) {
@@ -306,11 +370,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             false
         }
 
-    private suspend fun persistDraft(fix: LocationFix) {
+    private suspend fun persistDraft(fix: LocationFix, highlightPinAdjust: Boolean = false) {
         try {
             // Durable draft FIRST — only then may the name sheet appear.
             val draft = repository.createDraft(fix)
-            _captureState.value = CaptureUiState.AwaitingName(draft.id)
+            _captureState.value = CaptureUiState.AwaitingName(draft.id, highlightPinAdjust)
         } catch (e: Exception) {
             _captureState.value = CaptureUiState.Failed(CaptureFailure.UNKNOWN)
         }

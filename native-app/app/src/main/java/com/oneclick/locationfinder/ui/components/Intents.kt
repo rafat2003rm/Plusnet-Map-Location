@@ -75,6 +75,26 @@ object Intents {
         openInMaps(context, record)
     }
 
+    fun verifyInGoogleMaps(context: Context, latitude: Double, longitude: Double) {
+        val lat = Format.coordinate(latitude)
+        val lng = Format.coordinate(longitude)
+        val geoUri = Uri.parse("geo:0,0?q=$lat,$lng")
+        val googleMapsIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+            setPackage("com.google.android.apps.maps")
+        }
+        try {
+            context.startActivity(googleMapsIntent)
+            return
+        } catch (e: Exception) {
+            val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
+            } catch (e: Exception) {
+                return
+            }
+        }
+    }
+
     /** Open an https link (attribution, licenses) in the default browser. */
     fun openUrl(context: Context, url: String) {
         try {
