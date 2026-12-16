@@ -89,7 +89,7 @@ DEFAULT ''`, so every pre-v2 record survives untouched. See
   pause, completion, and ViewModel clear.
 - Room remains schema v2 and no data migration is introduced.
 
-## v3.2.9 additions (optional release, versionCode 13)
+## v3.2.10 additions (clean retry of v3.2.9 features, versionCode 14)
 
 - **Raster Street basemap:** `core/map/RasterMapConfig.kt` is a pure,
   device-free config for the CARTO Positron raster base + label-only tiles
@@ -106,7 +106,7 @@ DEFAULT ''`, so every pre-v2 record survives untouched. See
   then weighted averaging. Capture/partial paths use it; `maxIterations=0`
   returns the untrimmed average and empty/network-only sets return null.
 - **Dual optional/mandatory policy:** `release-policy.json` is the single
-  source for the live manifest (v3.2.9: `forceUpdate=false`,
+  source for the live manifest (v3.2.10: `forceUpdate=false`,
   `minimumSupportedVersionCode=12`). `UpdatePolicy` still gates only when
   forced and below the minimum; `UpdatePolicyTest` covers the optional and
   forced paths.

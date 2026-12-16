@@ -55,9 +55,9 @@ class UpdatePolicyTest {
     }
 
     @Test
-    fun `v3 2 9 optional release below minimum is optional not mandatory`() {
+    fun `v3 2 10 optional release below minimum is optional not mandatory`() {
         val m = manifest(
-            latestVersionCode = 13,
+            latestVersionCode = 14,
             minimumSupportedVersionCode = 12,
             forceUpdate = false,
         )
@@ -69,15 +69,15 @@ class UpdatePolicyTest {
             UpdateDecision.OPTIONAL_UPDATE_AVAILABLE,
             UpdatePolicy.decide(11, m),
         )
-        assertEquals(UpdateDecision.UP_TO_DATE, UpdatePolicy.decide(13, m))
+        assertEquals(UpdateDecision.UP_TO_DATE, UpdatePolicy.decide(14, m))
         assertFalse(UpdatePolicy.isMandatoryGateRequired(12, m))
         assertFalse(UpdatePolicy.isMandatoryGateRequired(11, m))
     }
 
     @Test
-    fun `same 3 2 9 release forced below minimum is mandatory`() {
+    fun `same 3 2 10 release forced below minimum is mandatory`() {
         val m = manifest(
-            latestVersionCode = 13,
+            latestVersionCode = 14,
             minimumSupportedVersionCode = 12,
             forceUpdate = true,
         )

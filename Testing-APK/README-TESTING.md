@@ -1,43 +1,51 @@
-# Plusweb Location v3.2.9 — Test APK (current candidate)
+# Plusweb Location v3.2.10 — Test APK (current candidate)
 
-**File:** `Plusweb-Location-v3.2.9-debug.apk`
-**Package:** `com.oneclick.locationfinder` · **versionCode 13** · **versionName 3.2.9**
-**SHA-256:** `fddea06481ec1672957803d55987dab2e2f1e90613756d158bc3cb7f5e263848`
-(see also `SHA256.txt` and `TESTING-REPORT-v3.2.9.md`)
-**Size:** 34,850,417 bytes (33.24 MiB)
-**Built:** 2026-12-17 01:02:56 (Stage 1, debug-signed)
+**File:** `Plusweb-Location-v3.2.10-debug.apk`
+**Package:** `com.oneclick.locationfinder` · **versionCode 14** · **versionName 3.2.10**
+**SHA-256:** `fbcf99e972b6cb31bf2c18a5baa44275bdfd0a88a65a95292ef4f0dd354e1b4d`
+(see also `SHA256.txt` and `TESTING-REPORT-v3.2.10.md`)
+**Size:** 34,850,425 bytes (33.24 MiB)
+**Built:** 2026-12-17 01:30:04 (Stage 1, debug-signed)
 **Signed with:** the Android Debug certificate (same signer as v3.2.7),
 so it installs in place over previous debug test builds keeping every saved
 record (Room schema stays v2). It is a **Stage-1 testing build only** and is
 not attached to a GitHub Release. It cannot install over the production-signed
 v3.2.8 (different signer); on a device that already has production v3.2.8,
-use the production v3.2.9 APK from the GitHub Release after Stage 2, or
+use the production v3.2.10 APK from the GitHub Release after Stage 2, or
 follow the backup/uninstall/reinstall/import migration documented in
 `RELEASE_GUIDE.md`.
 
-What's new in v3.2.9: optional Raster Street basemap (CARTO Positron raster
-+ label-only tiles) selectable in the Layers switcher and Satellite
-Pin-Adjust; a lightweight core-only Material Layers vector icon (no
-`material-icons-extended`); a converged GPS averager with bounded
-median-trimming `while` loop; the optional dual update policy
-(`forceUpdate: false`, `minimumSupportedVersionCode: 12`); `runCatching`
-hardening for geo/dial/URL/clipboard/FileProvider/PackageInstaller with
-bilingual fallback toasts; post-dispose MapView guards and correct
-`onLowMemory()`/`onDestroy()` ordering; new raster/averager/policy unit
-tests. Full details: `CHANGELOG.md` [3.2.9] and
-`Testing-APK/TESTING-REPORT-v3.2.9.md`.
+What's new in v3.2.10 (clean retry of the v3.2.9 feature set): optional
+Raster Street basemap (CARTO Positron raster + label-only tiles) selectable
+in the Layers switcher and Satellite Pin-Adjust; a lightweight core-only
+Material Layers vector icon (no `material-icons-extended`); a converged GPS
+averager with bounded median-trimming `while` loop; the optional dual update
+policy (`forceUpdate: false`, `minimumSupportedVersionCode: 12`);
+`runCatching` hardening for geo/dial/URL/clipboard/FileProvider/
+PackageInstaller with bilingual fallback toasts; post-dispose MapView guards
+and correct `onLowMemory()`/`onDestroy()` ordering; new
+raster/averager/policy unit tests. The release-workflow YAML indentation
+error that failed the v3.2.9 CI run is fixed. Full details:
+`CHANGELOG.md` [3.2.10] and `Testing-APK/TESTING-REPORT-v3.2.10.md`.
+
+The v3.2.9 feature candidate was built locally (debug APK
+`Plusweb-Location-v3.2.9-debug.apk`, SHA-256
+`fddea06481ec1672957803d55987dab2e2f1e90613756d158bc3cb7f5e263848`,
+34,850,417 bytes), but its tag was pushed and CI failed before publishing
+because of the workflow YAML indentation error. v3.2.9 is not live and its
+tag is never reused; v3.2.10 uses the fixed workflow and a new tag.
 
 Suggested device checks for this build: open Map → Layers → Raster Street
 (roads/labels/attribution), switch back to Street/Satellite/Dark and confirm
 persistence; open Satellite Pin-Adjust and select Raster Street, confirm the
 pin still adjusts and finalize keeps coordinates; capture outdoors and
 compare the precision indicator/convergence behavior; Settings → App update
-with a test manifest (expect the optional skippable sheet for v3.2.9, not a
+with a test manifest (expect the optional skippable sheet for v3.2.10, not a
 mandatory gate); test an external intent fallback (e.g. no maps app) and
 confirm the bilingual toast; background/resume the Map/Pin-Adjust screens to
 confirm no crashes or stale callbacks. Install over v3.2.7 test build and
 confirm records intact; if production v3.2.8 is installed, use the production
-v3.2.9 release path or the documented migration.
+v3.2.10 release path or the documented migration.
 
 ---
 

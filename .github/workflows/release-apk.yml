@@ -6,8 +6,9 @@
 # APK signed with the stable production keystore (GitHub repository
 # secrets — never committed), verifies signature/package/checksum,
 # publishes a GitHub Release with the APK + SHA256.txt, and only then
-# updates version.json on main (forceUpdate=true, minimumSupported =
-# the new versionCode). Any failed mandatory step stops publication.
+# updates version.json on main from release-policy.json
+# (v3.2.10: forceUpdate=false, minimumSupportedVersionCode=12). Any failed
+# mandatory step stops publication.
 #
 # Third-party actions are pinned to immutable commit SHAs (version in
 # the trailing comment). Only the built-in GITHUB_TOKEN is used, with
@@ -140,14 +141,14 @@ jobs:
           test -s "$RUNNER_TEMP/release.keystore"
 
       - name: Validate release policy and changelog
-  run: |
-    set -euo pipefail
-    test -f release-policy.json
-    node -e "const p=require('./release-policy.json'); if (typeof p.forceUpdate !== 'boolean') { console.error('forceUpdate must be boolean'); process.exit(1); } if (!Number.isInteger(p.minimumSupportedVersionCode) || p.minimumSupportedVersionCode < 1) { console.error('minimumSupportedVersionCode must be an integer >= 1'); process.exit(1); } console.log('release policy:', JSON.stringify(p));"
-    node scripts/extract-changelog-section.mjs --version "$VERSION" > "$RUNNER_TEMP/changelog-section.md"
-    test -s "$RUNNER_TEMP/changelog-section.md"
-    grep -q '^- ' "$RUNNER_TEMP/changelog-section.md"
-    echo "Real bulleted changelog section found for ${VERSION}."
+        run: |
+          set -euo pipefail
+          test -f release-policy.json
+          node -e "const p=require('./release-policy.json'); if (typeof p.forceUpdate !== 'boolean') { console.error('forceUpdate must be boolean'); process.exit(1); } if (!Number.isInteger(p.minimumSupportedVersionCode) || p.minimumSupportedVersionCode < 1) { console.error('minimumSupportedVersionCode must be an integer >= 1'); process.exit(1); } console.log('release policy:', JSON.stringify(p));"
+          node scripts/extract-changelog-section.mjs --version "$VERSION" > "$RUNNER_TEMP/changelog-section.md"
+          test -s "$RUNNER_TEMP/changelog-section.md"
+          grep -q '^- ' "$RUNNER_TEMP/changelog-section.md"
+          echo "Real bulleted changelog section found for ${VERSION}."
 
       - name: Run Android unit tests
         working-directory: native-app

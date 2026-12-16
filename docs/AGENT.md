@@ -5,17 +5,17 @@
 > native-app rules; where anything here conflicts with `../AGENT.md` or the
 > other root docs (`ARCHITECTURE.md`, `RELEASE_GUIDE.md`,
 > `SECURITY_PRIVACY.md`, `TESTING_QA.md`, `CHANGELOG.md`), the root docs win.
-> This mirror previously described v3.0.0. The v3.2.9 release restores
+> This mirror previously described v3.0.0. The v3.2.10 release restores
 > optional fused location and native Google Maps only behind non-committed
 > build-time configuration; the keyless MapLibre path remains canonical.
-> v3.2.9 adds an optional Raster Street basemap, a core-only Material Layers
+> v3.2.10 adds an optional Raster Street basemap, a core-only Material Layers
 > vector icon, a converged GPS averager, and `runCatching` hardening for
 > external intents/PackageInstaller with bilingual fallback messages.
 
 ## Product in one paragraph
 
 Plusweb Location (`com.oneclick.locationfinder`, current native line
-v3.2.9 / versionCode 13) is a single-owner, offline-first native Android app
+v3.2.10 / versionCode 14) is a single-owner, offline-first native Android app
 (Kotlin + Jetpack Compose + Material 3, Room/SQLite). One tap captures the
 real GPS position; the coordinate is written to Room **before** the name
 sheet opens (draft-first — dismissing/crashing never loses a capture);

@@ -1,4 +1,4 @@
-# Plusweb Location v3.2.9 — native Android
+# Plusweb Location v3.2.10 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
 one-tap customer GPS capture. No WebView, backend or accounts — everything
@@ -28,8 +28,8 @@ over HTTPS; mandatory releases gate normal use until the verified signed
 update is installed via Android's official installer. Public releases are
 built by `../.github/workflows/release-apk.yml` from semver tags.
 
-v3.2.9 (versionCode 13) is an optional, in-place stability/clarity release:
-it adds Raster Street (CARTO Positron + label-only tiles) to the Layers
+v3.2.10 (versionCode 14) is the clean published release of the v3.2.9
+optional, in-place stability/clarity feature set: it adds Raster Street (CARTO Positron + label-only tiles) to the Layers
 switcher and Satellite Pin-Adjust, a core-only Material Layers vector icon,
 a converged GPS averager with bounded median-trimming, and `runCatching`
 hardening for external intents/PackageInstaller with bilingual fallback

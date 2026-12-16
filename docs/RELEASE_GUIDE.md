@@ -17,7 +17,7 @@
   `ANDROID_KEY_PASSWORD`), verifies signature/package/SHA-256, publishes
   the GitHub Release (`Plusnet-Map-Location-<tag>.apk` + `SHA256.txt`),
   and only then updates `version.json` on `main` using
-  `release-policy.json` (v3.2.9 is optional: `forceUpdate=false`,
+  `release-policy.json` (v3.2.10 is optional: `forceUpdate=false`,
   `minimumSupportedVersionCode=12`; the workflow fails if the manifest does
   not match the policy).
 - Local debug/testing APKs (`native-app/build.ps1`, `../Testing-APK/`) are

@@ -4,15 +4,61 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features)). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.10] — 2026-12-17
+
+Clean retry of the v3.2.9 feature set (`versionCode 14`). The v3.2.9 tag
+was pushed, but its GitHub Actions run failed before publishing because
+the workflow YAML had an indentation error in the release-policy step.
+This release fixes that YAML and publishes the same app features under a
+new tag; v3.2.9 is never reused or moved. v3.2.10 is optional:
+`forceUpdate: false` and `minimumSupportedVersionCode: 12`. Room schema
+v2, records, drafts and backups remain compatible, and the same permanent
+production signer supports an in-place upgrade from v3.2.8.
+
+### Fixed — Release workflow and republish
+
+- Corrected the `Validate release policy and changelog` step indentation
+  in `.github/workflows/release-apk.yml` so the policy and real bulleted
+  changelog validation run inside the step (the v3.2.9 run failed with
+  "not enough info to determine what you meant" / invalid workflow file).
+- The release workflow writes `version.json` from `release-policy.json`
+  and the real changelog section, then verifies the raw manifest after
+  the release asset exists.
+- Re-ran Stage 1/2 with the fixed workflow; CI is green and the GitHub
+  Release contains `Plusnet-Map-Location-v3.2.10.apk` + `SHA256.txt`
+  signed with the permanent production key.
+
+### Added/Improved — v3.2.9 feature set (unchanged behavior)
+
+- Optional Raster Street basemap (CARTO Positron + label-only tiles) in
+  the Layers switcher and Satellite Pin-Adjust, with pure
+  `RasterMapConfig` tests.
+- Core-only 24dp Material Layers vector icon used by the switcher and
+  attribution surfaces (no `material-icons-extended`).
+- Converged GPS averager with bounded median-trimming `while` loop and
+  `maxIterations` guard.
+- `runCatching` hardening for geo/dial/URL/clipboard/FileProvider/
+  PackageInstaller with bilingual fallback toasts; MapView post-dispose
+  guards and correct `onLowMemory()`/`onDestroy()` ordering.
+- Optional dual update policy (`forceUpdate: false`, min 12); tests cover
+  optional vs forced-below-minimum paths.
 
 ## [3.2.9] — 2026-12-17
 
-Optional, in-place stability and clarity release (`versionCode 13`).
-This release is optional: `forceUpdate` is false and the minimum supported
+Feature candidate for the clean v3.2.10 release (`versionCode 13`).
+The v3.2.9 tag was pushed, but its CI run failed before publishing because
+of the workflow YAML indentation error described above; v3.2.9 is not
+live and its tag is never reused. Its feature content is what shipped as
+v3.2.10.
+
+Optional, in-place stability and clarity feature candidate
+(`versionCode 13`; shipped as v3.2.10).
+This candidate is optional: `forceUpdate` is false and the minimum supported
 version code remains 12, so v3.2.8 devices can keep using the app while
-v3.2.9 is offered normally. Records, drafts, backups and Room schema v2
+v3.2.9 is offered normally (shipped as v3.2.10). Records, drafts, backups and Room schema v2
 remain compatible; the same permanent production signer supports an
 in-place upgrade from v3.2.8.
 
@@ -37,7 +83,7 @@ in-place upgrade from v3.2.8.
 
 ### Improved — Update policy and robustness
 
-- v3.2.9 is published under the dual optional/mandatory policy:
+- v3.2.9/v3.2.10 use the dual optional/mandatory policy:
   `forceUpdate: false` and `minimumSupportedVersionCode: 12`. Updates below
   the minimum stay optional when forceUpdate is false; forcing a release
   below the minimum still requires the mandatory gate. Unit tests cover

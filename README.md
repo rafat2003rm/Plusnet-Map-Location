@@ -71,7 +71,7 @@ does Stage 2 publish — via `scripts/publish-approved-release.ps1`, a semver
 tag, and GitHub Actions (tests + lint first, APK signed with the stable
 production key, and only after the GitHub Release asset exists does the
 workflow update [`version.json`](version.json) on `main` using
-[`release-policy.json`](release-policy.json) (v3.2.9 is optional:
+[`release-policy.json`](release-policy.json) (v3.2.10 is optional:
 `forceUpdate: false`, `minimumSupportedVersionCode: 12`; future mandatory
 releases change that policy deliberately).
 
