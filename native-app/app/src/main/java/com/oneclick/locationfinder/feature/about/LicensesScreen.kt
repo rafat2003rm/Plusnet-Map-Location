@@ -39,8 +39,7 @@ private const val ITEM_TYPE_LICENSE = "license"
 /**
  * Open Source Licenses: every bundled component and data source with its
  * license and attribution. Map data stays © OpenStreetMap contributors
- * under the ODbL; tiles/styles come from OpenFreeMap (OpenMapTiles data,
- * Natural Earth base imagery).
+ * under the ODbL; raster tiles come from Esri and OpenStreetMap.
  */
 @Composable
 fun LicensesScreen(
@@ -58,18 +57,23 @@ fun LicensesScreen(
             url = MapProviderConfig.ATTRIBUTION_URL,
         ),
         LicenseEntry(
-            title = "OpenFreeMap tiles & styles",
+            title = "Esri raster basemaps",
             license = "Free public service (no SLA)",
-            description = "Vector tiles, sprites and fonts served by " +
-                "tiles.openfreemap.org, built from OpenMapTiles/OSM data " +
-                "with Natural Earth low-zoom raster imagery.",
+            description = "Street, satellite imagery, transportation, place, " +
+                "and dark-gray raster tiles served by ArcGIS Online.",
+            url = null,
+        ),
+        LicenseEntry(
+            title = "OpenFreeMap font glyphs",
+            license = "Free public service (no SLA)",
+            description = "Noto Sans glyph ranges used only to render map cluster counts.",
             url = "https://openfreemap.org",
         ),
         LicenseEntry(
             title = "MapLibre Native for Android",
             license = "BSD 2-Clause",
-            description = "org.maplibre.gl:android-sdk — GPU vector map " +
-                "renderer used for the embedded OpenStreetMap view.",
+            description = "org.maplibre.gl:android-sdk — GPU raster map " +
+                "renderer used for the embedded Esri/OpenStreetMap view.",
             url = "https://github.com/maplibre/maplibre-native",
         ),
         LicenseEntry(

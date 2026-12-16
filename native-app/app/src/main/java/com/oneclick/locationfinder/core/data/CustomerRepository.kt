@@ -4,6 +4,7 @@ import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationDao
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.LocationFix
+import com.oneclick.locationfinder.core.photo.CustomerPhotoManager
 import kotlinx.coroutines.flow.Flow
 
 /** Result of a backup/legacy import merge. Nothing existing is ever overwritten. */
@@ -23,7 +24,10 @@ data class ImportResult(
  * - Backup import skips duplicates (same ID, or same coordinates + name)
  *   instead of overwriting — existing records are never silently removed.
  */
-class CustomerRepository(private val dao: CustomerLocationDao) {
+class CustomerRepository(
+    private val dao: CustomerLocationDao,
+    private val photoManager: CustomerPhotoManager? = null,
+) {
 
     // ---- Observation (Room Flow = single source of truth for UI + markers) ----
 
@@ -101,6 +105,10 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
         category: String,
         phone: String = "",
         nowMillis: Long = System.currentTimeMillis(),
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
+        photoPath: String = "",
     ): CustomerLocationEntity {
         val existing = dao.getById(id)
             ?: throw IllegalArgumentException("Record not found: $id")
@@ -109,12 +117,34 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
         val validCategory =
             Validation.validateOptional(category, Validation.MAX_CATEGORY_LENGTH, "Category")
         val validPhone = Validation.validatePhone(phone)
-        dao.completeDraft(id, validName, validNotes, validCategory, validPhone, nowMillis)
+        val validCustomerCode = Validation.validateCustomerCode(customerCode)
+        val validFloorFlat = Validation.validateFloorFlat(floorFlat)
+        val validBoxInfo = Validation.validateBoxInfo(boxInfo)
+        val validPhotoPath = photoPath.trim()
+        dao.completeDraft(
+            id = id,
+            name = validName,
+            notes = validNotes,
+            category = validCategory,
+            phone = validPhone,
+            customerCode = validCustomerCode,
+            floorFlat = validFloorFlat,
+            boxInfo = validBoxInfo,
+            photoPath = validPhotoPath,
+            updatedAt = nowMillis,
+        )
+        if (validPhotoPath != existing.photoPath && existing.photoPath.isNotBlank()) {
+            photoManager?.delete(existing.photoPath)
+        }
         return existing.copy(
             name = validName,
             notes = validNotes,
             category = validCategory,
             phone = validPhone,
+            customerCode = validCustomerCode,
+            floorFlat = validFloorFlat,
+            boxInfo = validBoxInfo,
+            photoPath = validPhotoPath,
             isDraft = false,
             updatedAt = nowMillis,
         )
@@ -129,6 +159,10 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
         address: String,
         phone: String = "",
         nowMillis: Long = System.currentTimeMillis(),
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
+        photoPath: String = "",
     ): CustomerLocationEntity {
         val existing = dao.getById(id)
             ?: throw IllegalArgumentException("Record not found: $id")
@@ -139,13 +173,36 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
         val validAddress =
             Validation.validateOptional(address, Validation.MAX_ADDRESS_LENGTH, "Address")
         val validPhone = Validation.validatePhone(phone)
-        dao.updateDetails(id, validName, validNotes, validCategory, validAddress, validPhone, nowMillis)
+        val validCustomerCode = Validation.validateCustomerCode(customerCode)
+        val validFloorFlat = Validation.validateFloorFlat(floorFlat)
+        val validBoxInfo = Validation.validateBoxInfo(boxInfo)
+        val validPhotoPath = photoPath.trim()
+        dao.updateDetails(
+            id = id,
+            name = validName,
+            notes = validNotes,
+            category = validCategory,
+            address = validAddress,
+            phone = validPhone,
+            customerCode = validCustomerCode,
+            floorFlat = validFloorFlat,
+            boxInfo = validBoxInfo,
+            photoPath = validPhotoPath,
+            updatedAt = nowMillis,
+        )
+        if (validPhotoPath != existing.photoPath && existing.photoPath.isNotBlank()) {
+            photoManager?.delete(existing.photoPath)
+        }
         return existing.copy(
             name = validName,
             notes = validNotes,
             category = validCategory,
             address = validAddress,
             phone = validPhone,
+            customerCode = validCustomerCode,
+            floorFlat = validFloorFlat,
+            boxInfo = validBoxInfo,
+            photoPath = validPhotoPath,
             isDraft = false,
             updatedAt = nowMillis,
         )
@@ -155,6 +212,20 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
     suspend fun updateAddress(id: String, address: String, nowMillis: Long = System.currentTimeMillis()) {
         val valid = Validation.validateOptional(address, Validation.MAX_ADDRESS_LENGTH, "Address")
         if (valid.isNotEmpty()) dao.updateAddress(id, valid, nowMillis)
+    }
+
+    suspend fun updatePhoto(
+        id: String,
+        photoPath: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): CustomerLocationEntity? {
+        val existing = dao.getById(id) ?: return null
+        val validPath = photoPath.trim()
+        dao.updatePhotoPath(id, validPath, nowMillis)
+        if (validPath != existing.photoPath && existing.photoPath.isNotBlank()) {
+            photoManager?.delete(existing.photoPath)
+        }
+        return existing.copy(photoPath = validPath, updatedAt = nowMillis)
     }
 
     /**
@@ -173,7 +244,9 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
     }
 
     suspend fun delete(id: String) {
+        val existing = dao.getById(id)
         dao.deleteById(id)
+        existing?.photoPath?.takeIf { it.isNotBlank() }?.let { photoManager?.delete(it) }
     }
 
     // ---- Duplicate guard + import ----
@@ -201,8 +274,16 @@ class CustomerRepository(private val dao: CustomerLocationDao) {
         // Phone is sanitized (never throws): odd characters from foreign
         // backups are dropped instead of failing the whole import.
         val sanitized = incoming.map { record ->
-            val cleanPhone = Validation.sanitizePhone(record.phone)
-            if (cleanPhone == record.phone) record else record.copy(phone = cleanPhone)
+            record.copy(
+                phone = Validation.sanitizePhone(record.phone),
+                customerCode = record.customerCode.trim()
+                    .take(Validation.MAX_CUSTOMER_CODE_LENGTH),
+                floorFlat = record.floorFlat.trim()
+                    .take(Validation.MAX_FLOOR_FLAT_LENGTH),
+                boxInfo = record.boxInfo.trim()
+                    .take(Validation.MAX_BOX_INFO_LENGTH),
+                photoPath = "",
+            )
         }
         sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
 

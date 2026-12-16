@@ -80,6 +80,40 @@ class SearchQueryTest {
     }
 
     @Test
+    fun `matchesCustomerQuery covers ISP identity fields`() {
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "",
+                address = "",
+                notes = "",
+                category = "",
+                query = "rafat",
+                customerCode = "rafat_net",
+            ),
+        )
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "",
+                address = "",
+                notes = "",
+                category = "",
+                query = "left window",
+                floorFlat = "2nd Floor, Left Window",
+            ),
+        )
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "",
+                address = "",
+                notes = "",
+                category = "",
+                query = "tj-14",
+                boxInfo = "TJ-14, Port 3",
+            ),
+        )
+    }
+
+    @Test
     fun `matchesCustomerQuery also covers notes and category`() {
         assertTrue(
             Validation.matchesCustomerQuery(

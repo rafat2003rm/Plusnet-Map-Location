@@ -5,4 +5,5 @@
     <!-- Verified update APKs under cacheDir/updates are handed to the
          system package installer via FileProvider. -->
     <cache-path name="updates" path="updates/" />
+    <cache-path name="camera_capture" path="camera_capture/" />
 </paths>

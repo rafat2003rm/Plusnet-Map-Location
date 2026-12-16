@@ -18,6 +18,9 @@ data class RawBackupLocation(
     val updatedAt: Long,
     /** Optional phone (schema v2). `""` for every backup written before v3.2.4. */
     val phone: String = "",
+    val customerCode: String = "",
+    val floorFlat: String = "",
+    val boxInfo: String = "",
 ) {
     fun toEntity(): CustomerLocationEntity = CustomerLocationEntity(
         id = id,
@@ -33,6 +36,9 @@ data class RawBackupLocation(
         createdAt = createdAt,
         updatedAt = updatedAt,
         phone = phone,
+        customerCode = customerCode,
+        floorFlat = floorFlat,
+        boxInfo = boxInfo,
     )
 }
 
@@ -124,6 +130,9 @@ object BackupSerializer {
             "\"createdAt\":${e.createdAt}",
             "\"updatedAt\":${e.updatedAt}",
             "\"phone\":${MiniJson.writeString(e.phone)}",
+            "\"customerCode\":${MiniJson.writeString(e.customerCode)}",
+            "\"floorFlat\":${MiniJson.writeString(e.floorFlat)}",
+            "\"boxInfo\":${MiniJson.writeString(e.boxInfo)}",
         )
         return parts.joinToString(",", "{", "}")
     }
@@ -235,6 +244,12 @@ object BackupSerializer {
             updatedAt = updatedAt,
             // Optional since v3.2.4; absent in every older backup -> "".
             phone = Validation.sanitizePhone((map["phone"] as? String) ?: ""),
+            customerCode = ((map["customerCode"] as? String) ?: "")
+                .take(Validation.MAX_CUSTOMER_CODE_LENGTH),
+            floorFlat = ((map["floorFlat"] as? String) ?: "")
+                .take(Validation.MAX_FLOOR_FLAT_LENGTH),
+            boxInfo = ((map["boxInfo"] as? String) ?: "")
+                .take(Validation.MAX_BOX_INFO_LENGTH),
         )
     }
 

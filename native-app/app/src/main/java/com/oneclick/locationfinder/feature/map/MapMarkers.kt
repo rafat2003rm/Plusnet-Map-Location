@@ -88,6 +88,7 @@ internal fun installMapStyleLayers(style: Style): MapStyleSources {
     style.addLayer(
         SymbolLayer(LAYER_CLUSTER_COUNT, SOURCE_NAMED).withFilter(Expression.has("point_count")).withProperties(
             PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+            PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
             PropertyFactory.textSize(13f),
             PropertyFactory.textColor(AndroidColor.WHITE),
             PropertyFactory.textAllowOverlap(true),

@@ -4,8 +4,18 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features)). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0 (ISP field power pack)). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.3.0] — 2026-12-17
+
+- Replaced all CARTO map tiles with keyless Esri raster sources and an OpenStreetMap Street fallback. Every raster source declares an explicit `maxzoom`, so high zoom levels over-scale the last sharp tile without gray tiles or watermarks; the attribution pill now reads `© Esri · © OpenStreetMap contributors`.
+- Added an indoor Wi-Fi scanning availability hint with a one-tap Android scan-settings action, plus automatic rooftop drift detection that opens a prominent Satellite Roof View pin-adjustment card for weak accuracy or C/N0 fixes.
+- Added fully offline Haversine distance badges and a `Nearest` Saved-screen sort using the latest foreground location fix.
+- Added ISP field identity fields for Customer / PPPoE ID, Floor / Flat / Landmark, and TJ Box / Splitter / Pole across capture, edit, details, search, CSV, PDF, and backup/restore flows.
+- Upgraded Room losslessly from schema v2 to v3 with explicit `MIGRATION_2_3`, preserving every existing customer row and adding the four new fields with empty-string defaults.
+- Added optional private gate/pole photos captured through the system camera or photo picker, resized to 800 px and compressed to WebP on the IO dispatcher, with rounded thumbnails, full-screen preview, and file cleanup on replacement or deletion.
+- Added one-tap KML export for Google Earth Pro and fiber planning, including coordinates, accuracy, address, phone, PPPoE ID, floor/flat, and TJ box details.
 
 ## [3.2.10] — 2026-12-17
 

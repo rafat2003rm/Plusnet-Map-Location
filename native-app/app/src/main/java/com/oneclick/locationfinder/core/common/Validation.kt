@@ -16,6 +16,9 @@ object Validation {
     const val MAX_CATEGORY_LENGTH = 60
     const val MAX_ADDRESS_LENGTH = 500
     const val MAX_PHONE_LENGTH = 32
+    const val MAX_CUSTOMER_CODE_LENGTH = 64
+    const val MAX_FLOOR_FLAT_LENGTH = 120
+    const val MAX_BOX_INFO_LENGTH = 200
 
     fun newId(): String = UUID.randomUUID().toString()
 
@@ -49,6 +52,15 @@ object Validation {
         require(trimmed.length <= maxLength) { "$label must be $maxLength characters or fewer." }
         return trimmed
     }
+
+    fun validateCustomerCode(value: String): String =
+        validateOptional(value, MAX_CUSTOMER_CODE_LENGTH, "Customer code")
+
+    fun validateFloorFlat(value: String): String =
+        validateOptional(value, MAX_FLOOR_FLAT_LENGTH, "Floor / flat")
+
+    fun validateBoxInfo(value: String): String =
+        validateOptional(value, MAX_BOX_INFO_LENGTH, "Box / splitter")
 
     private fun isPhoneChar(ch: Char): Boolean =
         ch.isDigit() || ch == '+' || ch == '-' || ch == ' ' || ch == '(' || ch == ')'
@@ -131,6 +143,9 @@ object Validation {
         category: String,
         query: String,
         phone: String = "",
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
     ): Boolean {
         val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) return false
@@ -145,6 +160,9 @@ object Validation {
             q in address.trim().lowercase(Locale.ROOT) ||
             q in notes.trim().lowercase(Locale.ROOT) ||
             q in category.trim().lowercase(Locale.ROOT) ||
+            q in customerCode.trim().lowercase(Locale.ROOT) ||
+            q in floorFlat.trim().lowercase(Locale.ROOT) ||
+            q in boxInfo.trim().lowercase(Locale.ROOT) ||
             phoneHit
     }
 

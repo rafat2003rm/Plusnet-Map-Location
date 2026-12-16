@@ -5,17 +5,18 @@ By **Plusweb Solution Ltd.** · Founder: **Rafat**.
 A lightweight, privacy-first **customer location manager** for Android.
 One tap captures the phone's real GPS position, the coordinate is saved
 instantly, you add the customer name, and at day's end everything exports
-to a polished **PDF/CSV** report or an optional encrypted **backup**.
-The default embedded map is OpenStreetMap (MapLibre with OpenFreeMap Liberty
-Street/Dark and Esri Satellite layers) — no API key or billing. A native
+to a polished **PDF/CSV/KML** report or an optional encrypted **backup**.
+The default embedded map uses keyless Esri raster Street/Satellite/Dark layers
+with an OpenStreetMap Street fallback — no API key or billing. A native
 Google Maps Compose engine is optional and activates only when a build-time
 key is supplied outside the repository.
 
 > **The phone is the server.** There is no backend, cloud database,
 > account system or telemetry. Users' records, notes and settings live in
 > the on-device Room database and every essential feature works
-> **offline**: GPS capture, saving, search, PDF/CSV and backup/restore.
-> Map tiles need the internet (via free CARTO/Esri/OSM services) and
+> **offline**: GPS capture, saving, search, distance sorting, PDF/CSV/KML and
+> backup/restore.
+> Map tiles need the internet (via free Esri/OSM services) and
 > degrade gracefully without it — coordinates are never faked.
 
 - **Repository:** <https://github.com/rafat2003rm/Plusnet-Map-Location> (`main`)
@@ -33,22 +34,29 @@ key is supplied outside the repository.
   2–4 seconds and offers Satellite Pin-Adjust for indoor/RCC-building spots.
   Foreground-only Fast GPS Pre-warm (Settings) keeps lock warm on Home/Map
   only; nothing runs in the background.
-- **Saved customers & notes** — name, optional phone number (tap to dial,
-  long-press to copy), notes (Bangla + English), category, address, GPS
-  accuracy; search by name/phone/notes, newest/oldest sort, date filters,
-  duplicate guard, immutable coordinates. Long-press any detail field to
-  copy it.
+- **Saved customers & ISP field details** — name, optional phone (tap to
+  dial, long-press to copy), Customer/PPPoE ID, Floor/Flat/Landmark, TJ
+  Box/Splitter/Pole, notes (Bangla + English), category, address, GPS
+  accuracy, and optional private gate/pole photo. Search covers every text
+  field; newest/oldest/nearest sort, date filters, duplicate guard, and
+  immutable coordinates remain intact. Offline Haversine badges show the
+  distance from the latest foreground fix.
+- **Indoor precision** — a non-blocking Wi-Fi scan-availability hint links
+  to Android scan settings, while weak accuracy/C/N0 automatically offers a
+  one-tap Satellite Roof View crosshair for approximately 1–2 m placement.
 - **Permanent embedded map** — every saved customer is a marker from the
   same database, with a high-contrast Street / Raster Street / Dark Street /
   Satellite Hybrid layer switcher, native clustering for hundreds of pins,
-  "© OpenStreetMap contributors" (© Esri per layer) attribution,
+  "© Esri · © OpenStreetMap contributors" attribution, explicit raster
+  `maxzoom` over-zoom without gray high-zoom tiles,
   offline-degraded list fallback, and one-tap navigation into any installed
   maps app (`geo:` intents). Optional explicit-tap address lookup
   (Nominatim, coordinates only). Home also shows a compact last-7-days
   capture activity chart.
 - **Exports** — landscape PDF (embedded Bengali font, page numbers,
-  multi-page) and Excel-ready CSV (UTF-8 BOM, formula-injection guard),
-  generated entirely on-device and saved/shared from the phone.
+  multi-page), Excel-ready CSV (UTF-8 BOM, formula-injection guard), and
+  Google Earth KML with ISP identity and coordinates, generated entirely
+  on-device and saved/shared from the phone.
 - **Backup & restore** — plain or password-encrypted (PBKDF2/AES-GCM)
   backup files with validated preview and non-destructive merge import,
   including legacy v2 web-app backups.
@@ -71,8 +79,8 @@ does Stage 2 publish — via `scripts/publish-approved-release.ps1`, a semver
 tag, and GitHub Actions (tests + lint first, APK signed with the stable
 production key, and only after the GitHub Release asset exists does the
 workflow update [`version.json`](version.json) on `main` using
-[`release-policy.json`](release-policy.json) (v3.2.10 is optional:
-`forceUpdate: false`, `minimumSupportedVersionCode: 12`; future mandatory
+[`release-policy.json`](release-policy.json) (v3.3.0 is optional:
+  `forceUpdate: false`, `minimumSupportedVersionCode: 12`; future mandatory
 releases change that policy deliberately).
 
 The in-app updater:
@@ -138,8 +146,8 @@ Legacy web app (reference only): `npm install && npm run dev` (Node 22).
 
 ## Data & privacy in one paragraph
 
-Everything stays on the device: customer records, notes, drafts and
-settings in the app-private Room database. No analytics, no sync, no cloud
+Everything stays on the device: customer records, notes, drafts, private
+gate/pole photos, and settings in app-private storage. No analytics, no sync, no cloud
 login; the update check sends nothing personal (it only reads a public
 JSON file and, when updating, downloads the public APK). Uninstalling the
 app or clearing its data removes the local database — use

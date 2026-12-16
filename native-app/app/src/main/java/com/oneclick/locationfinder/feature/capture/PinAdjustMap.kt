@@ -60,14 +60,15 @@ import com.google.maps.android.compose.MapType
 import com.google.maps.android.compose.MapUiSettings
 import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.core.map.MapEngineType
+import com.oneclick.locationfinder.core.map.MapNetwork
 import com.oneclick.locationfinder.core.map.MapProviderConfig
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
+import com.oneclick.locationfinder.feature.map.AttributionNotice
 import com.oneclick.locationfinder.feature.map.MapCoordinate
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
 import kotlinx.coroutines.delay
-import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -240,6 +241,16 @@ fun PinAdjustMap(
                         )
                     }
                 }
+            }
+            if (engineType == MapEngineType.MAPLIBRE) {
+                Spacer(Modifier.height(8.dp))
+                AttributionNotice(
+                    text = MapProviderConfig.ATTRIBUTION_TEXT,
+                    onClick = {
+                        Intents.openUrl(context, MapProviderConfig.ATTRIBUTION_URL, onError)
+                    },
+                    modifier = Modifier.align(Alignment.Start),
+                )
             }
         }
 
@@ -430,7 +441,7 @@ private fun MapLibrePinAdjustCanvas(
         MapLibreMapOptions().textureMode(true)
     }
     val mapView = remember(context, mapOptions) {
-        MapLibre.getInstance(context.applicationContext)
+        MapNetwork.initialize(context)
         MapView(context, mapOptions)
     }
 
@@ -480,7 +491,7 @@ private fun MapLibrePinAdjustCanvas(
             map.uiSettings.apply {
                 isCompassEnabled = false
                 isRotateGesturesEnabled = true
-                isAttributionEnabled = true
+                isAttributionEnabled = false
                 isLogoEnabled = false
             }
         }
@@ -491,10 +502,10 @@ private fun MapLibrePinAdjustCanvas(
         val map = mapRef ?: return@LaunchedEffect
         styleLoaded = false
         val builder = when (layerMode) {
-            MapLayerMode.STREET -> Style.Builder().fromUri(MapProviderConfig.STREET_STYLE_URL)
+            MapLayerMode.STREET -> Style.Builder().fromJson(MapProviderConfig.streetStyleJson())
             MapLayerMode.SATELLITE -> Style.Builder().fromJson(MapProviderConfig.satelliteStyleJson())
             MapLayerMode.RASTER_STREET -> Style.Builder().fromJson(MapProviderConfig.rasterStreetStyleJson())
-            MapLayerMode.DARK -> Style.Builder().fromUri(MapProviderConfig.DARK_STYLE_URL)
+            MapLayerMode.DARK -> Style.Builder().fromJson(MapProviderConfig.darkStyleJson())
         }
         map.setStyle(builder) {
             if (!disposed) {

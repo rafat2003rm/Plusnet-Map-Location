@@ -21,8 +21,21 @@ fun CaptureNameSheet(
     onDismiss: () -> Unit,
     onAdjustPin: (() -> Unit)? = null,
     highlightAdjustPin: Boolean = false,
+    showRoofSnapPrompt: Boolean = false,
+    onRoofSnap: (() -> Unit)? = null,
+    onSavePhoto: (suspend (android.net.Uri) -> String?)? = null,
+    onPhotoRemoved: (suspend () -> Boolean)? = null,
     checkDuplicate: suspend (name: String) -> Boolean,
-    onSave: suspend (name: String, notes: String, category: String, phone: String) -> Boolean,
+    onSave: suspend (
+        name: String,
+        notes: String,
+        category: String,
+        phone: String,
+        customerCode: String,
+        floorFlat: String,
+        boxInfo: String,
+        photoPath: String,
+    ) -> Boolean,
 ) {
     val accuracyText = Format.accuracyUi(draft.accuracyMeters)
     val subline = buildList {
@@ -40,10 +53,20 @@ fun CaptureNameSheet(
         initialCategory = draft.category,
         initialAddress = null,
         initialPhone = draft.phone,
+        initialCustomerCode = draft.customerCode,
+        initialFloorFlat = draft.floorFlat,
+        initialBoxInfo = draft.boxInfo,
+        initialPhotoPath = draft.photoPath,
         onAdjustPin = onAdjustPin,
         highlightAdjustPin = highlightAdjustPin,
+        showRoofSnapPrompt = showRoofSnapPrompt,
+        onRoofSnap = onRoofSnap,
+        onSavePhoto = onSavePhoto,
+        onPhotoRemoved = onPhotoRemoved,
         onDismiss = onDismiss,
         checkDuplicate = checkDuplicate,
-        onConfirm = { name, notes, category, _, phone -> onSave(name, notes, category, phone) },
+        onConfirm = { name, notes, category, _, phone, customerCode, floorFlat, boxInfo, photoPath ->
+            onSave(name, notes, category, phone, customerCode, floorFlat, boxInfo, photoPath)
+        },
     )
 }

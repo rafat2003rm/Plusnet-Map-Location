@@ -90,14 +90,16 @@ like a crown jewel (RELEASE_GUIDE.md).
   the (non-personal) update-manifest cache live on the phone. No
   analytics, telemetry, remote logging, sync or cloud backup by the app.
 - **What leaves the device, only when you use the feature online:**
-  OpenFreeMap tile requests when viewing the keyless map (or Google Maps
-  requests only in a build explicitly configured with a Google Maps key);
-  Nominatim reverse-geocode requests (coordinates only, ≤1 req/s) when you
-  explicitly tap "Find address"; the public manifest/APK GETs described
-  above. Fused location uses the device's installed Google Play Services
-  provider and does not upload customer records through this app.
+  Esri raster map-tile requests, OpenStreetMap fallback tile requests, and
+  OpenFreeMap-hosted font-glyph requests when viewing the keyless map (or
+  Google Maps requests only in a build explicitly configured with a Google
+  Maps key); Nominatim reverse-geocode requests (coordinates only, ≤1 req/s)
+  when you explicitly tap "Find address"; the public manifest/APK GETs
+  described above. Fused location uses the device's installed Google Play
+  Services provider and does not upload customer records through this app.
 - **Core features never require those requests:** GPS capture (device
-  hardware), saving/searching, PDF/CSV and backup/restore are fully local.
+  hardware), saving/searching, distance sorting, photo processing,
+  PDF/CSV/KML and backup/restore are fully local.
   When tiles/geocoding are unavailable the app says so and keeps working —
   no fake map or address data is ever shown or stored.
 - **Foreground-only location:** fine/coarse location is requested for
@@ -106,10 +108,11 @@ like a crown jewel (RELEASE_GUIDE.md).
   background tracking.
 - **Permissions (least privilege):** fine/coarse location (foreground,
   requested at capture time only; no background location, no foreground
-  service), INTERNET/ACCESS_NETWORK_STATE (tiles + updates), and
-  `REQUEST_INSTALL_PACKAGES` (verified updates via the system installer,
-  user-approved; see above). Storage permissions are not used — saves use
-  the system file picker (SAF) and cache shares use FileProvider.
+  service), INTERNET/ACCESS_NETWORK_STATE/ACCESS_WIFI_STATE (tiles,
+  Wi-Fi scan-status checks + updates), and `REQUEST_INSTALL_PACKAGES`
+  (verified updates via the system installer, user-approved; see above).
+  Storage permissions are not used — saves use the system file picker (SAF)
+  and cache shares use FileProvider.
 - **Retention:** records persist across restarts and same-signer signed
   updates. Uninstall/clear-data deletes the local database — export a
   backup if that matters to you.
@@ -123,9 +126,9 @@ like a crown jewel (RELEASE_GUIDE.md).
    *backup file* is the protected transport/storage option.
 2. There is no password recovery from the vendor for backup passwords,
    and no cloud account to recover records from — by design.
-3. OpenFreeMap is a free public service without an SLA. Tiles may be slow
-   or unavailable; the app's offline features and records do not depend
-   on it.
+3. Esri, OpenStreetMap, and the font-glyph service are free public services
+   without an SLA. Tiles may be slow or unavailable; the app's offline
+   features and records do not depend on them.
 4. Update security depends on the release key staying secret and backed
    up, and on `version.json` being served from the official repository.
    A compromised GitHub account or leaked keystore would undermine the

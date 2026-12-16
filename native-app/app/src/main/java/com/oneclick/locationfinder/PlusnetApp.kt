@@ -5,6 +5,7 @@ import com.oneclick.locationfinder.core.data.CustomerRepository
 import com.oneclick.locationfinder.core.database.AppDatabase
 import com.oneclick.locationfinder.core.location.DefaultLocationProvider
 import com.oneclick.locationfinder.core.location.LocationProvider
+import com.oneclick.locationfinder.core.photo.CustomerPhotoStore
 import com.oneclick.locationfinder.core.preferences.AppPreferences
 
 /**
@@ -14,8 +15,13 @@ import com.oneclick.locationfinder.core.preferences.AppPreferences
  */
 class PlusnetApp : Application() {
 
+    val customerPhotoStore: CustomerPhotoStore by lazy { CustomerPhotoStore(this) }
+
     val repository: CustomerRepository by lazy {
-        CustomerRepository(AppDatabase.get(this).customerDao())
+        CustomerRepository(
+            AppDatabase.get(this).customerDao(),
+            customerPhotoStore,
+        )
     }
 
     val locationProvider: LocationProvider by lazy {

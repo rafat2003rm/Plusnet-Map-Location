@@ -1,75 +1,106 @@
 package com.oneclick.locationfinder.core.database
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.sql.DriverManager
 
-/**
- * Schema v1 → v2 validation (v3.2.4 phone column).
- *
- * A JVM test cannot open a real SQLite file, so this pins the migration
- * contract exactly: version numbers, the precise ALTER statement (which
- * adds `phone TEXT NOT NULL DEFAULT ''` — existing rows survive untouched
- * and read back `""`), the entity default, and the agreement between the
- * `@Database` version and the migration's start/end versions.
- */
 class AppDatabaseMigrationTest {
 
     @Test
-    fun `database is declared schema version 2`() {
-        // Room's @Database uses CLASS retention (invisible to reflection), so
-        // pin the declaration in the source the compiler/KSP consumes. The
-        // migration's endVersion must agree, or Room would never apply it.
-        // Gradle's test working dir varies (module dir vs project dir), so
-        // walk up a few parents looking for the source file.
-        val relative = "app/src/main/java/com/oneclick/locationfinder/core/database/AppDatabase.kt"
-        var dir: java.io.File? = java.io.File("").absoluteFile
-        var found: java.io.File? = null
-        repeat(4) {
-            val cwd = dir ?: return@repeat
-            // Test working dir is the Gradle project dir locally (native-app/)
-            // but the repo root in some CI setups — try both layouts.
-            val candidates = listOf(
-                java.io.File(cwd, relative),
-                java.io.File(cwd, "native-app/$relative"),
-            )
-            val hit = candidates.firstOrNull { it.isFile }
-            if (hit != null) {
-                found = hit
-                return@repeat
+    fun `database is declared schema version 3 with explicit lossless migration`() {
+        val source = File(
+            "src/main/java/com/oneclick/locationfinder/core/database/AppDatabase.kt",
+        ).readText()
+
+        assertTrue(source.contains("version = 3"))
+        assertTrue(source.contains("MIGRATION_1_2, MIGRATION_2_3"))
+        assertTrue(source.contains("MIGRATION_2_3_SQL"))
+        assertFalse(source.contains("fallbackToDestructiveMigration()"))
+        assertFalse(source.contains("fallbackToDestructiveMigrationOnDowngrade()"))
+    }
+
+    @Test
+    fun `migration 2 to 3 preserves existing rows and adds default identity and photo columns`() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeUpdate(
+                    """
+                    CREATE TABLE customers (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        latitude REAL NOT NULL,
+                        longitude REAL NOT NULL,
+                        accuracyMeters REAL,
+                        gpsSource TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        isDraft INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        phone TEXT NOT NULL DEFAULT ''
+                    )
+                    """.trimIndent(),
+                )
+                statement.executeUpdate(
+                    """
+                    INSERT INTO customers (
+                        id, name, latitude, longitude, accuracyMeters, gpsSource,
+                        address, notes, category, isDraft, createdAt, updatedAt, phone
+                    ) VALUES (
+                        'legacy-1', 'Legacy Customer', 23.810332, 90.412518, 7.5,
+                        'gps', 'Dhaka', 'Call first', 'Shop', 0, 1700000000000,
+                        1700000001000, '+88017123456'
+                    )
+                    """.trimIndent(),
+                )
             }
-            dir = cwd.parentFile
+
+            connection.createStatement().use { statement ->
+                AppDatabase.MIGRATION_2_3_SQL.forEach(statement::executeUpdate)
+            }
+
+            connection.createStatement().use { statement ->
+                statement.executeQuery("PRAGMA table_info(customers)").use { columns ->
+                    val names = mutableSetOf<String>()
+                    while (columns.next()) names += columns.getString("name")
+                    assertTrue(names.containsAll(listOf("customerCode", "floorFlat", "boxInfo", "photoPath")))
+                }
+                statement.executeQuery(
+                    """
+                    SELECT id, name, latitude, longitude, accuracyMeters, gpsSource,
+                           address, notes, category, isDraft, createdAt, updatedAt, phone,
+                           customerCode, floorFlat, boxInfo, photoPath
+                    FROM customers WHERE id = 'legacy-1'
+                    """.trimIndent(),
+                ).use { row ->
+                    assertTrue(row.next())
+                    assertEquals("legacy-1", row.getString("id"))
+                    assertEquals("Legacy Customer", row.getString("name"))
+                    assertEquals(23.810332, row.getDouble("latitude"), 0.0)
+                    assertEquals(90.412518, row.getDouble("longitude"), 0.0)
+                    assertEquals(7.5, row.getDouble("accuracyMeters"), 0.0)
+                    assertEquals("gps", row.getString("gpsSource"))
+                    assertEquals("Dhaka", row.getString("address"))
+                    assertEquals("Call first", row.getString("notes"))
+                    assertEquals("Shop", row.getString("category"))
+                    assertEquals(0, row.getInt("isDraft"))
+                    assertEquals(1700000000000L, row.getLong("createdAt"))
+                    assertEquals(1700000001000L, row.getLong("updatedAt"))
+                    assertEquals("+88017123456", row.getString("phone"))
+                    assertEquals("", row.getString("customerCode"))
+                    assertEquals("", row.getString("floorFlat"))
+                    assertEquals("", row.getString("boxInfo"))
+                    assertEquals("", row.getString("photoPath"))
+                }
+                statement.executeQuery("PRAGMA integrity_check").use { integrity ->
+                    assertTrue(integrity.next())
+                    assertEquals("ok", integrity.getString(1))
+                }
+            }
         }
-        assertTrue("AppDatabase.kt must exist at the pinned path", found != null)
-        assertTrue(found!!.readText().contains("version = 2"))
-        assertEquals(2, AppDatabase.MIGRATION_1_2.endVersion)
-    }
-
-    @Test
-    fun `migration 1_2 adds phone with empty-string default`() {
-        assertEquals(1, AppDatabase.MIGRATION_1_2.startVersion)
-        assertEquals(2, AppDatabase.MIGRATION_1_2.endVersion)
-        assertEquals(
-            "ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL DEFAULT ''",
-            AppDatabase.MIGRATION_1_2_SQL,
-        )
-        // The SQL never drops/recreates the table: rows cannot be lost.
-        assertTrue(!AppDatabase.MIGRATION_1_2_SQL.contains("DROP", ignoreCase = true))
-        assertTrue(!AppDatabase.MIGRATION_1_2_SQL.contains("CREATE TABLE", ignoreCase = true))
-    }
-
-    @Test
-    fun `entity phone defaults to empty for pre-v2 style constructions`() {
-        val entity = CustomerLocationEntity(
-            id = "id-1",
-            name = "Rahim",
-            latitude = 23.810332,
-            longitude = 90.412518,
-            accuracyMeters = 12f,
-            gpsSource = "gps",
-            createdAt = 1_000L,
-            updatedAt = 1_000L,
-        )
-        assertEquals("", entity.phone)
     }
 }

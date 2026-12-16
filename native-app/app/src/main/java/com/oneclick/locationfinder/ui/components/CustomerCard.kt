@@ -69,6 +69,7 @@ fun CustomerCard(
     locale: Locale,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    distanceMeters: Double? = null,
     onClick: () -> Unit,
     onNavigate: () -> Unit,
     onEdit: (() -> Unit)? = null,
@@ -93,6 +94,9 @@ fun CustomerCard(
     }
     val accuracy = remember(customer.accuracyMeters) {
         Format.accuracyUi(customer.accuracyMeters)
+    }
+    val distanceText = remember(distanceMeters, strings) {
+        distanceMeters?.let { strings.distanceAway(it) }?.takeIf { it.isNotBlank() }
     }
     val dateTime = remember(customer.createdAt, locale) {
         Format.dateTime(customer.createdAt, locale)
@@ -173,6 +177,22 @@ fun CustomerCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (distanceText != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                text = distanceText,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                     if (customer.phone.isNotBlank()) {
                         Spacer(Modifier.height(3.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {

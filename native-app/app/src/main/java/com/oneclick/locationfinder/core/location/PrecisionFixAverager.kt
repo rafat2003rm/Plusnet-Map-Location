@@ -1,13 +1,11 @@
 package com.oneclick.locationfinder.core.location
 
+import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.common.Validation
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.asin
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** GNSS telemetry captured at a specific monotonic time. */
@@ -60,7 +58,6 @@ object PrecisionFixAverager {
     const val SOURCE_GPS_AVERAGED = "gps_averaged"
     const val SOURCE_NETWORK_FALLBACK = "network_fallback"
 
-    private const val EARTH_RADIUS_METERS = 6_371_000.0
     private const val DEFAULT_SIGMA_METERS = 25.0
 
     fun isCaptureSource(source: String): Boolean {
@@ -77,13 +74,8 @@ object PrecisionFixAverager {
     fun isNetworkFix(fix: LocationFix): Boolean =
         fix.source.lowercase(Locale.US).contains("network")
 
-    fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLng = Math.toRadians(lng2 - lng1)
-        val a = sin(dLat / 2).pow(2) +
-            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLng / 2).pow(2)
-        return 2 * EARTH_RADIUS_METERS * asin(sqrt(a).coerceIn(0.0, 1.0))
-    }
+    fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double =
+        GeoDistance.distanceMeters(lat1, lng1, lat2, lng2)
 
     fun distanceMeters(a: LocationFix, b: LocationFix): Double =
         haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude)

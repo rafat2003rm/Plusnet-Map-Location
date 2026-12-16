@@ -39,20 +39,23 @@ class PdfExporter {
 
     fun export(
         records: List<CustomerLocationEntity>,
-        headers: List<String>, // 10 localized column titles, CsvExporter.HEADERS order
+        headers: List<String>, // 13 localized column titles, CsvExporter.HEADERS order
         reportTitle: String,
         rangeLabel: String,
         generatedAtMillis: Long,
         locale: Locale,
     ): ByteArray {
-        require(headers.size == 10) { "PDF needs exactly 10 column headers." }
+        require(headers.size == 13) { "PDF needs exactly 13 column headers." }
 
         val pageWidth = 842f // A4 landscape (pt)
         val pageHeight = 595f
         val margin = 32f
         val contentWidth = pageWidth - margin * 2
 
-        val fractions = listOf(0.03f, 0.14f, 0.10f, 0.10f, 0.10f, 0.08f, 0.15f, 0.16f, 0.07f, 0.07f)
+        val fractions = listOf(
+            0.025f, 0.105f, 0.075f, 0.075f, 0.075f, 0.075f,
+            0.07f, 0.07f, 0.06f, 0.12f, 0.13f, 0.06f, 0.06f,
+        )
         val columns = headers.zip(fractions).map { (header, frac) -> Column(header, frac * contentWidth) }
 
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,7 +86,7 @@ class PdfExporter {
 
         // ---------- Layout pass: measure every row, then paginate ----------
         val headerBlockHeight = 62f
-        val tableHeaderHeight = 22f
+        val tableHeaderHeight = 30f
         val footerHeight = 26f
         val firstPageContentTop = margin + headerBlockHeight
         val usableFirstPage = pageHeight - footerHeight - margin - firstPageContentTop - tableHeaderHeight
@@ -124,6 +127,9 @@ class PdfExporter {
                 (index + 1).toString(),
                 record.name.ifBlank { "—" },
                 record.phone.ifBlank { "—" },
+                record.customerCode.ifBlank { "—" },
+                record.floorFlat.ifBlank { "—" },
+                record.boxInfo.ifBlank { "—" },
                 Format.coordinate(record.latitude),
                 Format.coordinate(record.longitude),
                 Format.accuracy(record.accuracyMeters, includeSign = false),
@@ -241,6 +247,6 @@ class PdfExporter {
     }
 
     private companion object {
-        const val BODY_TEXT_SIZE = 9f
+        const val BODY_TEXT_SIZE = 7.5f
     }
 }

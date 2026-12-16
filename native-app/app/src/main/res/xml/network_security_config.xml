@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- HTTPS-only networking (Play Protect hardening, v3.2.4).
-     Every remote surface of this app is HTTPS: map tiles (CARTO/Esri/OSM),
+     Every remote surface of this app is HTTPS: map tiles (Esri/OSM),
      Nominatim reverse geocoding, and the GitHub update manifest/APK.
      Cleartext is denied globally, with no exceptions. -->
 <network-security-config>

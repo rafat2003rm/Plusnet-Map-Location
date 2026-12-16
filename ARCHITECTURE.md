@@ -24,11 +24,11 @@ never stores customer names, coordinates, notes or backups.
 │                         finder.db       updates/*.apk → verify →         │
 │                                         system PackageInstaller UI       │
 │  Fused + platform GPS + C/N0 GNSS (on-device)                            │
-│  MapLibre/OSM tiles or optional native Google Maps (degradable)           │
+│  MapLibre Esri/OSM raster tiles or optional native Google Maps           │
 └───────────────────────────────────────────────────────────────────────────┘
         │ only map tiles / explicit address tap / update artefacts
         ▼
-  CARTO/Esri/OSM tiles · Nominatim (tap-only) · raw.githubusercontent.com
+  Esri/OSM raster tiles · Nominatim (tap-only) · raw.githubusercontent.com
   (version.json) · github.com Releases (signed APK + SHA256.txt)
 ```
 
@@ -40,21 +40,22 @@ appendix at the end of this file. It is not the product surface any more.
 
 | Layer | Location | Responsibilities |
 |---|---|---|
-| Pure logic | `core/common` (Validation/Format), `BestFixSelector`, `CsvExporter`, `core/backup/*` (MiniJson/Crypto/Serializer), `core/update` manifest+policy+verifier helpers | Validation, formatting, backup formats, update decisions. No Android imports; JVM unit-tested. |
-| Data | `core/database` (Room entity/DAO/AppDatabase, schema v2), `core/data/CustomerRepository` | Every business rule: draft-first insert, duplicate guard, search/sort queries, import merge. UI never sees the DAO. |
-| Platform | `core/location` (LocationManager provider), `core/address` (Nominatim, throttled/cached), `core/map` (MapProviderConfig), `core/export/PdfExporter`, `core/update` downloader/verifier/installer (Android halves) | GPS, tiles config, PDF rendering, HTTPS download, archive signature inspection, installer intent. |
+| Pure logic | `core/common` (Validation/Format/GeoDistance), `BestFixSelector`, `CsvExporter`, `KmlExporter`, `core/backup/*` (MiniJson/Crypto/Serializer), `core/update` manifest+policy+verifier helpers | Validation, formatting, Haversine distance, backup/export formats, update decisions. No Android imports; JVM unit-tested. |
+| Data | `core/database` (Room entity/DAO/AppDatabase, schema v3), `core/data/CustomerRepository` | Every business rule: draft-first insert, duplicate guard, search/sort queries, import merge, private-photo lifecycle. UI never sees the DAO. |
+| Platform | `core/location` (LocationManager provider), `core/address` (Nominatim, throttled/cached), `core/map` (raster style config), `core/photo/CustomerPhotoStore`, `core/export/PdfExporter`, `core/update` downloader/verifier/installer (Android halves) | GPS, Wi-Fi scan status, tiles config, WebP photo conversion, PDF rendering, HTTPS download, archive signature inspection, installer intent. |
 | State | `app/MainViewModel`, `core/update/UpdateViewModel` | Capture state machine; update state machine (checking → decision → downloading → verifying → ready-to-install). |
 | UI | `feature/*` screens, `ui/AppRoot.kt`, `ui/strings/AppStrings.kt`, `feature/update/MandatoryUpdateScreen.kt`, `feature/update/OptionalUpdateSheet.kt`, `ui/components/UpdateChangelogCard.kt` | Presentation only. English-default strings with instant Bangla/English parity. AppRoot hoists capture overlays and the mandatory-update gate above the nav graph. |
 
-Room schema v2, table `customers`: id (UUID), name (`""` while draft),
+Room schema v3, table `customers`: id (UUID), name (`""` while draft),
 latitude/longitude (validated, never (0,0), immutable after capture),
 accuracyMeters, gpsSource, address, notes, category, isDraft,
-createdAt/updatedAt, phone (v2, optional, `""` default); indexes on
-`createdAt` and `name`. Schema changes need a new `@Database(version)` +
-explicit `Migration` — destructive fallback is prohibited.
-`MIGRATION_1_2` is `ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL
-DEFAULT ''`, so every pre-v2 record survives untouched. See
-`docs/DATA_MODEL.md` for the full column/query reference.
+createdAt/updatedAt, phone, customerCode, floorFlat, boxInfo, and photoPath;
+indexes on `createdAt` and `name`. Schema changes need a new
+`@Database(version)` + explicit `Migration` — destructive fallback is
+prohibited. `MIGRATION_1_2` adds phone; `MIGRATION_2_3` adds the three ISP
+identity columns and photoPath with `TEXT NOT NULL DEFAULT ''`, so every
+v2 row survives unchanged. See `docs/DATA_MODEL.md` for the full
+column/query reference.
 
 ## v3.2.8 notes (Hybrid Precision Fused/GNSS, dual map engines, English default)
 
@@ -89,37 +90,46 @@ DEFAULT ''`, so every pre-v2 record survives untouched. See
   pause, completion, and ViewModel clear.
 - Room remains schema v2 and no data migration is introduced.
 
-## v3.2.10 additions (clean retry of v3.2.9 features, versionCode 14)
+## v3.3.0 additions (ISP field power pack, versionCode 15)
 
-- **Raster Street basemap:** `core/map/RasterMapConfig.kt` is a pure,
-  device-free config for the CARTO Positron raster base + label-only tiles
-  (and the existing Esri imagery + CARTO label hybrid). MapLibre and
-  Pin-Adjust MapViews select it from `MapLayerMode.RASTER_STREET`; the
-  switcher, Google fallback (Normal), attribution and pure unit tests are
-  in `MapSearchBar.kt`, `PinAdjustMap.kt`, `MapEngines.kt`,
-  `RasterMapConfigTest.kt` and `TESTING_QA.md`. No API key/billing.
-- **Layers icon:** `res/drawable/ic_layers.xml` is a 24dp Material Layers
-  vector (core icons only). The Layers switcher and attribution surfaces use
-  `painterResource(R.drawable.ic_layers)`; no `material-icons-extended`.
-- **Converged GPS averager:** `PrecisionFixAverager.convergedAverage` uses a
-  bounded `while` loop with median trimming until the sample set is stable,
-  then weighted averaging. Capture/partial paths use it; `maxIterations=0`
-  returns the untrimmed average and empty/network-only sets return null.
-- **Dual optional/mandatory policy:** `release-policy.json` is the single
-  source for the live manifest (v3.2.10: `forceUpdate=false`,
-  `minimumSupportedVersionCode=12`). `UpdatePolicy` still gates only when
-  forced and below the minimum; `UpdatePolicyTest` covers the optional and
-  forced paths.
-- **External-intent/updater hardening:** `Intents` and `PackageInstaller`
-  wrap geo/dial/URL/clipboard/FileProvider/package-installer operations in
-  `runCatching` and report `MessageKey.ERROR_INTENT_FAILED` with bilingual
-  fallback toasts; MapLibre and Pin-Adjust map views guard post-dispose
-  callbacks and call `onLowMemory()`/`onDestroy()` in order.
-- **Release hygiene:** `generate-version-json.mjs` supports `--policy`,
-  `--use-changelog`, `--notes-file` and `--dry-run`; the workflow validates
-  the policy and a real bulleted changelog section before building and
-  fails if the manifest does not match the policy. `gradlew` remains mode
-  100755; `core/data/` is not ignored.
+- **Keyless raster maps:** `core/map/RasterMapConfig.kt` defines Esri
+  World Street Map, Esri World Imagery, Esri World Transportation, Esri
+  World Boundaries and Places, Esri Dark Gray Base/Reference, and an
+  OpenStreetMap Standard fallback. Every raster source declares `minzoom`
+  and `maxzoom`; MapLibre over-scales the final tile through zoom 21–22,
+  avoiding z19+ requests, gray tiles, and provider watermarks. The app no
+  longer contains any CARTO URL. MapLibre uses an app-identifying
+  OpenStreetMap User-Agent, while the custom attribution pill reads
+  `© Esri · © OpenStreetMap contributors` without the native attribution or
+  logo peeking below it.
+- **Indoor precision:** capture checks `WifiManager.isWifiEnabled` and the
+  API-30 `isScanThrottleEnabled` contract. A non-blocking inline tip can
+  open Android Wi-Fi/location scanning settings. When the accepted fix is
+  weaker than 8 m or C/N0 is below 20 dB-Hz, the naming sheet opens with a
+  prominent rooftop card; its action enters Satellite Hybrid crosshair mode
+  without changing the user's persisted map preference.
+- **Offline distance:** `core/common/GeoDistance.kt` is a pure Haversine
+  implementation. The latest foreground fix drives compact CustomerCard
+  distance badges and the Saved screen's `Nearest` sort without any
+  network call.
+- **ISP identity and lossless Room v3:** customerCode, floorFlat, and
+  boxInfo are optional, validated, searchable in SQL and memory, visible
+  and long-press-copyable in details, and included in CSV, PDF, KML, and
+  backward-compatible backup JSON. `MIGRATION_2_3` uses four explicit
+  `ALTER TABLE ... DEFAULT ''` statements and is verified by a JVM SQLite
+  migration test that preserves a representative v2 row.
+- **Private gate/pole photos:** `core/photo/CustomerPhotoStore.kt` converts
+  system-camera or photo-picker output to an app-private 800 px WebP on
+  `Dispatchers.IO`; no camera/media permission is required. The details
+  sheet provides a rounded thumbnail and full-screen preview, and the
+  repository removes replaced or deleted-customer files.
+- **KML export:** `core/export/KmlExporter.kt` is pure XML-escaped Kotlin
+  with one placemark per filtered customer. Coordinates use KML's
+  longitude/latitude/altitude order and include name, phone, PPPoE ID,
+  floor/flat, TJ box, accuracy, and address metadata.
+- **Release policy:** v3.3.0 remains optional with
+  `forceUpdate=false` and `minimumSupportedVersionCode=12`. The release
+  workflow embeds the real bulleted v3.3.0 changelog in `version.json`.
 
 ## v3.2.7 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
 
@@ -328,8 +338,9 @@ and verifies the raw URL. The manifest host stores no user data.
 
 ## Offline behaviour matrix
 
-Works fully offline: GPS capture, Room CRUD/search/sort/filters, notes,
-PDF/CSV export, backup/restore, themes, settings, marker list, and update
+Works fully offline: GPS capture, Room CRUD/search/sort/filters, Haversine
+distance badges and Nearest sorting, notes, private photo capture/processing,
+PDF/CSV/KML export, backup/restore, themes, settings, marker list, and update
 *decisions* from the cached validated manifest.
 Needs network (degrades gracefully, never crashes, never fakes data):
 OSM map tiles (notice + list), explicit-tap address lookup (fails quietly,
@@ -348,7 +359,7 @@ records untouched and safe).
 ## Known limitations
 
 - ARM APKs only (`arm64-v8a`/`armeabi-v7a`, due to the MapLibre native lib).
-- CARTO/Esri/OSM tiles need internet and carry no SLA; there are no offline
+- Esri/OSM raster tiles need internet and carry no SLA; there are no offline
   tile downloads. Tiles failing never affects records/capture/exports.
 - Room data can be lost by uninstall/clear-data — backups are the
   durability story. Local storage cannot resist a rooted device (see

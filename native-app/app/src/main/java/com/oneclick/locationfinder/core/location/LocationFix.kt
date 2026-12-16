@@ -22,6 +22,21 @@ data class LocationFix(
     val cn0DbHz: Double? = null,
 )
 
+object IndoorPrecision {
+    const val ROOF_SNAP_ACCURACY_METERS = 8f
+    const val WEAK_CN0_DB_HZ = 20.0
+
+    fun shouldOfferRoofSnap(accuracyMeters: Float?, cn0DbHz: Double?): Boolean {
+        val weakAccuracy = accuracyMeters != null &&
+            accuracyMeters.isFinite() &&
+            accuracyMeters > ROOF_SNAP_ACCURACY_METERS
+        val weakSignal = cn0DbHz != null &&
+            cn0DbHz.isFinite() &&
+            cn0DbHz < WEAK_CN0_DB_HZ
+        return weakAccuracy || weakSignal
+    }
+}
+
 /**
  * Pure "which fix is best / good enough" rules, unit-tested without Android.
  *

@@ -51,7 +51,7 @@ import java.util.Locale
 
 /**
  * Always-visible basemap attribution. The text follows the active layer
- * (OSM/CARTO for Street & Dark Street, Esri/OSM/CARTO for Satellite) so the
+ * (Esri/OSM for Street, Dark Street, and Satellite) so the
  * on-screen credit always matches the imagery actually rendered.
  */
 @Composable

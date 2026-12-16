@@ -35,6 +35,8 @@ import com.oneclick.locationfinder.ui.strings.AppStrings
 fun CaptureProgressDialog(
     state: CaptureUiState.Locating,
     strings: AppStrings,
+    showWifiScanTip: Boolean = false,
+    onOpenWifiScanSettings: () -> Unit = {},
     onUseCurrentFix: () -> Unit,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
@@ -132,6 +134,37 @@ fun CaptureProgressDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (showWifiScanTip) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = strings.wifiScanLimitedTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = strings.wifiScanLimitedBody,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onOpenWifiScanSettings,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    text = strings.openWifiScanSettings,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },

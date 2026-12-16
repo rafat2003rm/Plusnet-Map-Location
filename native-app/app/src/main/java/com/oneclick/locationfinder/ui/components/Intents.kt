@@ -162,6 +162,26 @@ object Intents {
         openAppSettings(context, onError)
     }
 
+    fun openWifiScanSettings(
+        context: Context,
+        onError: (MessageKey) -> Unit = {},
+    ) {
+        val actions = listOf(
+            Settings.ACTION_WIFI_SETTINGS,
+            Settings.ACTION_LOCATION_SOURCE_SETTINGS,
+        )
+        for (action in actions) {
+            val launched = runCatching {
+                context.startActivity(
+                    Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                true
+            }.getOrDefault(false)
+            if (launched) return
+        }
+        onError(MessageKey.ERROR_INTENT_FAILED)
+    }
+
     /** Write [bytes] under cache/exports and return a shareable content URI. */
     fun shareFile(
         context: Context,

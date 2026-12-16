@@ -1,66 +1,148 @@
 package com.oneclick.locationfinder.core.map
 
-/**
- * Pure raster basemap configuration for the embedded MapLibre map.
- *
- * The satellite hybrid and the optional raster Street layer are both built
- * from raster tile sources (Esri World Imagery + CARTO labels, or CARTO
- * Positron + CARTO label-only tiles). Keeping the JSON in one pure object
- * makes the tile URLs, layer order and attribution testable without an
- * Android device or a map engine.
- *
- * No API key, billing or Google Play Services is involved: CARTO/Esri serve
- * public raster tiles over HTTPS, and MapLibre renders them natively.
- */
+data class RasterSourceSpec(
+    val id: String,
+    val tileUrl: String,
+    val minZoom: Int,
+    val maxZoom: Int,
+    val attribution: String,
+)
+
 object RasterMapConfig {
 
     const val TILE_SIZE = 256
+    const val STREET_MAX_ZOOM = 18
+    const val OSM_MAX_ZOOM = 19
+    const val DARK_MAX_ZOOM = 16
 
+    const val ESRI_STREET_TILE_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+    const val OSM_STREET_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     const val SATELLITE_TILE_URL =
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-
+    const val SATELLITE_ROADS_TILE_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}"
     const val SATELLITE_LABELS_TILE_URL =
-        "https://basemaps.cartocdn.com/rastertiles/light_only_labels/{z}/{x}/{y}.png"
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+    const val DARK_BASE_TILE_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+    const val DARK_REFERENCE_TILE_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
 
-    const val RASTER_STREET_TILE_URL =
-        "https://basemaps.cartocdn.com/rastertiles/positron/{z}/{x}/{y}.png"
+    const val ATTRIBUTION_TEXT = "© Esri · © OpenStreetMap contributors"
+    const val GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
-    const val RASTER_STREET_LABELS_TILE_URL =
-        "https://basemaps.cartocdn.com/rastertiles/positron_only_labels/{z}/{x}/{y}.png"
+    fun streetSources(): List<RasterSourceSpec> = listOf(
+        RasterSourceSpec(
+            id = "osm-fallback",
+            tileUrl = OSM_STREET_TILE_URL,
+            minZoom = 0,
+            maxZoom = OSM_MAX_ZOOM,
+            attribution = "© OpenStreetMap contributors",
+        ),
+        RasterSourceSpec(
+            id = "esri-street",
+            tileUrl = ESRI_STREET_TILE_URL,
+            minZoom = 0,
+            maxZoom = STREET_MAX_ZOOM,
+            attribution = "© Esri",
+        ),
+    )
 
-    const val GLYPHS_URL =
-        "https://basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf"
+    fun satelliteSources(): List<RasterSourceSpec> = listOf(
+        RasterSourceSpec(
+            id = "esri-imagery",
+            tileUrl = SATELLITE_TILE_URL,
+            minZoom = 0,
+            maxZoom = STREET_MAX_ZOOM,
+            attribution = "© Esri",
+        ),
+        RasterSourceSpec(
+            id = "esri-roads",
+            tileUrl = SATELLITE_ROADS_TILE_URL,
+            minZoom = 0,
+            maxZoom = STREET_MAX_ZOOM,
+            attribution = "© Esri",
+        ),
+        RasterSourceSpec(
+            id = "esri-labels",
+            tileUrl = SATELLITE_LABELS_TILE_URL,
+            minZoom = 0,
+            maxZoom = STREET_MAX_ZOOM,
+            attribution = "© Esri",
+        ),
+    )
 
-    const val SATELLITE_ATTRIBUTION_TEXT =
-        "© Esri · © OpenStreetMap contributors © CARTO"
+    fun darkSources(): List<RasterSourceSpec> = listOf(
+        RasterSourceSpec(
+            id = "esri-dark-base",
+            tileUrl = DARK_BASE_TILE_URL,
+            minZoom = 0,
+            maxZoom = DARK_MAX_ZOOM,
+            attribution = "© Esri",
+        ),
+        RasterSourceSpec(
+            id = "esri-dark-reference",
+            tileUrl = DARK_REFERENCE_TILE_URL,
+            minZoom = 0,
+            maxZoom = DARK_MAX_ZOOM,
+            attribution = "© Esri",
+        ),
+    )
 
-    const val RASTER_STREET_ATTRIBUTION_TEXT =
-        "© OpenStreetMap contributors © CARTO"
+    fun osmStreetSources(): List<RasterSourceSpec> = listOf(
+        RasterSourceSpec(
+            id = "osm-street",
+            tileUrl = OSM_STREET_TILE_URL,
+            minZoom = 0,
+            maxZoom = OSM_MAX_ZOOM,
+            attribution = "© OpenStreetMap contributors",
+        ),
+    )
 
-    fun satelliteStyleJson(): String = """
-        {"version":8,"name":"Plusweb Satellite Hybrid",
-         "sources":{
-           "esri":{"type":"raster","tiles":["$SATELLITE_TILE_URL"],"tileSize":$TILE_SIZE,
-                   "attribution":"Esri, Maxar, Earthstar Geographics"},
-           "labels":{"type":"raster","tiles":["$SATELLITE_LABELS_TILE_URL"],"tileSize":$TILE_SIZE,
-                     "attribution":"© OpenStreetMap contributors © CARTO"}},
-         "glyphs":"$GLYPHS_URL",
-         "layers":[
-           {"id":"bg","type":"background","paint":{"background-color":"#1a1d21"}},
-           {"id":"esri-imagery","type":"raster","source":"esri"},
-           {"id":"labels-overlay","type":"raster","source":"labels"}]}
-    """.trimIndent()
+    fun streetStyleJson(): String = styleJson(
+        name = "Plusweb Esri Street",
+        backgroundColor = "#f8f9fa",
+        sources = streetSources(),
+        rasterLayers = listOf("osm-fallback", "esri-street"),
+    )
 
-    fun rasterStreetStyleJson(): String = """
-        {"version":8,"name":"Plusweb Raster Street",
-         "sources":{
-           "positron":{"type":"raster","tiles":["$RASTER_STREET_TILE_URL"],"tileSize":$TILE_SIZE,
-                       "attribution":"© OpenStreetMap contributors © CARTO"},
-           "labels":{"type":"raster","tiles":["$RASTER_STREET_LABELS_TILE_URL"],"tileSize":$TILE_SIZE,
-                     "attribution":"© OpenStreetMap contributors © CARTO"}},
-         "layers":[
-           {"id":"bg","type":"background","paint":{"background-color":"#f8f9fa"}},
-           {"id":"positron-base","type":"raster","source":"positron"},
-           {"id":"labels-overlay","type":"raster","source":"labels"}]}
-    """.trimIndent()
+    fun satelliteStyleJson(): String = styleJson(
+        name = "Plusweb Satellite Hybrid",
+        backgroundColor = "#1a1d21",
+        sources = satelliteSources(),
+        rasterLayers = listOf("esri-imagery", "esri-roads", "esri-labels"),
+    )
+
+    fun darkStyleJson(): String = styleJson(
+        name = "Plusweb Dark Street",
+        backgroundColor = "#202124",
+        sources = darkSources(),
+        rasterLayers = listOf("esri-dark-base", "esri-dark-reference"),
+    )
+
+    fun rasterStreetStyleJson(): String = styleJson(
+        name = "Plusweb OpenStreetMap Street",
+        backgroundColor = "#f8f9fa",
+        sources = osmStreetSources(),
+        rasterLayers = listOf("osm-street"),
+    )
+
+    private fun styleJson(
+        name: String,
+        backgroundColor: String,
+        sources: List<RasterSourceSpec>,
+        rasterLayers: List<String>,
+    ): String {
+        val sourceJson = sources.joinToString(",") { source ->
+            """"${source.id}":{"type":"raster","tiles":["${source.tileUrl}"],"tileSize":$TILE_SIZE,"minzoom":${source.minZoom},"maxzoom":${source.maxZoom},"attribution":"${source.attribution}"}"""
+        }
+        val layerJson = buildList {
+            add("""{"id":"bg","type":"background","paint":{"background-color":"$backgroundColor"}}""")
+            rasterLayers.forEach { sourceId ->
+                add("""{"id":"$sourceId","type":"raster","source":"$sourceId"}""")
+            }
+        }.joinToString(",")
+        return """{"version":8,"name":"$name","glyphs":"$GLYPHS_URL","sources":{$sourceJson},"layers":[$layerJson]}"""
+    }
 }

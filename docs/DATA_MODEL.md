@@ -1,14 +1,19 @@
-# Data Model — OneClick Location Finder v3.0.0
+# Data Model — Plusweb Location v3.3.0
 
 ## On-device database
 
-Room/SQLite file `oneclick-location-finder.db`, **schema version 2**
-(v3.2.4). Single entity (table `customers`). Room is the single source of
+Room/SQLite file `oneclick-location-finder.db`, **schema version 3**
+(v3.3.0). Single entity (table `customers`). Room is the single source of
 truth for lists, counts, map markers, exports and backups.
 
 **Migration v1 → v2 (`MIGRATION_1_2`, v3.2.4):**
 `ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL DEFAULT ''` —
 existing rows survive untouched and read back with `phone = ""`.
+
+**Migration v2 → v3 (`MIGRATION_2_3`, v3.3.0):**
+four explicit statements add `customerCode`, `floorFlat`, `boxInfo`, and
+`photoPath`, each `TEXT NOT NULL DEFAULT ''`. Existing rows, coordinates,
+phone numbers, drafts, and timestamps survive unchanged.
 `fallbackToDestructiveMigration` is never used.
 
 | Column | Type | Notes |
@@ -25,7 +30,11 @@ existing rows survive untouched and read back with `phone = ""`.
 | `isDraft` | INTEGER | 1 from capture until named; 0 after |
 | `createdAt` | INTEGER | Epoch ms of fix/save |
 | `updatedAt` | INTEGER | Epoch ms of last edit |
-| `phone` | TEXT NOT NULL DEFAULT `''` | Optional phone (v2); ≤32 chars, digits/`+`/`-`/spaces/parens; `""` when absent |
+| `phone` | TEXT NOT NULL DEFAULT `''` | Optional phone; ≤32 chars, digits/`+`/`-`/spaces/parens; `""` when absent |
+| `customerCode` | TEXT NOT NULL DEFAULT `''` | Optional Customer / PPPoE ID; ≤64 chars |
+| `floorFlat` | TEXT NOT NULL DEFAULT `''` | Optional Floor / Flat / Landmark; ≤120 chars |
+| `boxInfo` | TEXT NOT NULL DEFAULT `''` | Optional TJ Box / Splitter / Pole; ≤200 chars |
+| `photoPath` | TEXT NOT NULL DEFAULT `''` | Optional app-private WebP path under `filesDir/customer_photos/`; device-local and not included in backup JSON |
 
 Indexes: `createdAt`, `name`.
 
@@ -35,7 +44,7 @@ Indexes: `createdAt`, `name`.
 GPS fix accepted ──► DRAFT (isDraft=1, name="")
                           │  dismiss sheet / crash / restart → stays DRAFT
                           ▼ name saved
-                       NAMED ──edit name/notes/category/address/phone──► NAMED
+                       NAMED ──edit details/identity/photo (coords unchanged)──► NAMED
                           │
                           └── explicit confirmed delete ──► (row removed)
 ```
@@ -51,11 +60,12 @@ Rules enforced in `CustomerRepository` + `Validation`:
 
 - `observeAllNewestFirst/OldestFirst`, `observeDrafts`
 - `observeSearchNewest/OldestFirst(query, from, to)` — SQL `LIKE` over
-  name/phone/notes/category/address/coordinates + date range (Saved screen)
+  name/phone/customerCode/floorFlat/boxInfo/notes/category/address/coordinates
+  + date range (Saved screen)
 - `observeTotalCount`, `observeCountSince(dayStart)`, `countInRange`
 - `getInRange` (export, chronological), `getAllOnce` (backup/duplicates)
 - Writes: `insert`, `insertAll`, `completeDraft`, `updateDetails`,
-  `updateAddress`, `deleteById`
+  `updateAddress`, `updatePhotoPath`, `deleteById`
 
 ## Duplicate rule (unchanged from v2)
 
@@ -68,16 +78,17 @@ duplicates (same id, or same coordinates+name) and never overwrites.
 
 **v3 (native):**
 ```json
- {"app":"oneclick-location-finder","version":3,"exportedAt":<ms>,
+ {"app":"plusnet-map-location","version":3,"exportedAt":<ms>,
  "encrypted":false,"locations":[{"id","name","latitude","longitude",
  "accuracyMeters","gpsSource","address","notes","category","isDraft",
- "createdAt","updatedAt","phone"}]}
+ "createdAt","updatedAt","phone","customerCode","floorFlat","boxInfo"}]}
 ```
 Encrypted variant: `"encrypted":true,"cipher":{"salt","iv","ciphertext"}`
 (Base64; payload is `{"locations":[…]}`). Crypto: PBKDF2-HMAC-SHA256
 (210 000 iterations, 16-byte salt) → AES-256-GCM (12-byte IV). The `phone`
-key (v3.2.4+) is optional on import: backups written before it existed
-import with `phone = ""` (100% backward-compatible).
+key (v3.2.4+) and the three ISP identity keys (v3.3.0+) are optional on
+import: older backups import with empty values (100% backward-compatible).
+Photos remain device-local and are not embedded in backup JSON.
 
 **Legacy v1 (web app, read support):**
 `{app, version:1, data:{users:[…], locations:[{id,title,lat,lng,address,
@@ -93,9 +104,10 @@ preview. Verified counts are shown before anything is written.
 
 ## Preferences (not records)
 
-`SharedPreferences "app_prefs"`: `language` (`bn` default / `en`),
+`SharedPreferences "app_prefs"`: `language` (`en` default / `bn`),
 `theme_mode` (`SYSTEM`/`LIGHT`/`DARK`), persisted map camera and map layer
-(`map_layer_mode`: `STREET`/`SATELLITE`, v3.2.4). No customer data lives here.
+(`map_layer_mode`: `STREET`/`SATELLITE`/`RASTER_STREET`/`DARK`). No customer
+data lives here.
 
 `SharedPreferences "update_prefs"` (v3.2.0 updater): last *validated*
 public `version.json` payload + its fetch timestamp (offline gate

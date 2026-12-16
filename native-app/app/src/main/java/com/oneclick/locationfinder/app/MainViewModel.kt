@@ -14,8 +14,11 @@ import com.oneclick.locationfinder.core.data.CustomerRepository
 import com.oneclick.locationfinder.core.data.ImportResult
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.BestFixSelector
+import com.oneclick.locationfinder.core.location.IndoorPrecision
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
+import com.oneclick.locationfinder.core.location.WifiScanChecker
+import com.oneclick.locationfinder.core.location.WifiScanStatus
 import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.core.preferences.AppPreferences
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
@@ -76,6 +79,7 @@ sealed interface CaptureUiState {
     data class AwaitingName(
         val draftId: String,
         val highlightPinAdjust: Boolean = false,
+        val showRoofSnapPrompt: Boolean = false,
     ) : CaptureUiState
     data class Failed(val reason: CaptureFailure) : CaptureUiState
 }
@@ -93,7 +97,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PlusnetApp
     val repository: CustomerRepository = app.repository
     val locationProvider: LocationProvider = app.locationProvider
+    val customerPhotoStore = app.customerPhotoStore
     private val preferences: AppPreferences = app.preferences
+    private val wifiScanChecker = WifiScanChecker(app)
+
+    private val _wifiScanStatus = MutableStateFlow(WifiScanStatus.UNKNOWN)
+    val wifiScanStatus: StateFlow<WifiScanStatus> = _wifiScanStatus.asStateFlow()
+
+    private val _currentFix = MutableStateFlow<LocationFix?>(null)
+    val currentFix: StateFlow<LocationFix?> = _currentFix.asStateFlow()
+    private val roofSnapDrafts = mutableSetOf<String>()
 
     // Optional Nominatim lookup: explicit taps only, throttled + cached.
     private val addressLookup = AddressLookup()
@@ -213,7 +226,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppResumed() {
         appResumed = true
         refreshLocationStatus()
+        _wifiScanStatus.value = wifiScanChecker.status()
+        refreshCurrentFix()
         maybeStartPrewarm()
+    }
+
+    fun refreshCurrentFix() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fix = locationProvider.lastKnownFix() ?: return@launch
+            val age = BestFixSelector.ageMillis(fix, SystemClock.elapsedRealtimeNanos())
+            if (age <= BestFixSelector.LAST_RESORT_MAX_AGE_MS) {
+                _currentFix.value = fix
+            }
+        }
     }
 
     fun onAppPaused() {
@@ -240,6 +265,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         escapeRequested.set(false)
         captureJob = viewModelScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
+            _wifiScanStatus.value = wifiScanChecker.status()
             _captureState.value = CaptureUiState.Locating()
             val elapsedJob = launch {
                 while (isActive) {
@@ -320,6 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelCapture() {
         captureJob?.cancel()
         captureJob = null
+        _wifiScanStatus.value = WifiScanStatus.UNKNOWN
         _captureState.value = CaptureUiState.Idle
     }
 
@@ -344,7 +371,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Re-open the naming sheet for an existing pending draft. */
     fun openDraftForNaming(draftId: String) {
-        _captureState.value = CaptureUiState.AwaitingName(draftId)
+        viewModelScope.launch {
+            val showRoofSnapPrompt = roofSnapDrafts.contains(draftId) ||
+                repository.getById(draftId)?.let { draft ->
+                    IndoorPrecision.shouldOfferRoofSnap(draft.accuracyMeters, null)
+                } == true
+            _captureState.value = CaptureUiState.AwaitingName(
+                draftId = draftId,
+                highlightPinAdjust = showRoofSnapPrompt,
+                showRoofSnapPrompt = showRoofSnapPrompt,
+            )
+        }
     }
 
     /** Dismissing the sheet keeps the draft in Room — coordinates never lost. */
@@ -363,6 +400,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val moved = repository.adjustDraftPin(draftId, latitude, longitude)
             if (moved) {
+                roofSnapDrafts -= draftId
                 emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.UPDATED)
             }
             moved
@@ -372,9 +410,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun persistDraft(fix: LocationFix, highlightPinAdjust: Boolean = false) {
         try {
-            // Durable draft FIRST — only then may the name sheet appear.
+            val showRoofSnapPrompt = IndoorPrecision.shouldOfferRoofSnap(
+                accuracyMeters = fix.accuracyMeters,
+                cn0DbHz = fix.cn0DbHz,
+            )
             val draft = repository.createDraft(fix)
-            _captureState.value = CaptureUiState.AwaitingName(draft.id, highlightPinAdjust)
+            if (showRoofSnapPrompt) roofSnapDrafts += draft.id
+            _currentFix.value = fix
+            _captureState.value = CaptureUiState.AwaitingName(
+                draftId = draft.id,
+                highlightPinAdjust = highlightPinAdjust || showRoofSnapPrompt,
+                showRoofSnapPrompt = showRoofSnapPrompt,
+            )
         } catch (e: Exception) {
             _captureState.value = CaptureUiState.Failed(CaptureFailure.UNKNOWN)
         }
@@ -391,8 +438,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         notes: String,
         category: String,
         phone: String = "",
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
+        photoPath: String = "",
     ): String? = try {
-        repository.completeDraft(draftId, name, notes, category, phone)
+        repository.completeDraft(
+            id = draftId,
+            name = name,
+            notes = notes,
+            category = category,
+            phone = phone,
+            customerCode = customerCode,
+            floorFlat = floorFlat,
+            boxInfo = boxInfo,
+            photoPath = photoPath,
+        )
+        roofSnapDrafts -= draftId
         _captureState.value = CaptureUiState.Idle
         emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.NAME_SAVED)
         null
@@ -410,8 +472,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         category: String,
         address: String,
         phone: String = "",
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
+        photoPath: String = "",
     ): String? = try {
-        repository.updateDetails(id, name, notes, category, address, phone)
+        repository.updateDetails(
+            id = id,
+            name = name,
+            notes = notes,
+            category = category,
+            address = address,
+            phone = phone,
+            customerCode = customerCode,
+            floorFlat = floorFlat,
+            boxInfo = boxInfo,
+            photoPath = photoPath,
+        )
         emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.UPDATED)
         null
     } catch (e: IllegalArgumentException) {
@@ -423,9 +500,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteCustomer(id: String) {
         viewModelScope.launch {
-            repository.delete(id)
-            emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.DELETED)
+            try {
+                repository.delete(id)
+                emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.DELETED)
+            } catch (e: Exception) {
+                emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+            }
         }
+    }
+
+    suspend fun saveCustomerPhoto(id: String, source: android.net.Uri): String? = try {
+        val path = customerPhotoStore.store(source)
+        repository.updatePhoto(id, path)?.photoPath
+    } catch (e: Exception) {
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+        null
+    }
+
+    suspend fun removeCustomerPhoto(id: String): Boolean = try {
+        repository.updatePhoto(id, "") != null
+    } catch (e: Exception) {
+        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+        false
     }
 
     // ---- Optional address lookup (never blocks GPS saving) ----

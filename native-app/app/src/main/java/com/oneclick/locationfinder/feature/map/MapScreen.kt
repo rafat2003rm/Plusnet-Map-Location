@@ -47,8 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.app.MainViewModel
+import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.map.MapEngineType
 import com.oneclick.locationfinder.core.map.MapProviderConfig
 import com.oneclick.locationfinder.core.permissions.PermissionUtils
@@ -84,6 +86,7 @@ fun MapScreen(
     }
     val hasPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
     val locationOn by viewModel.isLocationEnabled.collectAsStateWithLifecycle()
+    val currentFix by viewModel.currentFix.collectAsStateWithLifecycle()
     val layerMode by viewModel.mapLayerMode.collectAsStateWithLifecycle()
 
     var engineReady by remember { mutableStateOf(false) }
@@ -109,6 +112,9 @@ fun MapScreen(
                     category = customer.category,
                     query = query,
                     phone = customer.phone,
+                    customerCode = customer.customerCode,
+                    floorFlat = customer.floorFlat,
+                    boxInfo = customer.boxInfo,
                 )
             }.take(8)
         }
@@ -189,6 +195,7 @@ fun MapScreen(
             onSearchQueryChange = { searchQuery = it },
             contentPadding = contentPadding,
             attributionText = attributionText,
+            currentFix = currentFix,
             onAttributionClick = { Intents.openUrl(context, attributionUrl, onMessage) },
             onRetry = {
                 engineError = false
@@ -371,6 +378,7 @@ private fun MapOfflineList(
     onSearchQueryChange: (String) -> Unit,
     contentPadding: PaddingValues,
     attributionText: String,
+    currentFix: LocationFix?,
     onAttributionClick: () -> Unit,
     onRetry: () -> Unit,
     onSelectCustomer: (CustomerLocationEntity) -> Unit,
@@ -390,6 +398,9 @@ private fun MapOfflineList(
                     category = customer.category,
                     query = query,
                     phone = customer.phone,
+                    customerCode = customer.customerCode,
+                    floorFlat = customer.floorFlat,
+                    boxInfo = customer.boxInfo,
                 )
             }
         }
@@ -498,6 +509,14 @@ private fun MapOfflineList(
                 strings = strings,
                 locale = locale,
                 compact = true,
+                distanceMeters = currentFix?.let { anchor ->
+                    GeoDistance.distanceMeters(
+                        anchor.latitude,
+                        anchor.longitude,
+                        customer.latitude,
+                        customer.longitude,
+                    )
+                },
                 onClick = { onSelectCustomer(customer) },
                 onNavigate = { onNavigate(customer) },
                 onCall = { onCall(customer) },

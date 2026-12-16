@@ -36,10 +36,10 @@ import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.map.MapNetwork
 import com.oneclick.locationfinder.core.map.MapProviderConfig
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import kotlinx.coroutines.delay
-import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -116,7 +116,7 @@ internal fun MapLibreMapCanvas(
         MapLibreMapOptions().textureMode(true)
     }
     val mapView = remember(context, mapOptions) {
-        MapLibre.getInstance(context.applicationContext)
+        MapNetwork.initialize(context)
         MapView(context, mapOptions)
     }
 
@@ -210,7 +210,7 @@ internal fun MapLibreMapCanvas(
             map.uiSettings.apply {
                 isCompassEnabled = false
                 isRotateGesturesEnabled = true
-                isAttributionEnabled = true
+                isAttributionEnabled = false
                 isLogoEnabled = false
             }
         }
@@ -221,10 +221,10 @@ internal fun MapLibreMapCanvas(
         val map = mapRef ?: return@LaunchedEffect
         styleLoaded = false
         val builder = when (layerMode) {
-            MapLayerMode.STREET -> Style.Builder().fromUri(MapProviderConfig.STREET_STYLE_URL)
+            MapLayerMode.STREET -> Style.Builder().fromJson(MapProviderConfig.streetStyleJson())
             MapLayerMode.SATELLITE -> Style.Builder().fromJson(MapProviderConfig.satelliteStyleJson())
             MapLayerMode.RASTER_STREET -> Style.Builder().fromJson(MapProviderConfig.rasterStreetStyleJson())
-            MapLayerMode.DARK -> Style.Builder().fromUri(MapProviderConfig.DARK_STYLE_URL)
+            MapLayerMode.DARK -> Style.Builder().fromJson(MapProviderConfig.darkStyleJson())
         }
         map.setStyle(builder) { style ->
             if (!disposed) {

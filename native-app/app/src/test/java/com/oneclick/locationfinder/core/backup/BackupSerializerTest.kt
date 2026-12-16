@@ -14,6 +14,9 @@ class BackupSerializerTest {
         lat: Double = 23.810332,
         lng: Double = 90.412518,
         phone: String = "",
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
     ) = CustomerLocationEntity(
         id = id,
         name = name,
@@ -28,6 +31,9 @@ class BackupSerializerTest {
         createdAt = 1_700_000_000_000L,
         updatedAt = 1_700_000_100_000L,
         phone = phone,
+        customerCode = customerCode,
+        floorFlat = floorFlat,
+        boxInfo = boxInfo,
     )
 
     @Test
@@ -152,6 +158,27 @@ class BackupSerializerTest {
             "+880 1712-345678",
             BackupSerializer.parse(encrypted, password = "pw-12345").locations.single().phone,
         )
+    }
+
+    @Test
+    fun `isp identity fields round-trip and older backups default to empty values`() {
+        val original = entity(
+            customerCode = "rafat_net",
+            floorFlat = "2nd Floor",
+            boxInfo = "TJ-14, Port 3",
+        )
+        val json = BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1L)
+        val parsed = BackupSerializer.parse(json).locations.single()
+        assertEquals("rafat_net", parsed.customerCode)
+        assertEquals("2nd Floor", parsed.floorFlat)
+        assertEquals("TJ-14, Port 3", parsed.boxInfo)
+        assertEquals("rafat_net", parsed.toEntity().customerCode)
+
+        val oldJson = """{"app":"plusnet-map-location","version":3,"exportedAt":1,"kind":"backup","encrypted":false,"locations":[{"id":"old","name":"Old","latitude":23.8,"longitude":90.4,"accuracyMeters":10,"gpsSource":"gps","address":"","notes":"","category":"","isDraft":false,"createdAt":1,"updatedAt":1}]}"""
+        val oldParsed = BackupSerializer.parse(oldJson).locations.single()
+        assertEquals("", oldParsed.customerCode)
+        assertEquals("", oldParsed.floorFlat)
+        assertEquals("", oldParsed.boxInfo)
     }
 
     @Test

@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  */
 @Database(
     entities = [CustomerLocationEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +40,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        const val MIGRATION_2_3_CUSTOMER_CODE_SQL: String =
+            "ALTER TABLE customers ADD COLUMN customerCode TEXT NOT NULL DEFAULT ''"
+        const val MIGRATION_2_3_FLOOR_FLAT_SQL: String =
+            "ALTER TABLE customers ADD COLUMN floorFlat TEXT NOT NULL DEFAULT ''"
+        const val MIGRATION_2_3_BOX_INFO_SQL: String =
+            "ALTER TABLE customers ADD COLUMN boxInfo TEXT NOT NULL DEFAULT ''"
+        const val MIGRATION_2_3_PHOTO_PATH_SQL: String =
+            "ALTER TABLE customers ADD COLUMN photoPath TEXT NOT NULL DEFAULT ''"
+
+        val MIGRATION_2_3_SQL: List<String> = listOf(
+            MIGRATION_2_3_CUSTOMER_CODE_SQL,
+            MIGRATION_2_3_FLOOR_FLAT_SQL,
+            MIGRATION_2_3_BOX_INFO_SQL,
+            MIGRATION_2_3_PHOTO_PATH_SQL,
+        )
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_2_3_SQL.forEach(db::execSQL)
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -49,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "oneclick-location-finder.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

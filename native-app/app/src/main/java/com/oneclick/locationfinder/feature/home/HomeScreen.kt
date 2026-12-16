@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.app.CaptureUiState
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.permissions.PermissionUtils
 import com.oneclick.locationfinder.feature.customers.CustomerDetailSheet
@@ -86,6 +87,7 @@ fun HomeScreen(
 
     val hasPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
     val locationOn by viewModel.isLocationEnabled.collectAsStateWithLifecycle()
+    val currentFix by viewModel.currentFix.collectAsStateWithLifecycle()
 
     // Home customer search: queries the local Room database via searchFlow
     // (partial, case-insensitive LIKE on name/notes/category/address/coords).
@@ -210,6 +212,14 @@ fun HomeScreen(
                         strings = strings,
                         locale = locale,
                         compact = true,
+                        distanceMeters = currentFix?.let { anchor ->
+                            GeoDistance.distanceMeters(
+                                anchor.latitude,
+                                anchor.longitude,
+                                customer.latitude,
+                                customer.longitude,
+                            )
+                        },
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
@@ -237,6 +247,14 @@ fun HomeScreen(
                         strings = strings,
                         locale = locale,
                         compact = true,
+                        distanceMeters = currentFix?.let { anchor ->
+                            GeoDistance.distanceMeters(
+                                anchor.latitude,
+                                anchor.longitude,
+                                draft.latitude,
+                                draft.longitude,
+                            )
+                        },
                         onClick = { selectedCustomer = draft },
                         onNavigate = { Intents.navigate(context, draft, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, draft.phone, viewModel::notifyMessage) },
@@ -281,6 +299,14 @@ fun HomeScreen(
                         strings = strings,
                         locale = locale,
                         compact = true,
+                        distanceMeters = currentFix?.let { anchor ->
+                            GeoDistance.distanceMeters(
+                                anchor.latitude,
+                                anchor.longitude,
+                                customer.latitude,
+                                customer.longitude,
+                            )
+                        },
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
@@ -326,6 +352,8 @@ fun HomeScreen(
                     }
                 }
             },
+            onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
+            onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
             onError = viewModel::notifyMessage,
         )
     }
@@ -340,12 +368,30 @@ fun HomeScreen(
             initialCategory = customer.category,
             initialAddress = customer.address,
             initialPhone = customer.phone,
+            initialCustomerCode = customer.customerCode,
+            initialFloorFlat = customer.floorFlat,
+            initialBoxInfo = customer.boxInfo,
+            initialPhotoPath = customer.photoPath,
+            onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
+            onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
             onDismiss = { editingCustomer = null },
             checkDuplicate = { name ->
                 viewModel.findDuplicate(name, customer.latitude, customer.longitude, customer.id) != null
             },
-            onConfirm = { name, notes, category, address, phone ->
-                viewModel.updateCustomer(customer.id, name, notes, category, address, phone) == null
+            onConfirm = {
+                    name, notes, category, address, phone, customerCode, floorFlat, boxInfo, photoPath ->
+                viewModel.updateCustomer(
+                    id = customer.id,
+                    name = name,
+                    notes = notes,
+                    category = category,
+                    address = address,
+                    phone = phone,
+                    customerCode = customerCode,
+                    floorFlat = floorFlat,
+                    boxInfo = boxInfo,
+                    photoPath = photoPath,
+                ) == null
             },
         )
     }

@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.feature.customers
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,7 +45,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +69,7 @@ import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -89,10 +95,14 @@ fun CustomerDetailSheet(
     onDelete: () -> Unit,
     onAddName: (() -> Unit)? = null,
     onGetAddress: (() -> Unit)? = null,
+    onSavePhoto: (suspend (Uri) -> String?)? = null,
+    onPhotoRemoved: (suspend () -> Boolean)? = null,
     onError: (MessageKey) -> Unit = {},
 ) {
     val isDraft = customer.isDraft || customer.name.isBlank()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var photoPath by remember(customer.photoPath) { mutableStateOf(customer.photoPath) }
 
     val coords = remember(customer.latitude, customer.longitude) {
         Format.coordinatePair(customer.latitude, customer.longitude)
@@ -236,6 +246,39 @@ fun CustomerDetailSheet(
                         },
                     )
                 }
+                if (customer.customerCode.isNotBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MetadataRow(
+                        icon = Icons.Filled.Info,
+                        label = strings.customerCodeOptional,
+                        value = customer.customerCode,
+                        onLongPress = {
+                            copyField(strings.customerCodeOptional, customer.customerCode)
+                        },
+                    )
+                }
+                if (customer.floorFlat.isNotBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MetadataRow(
+                        icon = Icons.Filled.LocationOn,
+                        label = strings.floorFlatOptional,
+                        value = customer.floorFlat,
+                        onLongPress = {
+                            copyField(strings.floorFlatOptional, customer.floorFlat)
+                        },
+                    )
+                }
+                if (customer.boxInfo.isNotBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MetadataRow(
+                        icon = Icons.Filled.Place,
+                        label = strings.boxInfoOptional,
+                        value = customer.boxInfo,
+                        onLongPress = {
+                            copyField(strings.boxInfoOptional, customer.boxInfo)
+                        },
+                    )
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 MetadataRow(
                     icon = Icons.Filled.LocationOn,
@@ -287,6 +330,24 @@ fun CustomerDetailSheet(
                         onLongPress = { copyField(strings.notesLabel, customer.notes) },
                     )
                 }
+            }
+
+            if (onSavePhoto != null || onPhotoRemoved != null) {
+                Spacer(Modifier.height(12.dp))
+                CustomerPhotoEditor(
+                    strings = strings,
+                    photoPath = photoPath,
+                    onPhotoPicked = { uri ->
+                        scope.launch {
+                            onSavePhoto?.invoke(uri)?.let { savedPath -> photoPath = savedPath }
+                        }
+                    },
+                    onRemovePhoto = {
+                        scope.launch {
+                            if (onPhotoRemoved?.invoke() == true) photoPath = ""
+                        }
+                    },
+                )
             }
 
             Spacer(Modifier.height(16.dp))

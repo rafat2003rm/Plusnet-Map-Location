@@ -1,9 +1,11 @@
 package com.oneclick.locationfinder.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
@@ -60,6 +64,8 @@ import com.oneclick.locationfinder.app.CaptureFailure
 import com.oneclick.locationfinder.app.CaptureUiState
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.location.WifiScanStatus
+import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.core.update.UpdateViewModel
 import com.oneclick.locationfinder.feature.about.AboutScreen
 import com.oneclick.locationfinder.feature.about.LicensesScreen
@@ -72,6 +78,7 @@ import com.oneclick.locationfinder.feature.settings.SettingsScreen
 import com.oneclick.locationfinder.feature.update.MandatoryUpdateScreen
 import com.oneclick.locationfinder.feature.update.OptionalUpdateSheet
 import com.oneclick.locationfinder.ui.components.Intents
+import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.stringsFor
 import kotlinx.coroutines.launch
 
@@ -108,9 +115,11 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         com.oneclick.locationfinder.core.preferences.ThemeMode.DARK -> true
     }
     val pinAdjustScope = rememberCoroutineScope()
+    val context = LocalContext.current
     var pinAdjustDraft by remember {
         mutableStateOf<com.oneclick.locationfinder.core.database.CustomerLocationEntity?>(null)
     }
+    var pinAdjustLayer by remember { mutableStateOf<MapLayerMode?>(null) }
     val strings = stringsFor(language)
     val locale = Intents.localeFor(language.code)
     val stringsState by rememberUpdatedState(strings)
@@ -120,6 +129,9 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     val captureState by viewModel.captureState.collectAsStateWithLifecycle()
+    val wifiScanStatus by viewModel.wifiScanStatus.collectAsStateWithLifecycle()
+    val showWifiScanTip = wifiScanStatus == WifiScanStatus.WIFI_DISABLED ||
+        wifiScanStatus == WifiScanStatus.THROTTLED
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
 
     // Update checks: fresh on startup, throttled recheck on foreground.
@@ -368,6 +380,10 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             com.oneclick.locationfinder.feature.capture.CaptureProgressDialog(
                 state = state,
                 strings = strings,
+                showWifiScanTip = showWifiScanTip,
+                onOpenWifiScanSettings = {
+                    Intents.openWifiScanSettings(context) { key -> viewModel.notifyMessage(key) }
+                },
                 onUseCurrentFix = { viewModel.useCurrentFixNow() },
                 onRetry = { viewModel.retryCapture() },
                 onCancel = { viewModel.cancelCapture() },
@@ -381,14 +397,27 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                 onDismissRequest = { viewModel.discardLowAccuracy() },
                 title = { Text(strings.lowAccuracyTitle) },
                 text = {
-                    ColumnText(
-                        text = (if (isNetworkFallback) {
-                            strings.networkFallbackWarning
-                        } else {
-                            strings.lowAccuracyMessage
-                        }) +
-                            if (accText.isNotEmpty()) "\n${strings.accuracyLabel}: $accText" else "",
-                    )
+                    Column {
+                        Text(
+                            text = (if (isNetworkFallback) {
+                                strings.networkFallbackWarning
+                            } else {
+                                strings.lowAccuracyMessage
+                            }) +
+                                if (accText.isNotEmpty()) "\n${strings.accuracyLabel}: $accText" else "",
+                        )
+                        if (showWifiScanTip) {
+                            Spacer(Modifier.height(12.dp))
+                            WifiScanTip(
+                                strings = strings,
+                                onOpenSettings = {
+                                    Intents.openWifiScanSettings(context) { key ->
+                                        viewModel.notifyMessage(key)
+                                    }
+                                },
+                            )
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(onClick = { viewModel.saveLowAccuracyAnyway() }) {
@@ -421,13 +450,23 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     strings = strings,
                     initialLatitude = draft.latitude,
                     initialLongitude = draft.longitude,
-                    preferredLayer = preferredLayer,
+                    preferredLayer = pinAdjustLayer ?: preferredLayer,
                     darkMode = resolvedDarkMode,
-                    onCancel = { pinAdjustDraft = null },
+                    onCancel = {
+                        pinAdjustDraft = null
+                        pinAdjustLayer = null
+                    },
                     onConfirm = { lat, lng ->
                         pinAdjustScope.launch {
-                            viewModel.adjustDraftPin(draft.id, lat, lng)
-                            pinAdjustDraft = null
+                            val moved = viewModel.adjustDraftPin(draft.id, lat, lng)
+                            if (moved) {
+                                pinAdjustDraft = null
+                                pinAdjustLayer = null
+                            } else {
+                                viewModel.notifyMessage(
+                                    com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC,
+                                )
+                            }
                         }
                     },
                     onError = { key -> viewModel.notifyMessage(key) },
@@ -438,13 +477,35 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     strings = strings,
                     locale = locale,
                     onDismiss = { viewModel.dismissNameSheet() },
-                    onAdjustPin = { pinAdjustDraft = draft },
+                    onAdjustPin = {
+                        pinAdjustLayer = null
+                        pinAdjustDraft = draft
+                    },
                     highlightAdjustPin = state.highlightPinAdjust,
+                    showRoofSnapPrompt = state.showRoofSnapPrompt &&
+                        draft.gpsSource != "pin_adjusted",
+                    onRoofSnap = {
+                        pinAdjustLayer = MapLayerMode.SATELLITE
+                        pinAdjustDraft = draft
+                    },
+                    onSavePhoto = { uri -> viewModel.saveCustomerPhoto(draft.id, uri) },
+                    onPhotoRemoved = { viewModel.removeCustomerPhoto(draft.id) },
                     checkDuplicate = { name ->
                         viewModel.findDuplicate(name, draft.latitude, draft.longitude, draft.id) != null
                     },
-                    onSave = { name, notes, category, phone ->
-                        viewModel.completeDraft(draft.id, name, notes, category, phone) == null
+                    onSave = {
+                            name, notes, category, phone, customerCode, floorFlat, boxInfo, photoPath ->
+                        viewModel.completeDraft(
+                            draftId = draft.id,
+                            name = name,
+                            notes = notes,
+                            category = category,
+                            phone = phone,
+                            customerCode = customerCode,
+                            floorFlat = floorFlat,
+                            boxInfo = boxInfo,
+                            photoPath = photoPath,
+                        ) == null
                     },
                 )
             }
@@ -463,13 +524,26 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     )
                 },
                 text = {
-                    ColumnText(
-                        text = if (state.reason == CaptureFailure.NO_FIX) {
-                            strings.noFixMessage
-                        } else {
-                            strings.errorGeneric
-                        },
-                    )
+                    Column {
+                        Text(
+                            text = if (state.reason == CaptureFailure.NO_FIX) {
+                                strings.noFixMessage
+                            } else {
+                                strings.errorGeneric
+                            },
+                        )
+                        if (showWifiScanTip) {
+                            Spacer(Modifier.height(12.dp))
+                            WifiScanTip(
+                                strings = strings,
+                                onOpenSettings = {
+                                    Intents.openWifiScanSettings(context) { key ->
+                                        viewModel.notifyMessage(key)
+                                    }
+                                },
+                            )
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(onClick = { viewModel.retryCapture() }) {
@@ -489,6 +563,36 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
 }
 
 @Composable
-private fun ColumnText(text: String) {
-    Text(text)
+private fun WifiScanTip(
+    strings: AppStrings,
+    onOpenSettings: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = strings.wifiScanLimitedTitle,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = strings.wifiScanLimitedBody,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = strings.openWifiScanSettings,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }

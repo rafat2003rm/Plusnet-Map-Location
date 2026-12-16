@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,7 +61,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.export.CsvExporter
+import com.oneclick.locationfinder.core.export.KmlExporter
 import com.oneclick.locationfinder.core.export.PdfExporter
+import com.oneclick.locationfinder.core.export.toKmlCustomer
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.components.StatCard
@@ -74,12 +77,17 @@ import java.util.Locale
 import java.util.TimeZone
 
 private enum class ExportRange { ALL, TODAY, WEEK, CUSTOM }
-private enum class ExportKind { PDF, CSV }
+private enum class ExportKind { PDF, CSV, KML }
+
+private data class PendingExport(
+    val kind: ExportKind,
+    val range: Pair<Long, Long>,
+)
 
 /**
  * End-of-day export: pick a range (all / today / 7 days / custom dates),
  * preview the exact record count, then save (Storage Access Framework) or
- * share a professional PDF / Excel-ready CSV — all generated locally.
+ * share a professional PDF / Excel-ready CSV / Google Earth KML — all generated locally.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,8 +110,7 @@ fun ExportScreen(
     var busy by remember { mutableStateOf(false) }
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
-    var pendingRange by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var pendingKind by remember { mutableStateOf(ExportKind.PDF) }
+    var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
 
     val (fromMillis, toMillis) = remember(range, customFrom, customTo) {
         val now = System.currentTimeMillis()
@@ -135,8 +142,8 @@ fun ExportScreen(
 
     suspend fun generateBytes(kind: ExportKind, from: Long, to: Long): ByteArray {
         val records = viewModel.recordsInRange(from, to)
-        return if (kind == ExportKind.PDF) {
-            PdfExporter().export(
+        return when (kind) {
+            ExportKind.PDF -> PdfExporter().export(
                 records = records,
                 headers = strings.pdfHeaders,
                 reportTitle = strings.pdfReportTitle,
@@ -144,29 +151,37 @@ fun ExportScreen(
                 generatedAtMillis = System.currentTimeMillis(),
                 locale = locale,
             )
-        } else {
-            CsvExporter.buildCsvBytes(records)
+            ExportKind.CSV -> CsvExporter.buildCsvBytes(records)
+            ExportKind.KML -> KmlExporter.buildKmlBytes(records.map { it.toKmlCustomer() })
         }
     }
 
     fun fileNameFor(kind: ExportKind): String {
         val stamp = Format.fileStamp(System.currentTimeMillis())
-        return if (kind == ExportKind.PDF) "plusweb-location-$stamp.pdf" else "plusweb-location-$stamp.csv"
+        val extension = when (kind) {
+            ExportKind.PDF -> "pdf"
+            ExportKind.CSV -> "csv"
+            ExportKind.KML -> "kml"
+        }
+        return "plusweb-location-$stamp.$extension"
     }
 
-    fun mimeFor(kind: ExportKind): String =
-        if (kind == ExportKind.PDF) "application/pdf" else "text/csv"
+    fun mimeFor(kind: ExportKind): String = when (kind) {
+        ExportKind.PDF -> "application/pdf"
+        ExportKind.CSV -> "text/csv"
+        ExportKind.KML -> "application/vnd.google-earth.kml+xml"
+    }
 
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*"),
     ) { uri ->
-        val snapshot = pendingRange
+        val snapshot = pendingExport
         if (uri != null && snapshot != null) {
             busy = true
             scope.launch {
                 try {
                     val bytes = withContext(Dispatchers.IO) {
-                        generateBytes(pendingKind, snapshot.first, snapshot.second)
+                        generateBytes(snapshot.kind, snapshot.range.first, snapshot.range.second)
                     }
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -182,8 +197,7 @@ fun ExportScreen(
     }
 
     fun onSaveClicked(kind: ExportKind) {
-        pendingKind = kind
-        pendingRange = fromMillis to toMillis
+        pendingExport = PendingExport(kind, fromMillis to toMillis)
         saveLauncher.launch(fileNameFor(kind))
     }
 
@@ -387,6 +401,17 @@ fun ExportScreen(
             enabled = recordCount > 0 && !busy,
             onSave = { onSaveClicked(ExportKind.CSV) },
             onShare = { onShareClicked(ExportKind.CSV) },
+        )
+        Spacer(Modifier.height(14.dp))
+        ExportKindCard(
+            title = strings.kmlTitle,
+            description = strings.kmlDesc,
+            icon = { Icon(Icons.Filled.Place, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            saveLabel = strings.saveFile,
+            shareLabel = strings.shareFile,
+            enabled = recordCount > 0 && !busy,
+            onSave = { onSaveClicked(ExportKind.KML) },
+            onShare = { onShareClicked(ExportKind.KML) },
         )
     }
 

@@ -39,10 +39,8 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-        // Plusweb Location v3.2.10 — optional Google Play Services location
-        // and optional Google Maps Compose engine. The default keyless build
-        // uses platform GPS fallback plus MapLibre/OpenStreetMap tiles and
-        // the optional Raster Street CARTO raster layer.
+        // Plusweb Location v3.3.0 — keyless Esri raster maps, indoor precision,
+        // ISP identity fields, private photos, and offline KML export.
 
 android {
     namespace = "com.oneclick.locationfinder"
@@ -50,34 +48,25 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.10 (Plusweb Location): same feature set as v3.2.9
-        // (hybrid Fused + hardware GNSS precision with C/N0 weighting,
-        // streamlined capture UX, high-contrast keyless maps with optional
-        // native Google Maps Compose, English-first fresh installs,
-        // TextureView transition hardening, optional Raster Street raster
-        // basemap, core-only Layers icon, converged GPS averaging,
-        // intent/installer hardening, optional dual update policy) plus the
-        // release-workflow YAML fix. Room stays v2.
+        // Version 3.3.0 (Plusweb Location): keyless Esri raster Street,
+        // Satellite Hybrid, and Dark Street; indoor Wi-Fi guidance and
+        // Satellite Roof View; offline distance/Nearest sort; Customer/PPPoE
+        // ID, Floor/Flat, and TJ Box fields; Room schema v3; private WebP
+        // gate/pole photos; and PDF/CSV/KML export.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
-        // 8 = v3.2.4, 9 = v3.2.5 (tagged; CI stopped at gradlew exec-bit,
-        // never published), 10 = v3.2.6 (same features; CI then exposed a
-        // .gitignore-swallowed core/data/ package), 11 = v3.2.7 (both CI
-        // root causes fixed; first public production release),
-        // 12 = v3.2.8 (precision/maps/language), 13 = v3.2.9 (optional
-        // raster street, layers icon, converged averager, intent hardening;
-        // tag pushed but CI failed on invalid workflow YAML), 14 = v3.2.10
-        // (clean retry: workflow YAML fixed; same feature set).
+        // 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8,
+        // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "3.2.10"
+        versionCode = 15
+        versionName = "3.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))
@@ -157,6 +146,8 @@ dependencies {
     androidTestImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.9.0")
 
     // Jetpack Compose + Material 3 (native UI — no WebView anywhere).
@@ -183,18 +174,18 @@ dependencies {
     // platform LocationManager GPS fallback. No API key or billing required.
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
-    // Open-source embedded map: MapLibre Native (OpenGL ES build of the
-    // android-sdk 11.x line for maximum low-end device compatibility)
-    // rendering OpenStreetMap vector tiles from OpenFreeMap. No API key.
+    // Open-source embedded map: MapLibre Native renders keyless Esri raster
+    // sources with an OpenStreetMap fallback. No API key.
     implementation("org.maplibre.gl:android-sdk:11.13.5")
 
     // Optional native Google Maps Compose engine. It is selected only when
     // BuildConfig.GOOGLE_MAPS_API_KEY is non-empty; keyless builds use
-    // MapLibre/OpenStreetMap and never require Google Play Services.
+    // MapLibre Esri/OSM and never require Google Play Services.
     implementation("com.google.maps.android:maps-compose:6.1.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.xerial:sqlite-jdbc:3.45.3.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

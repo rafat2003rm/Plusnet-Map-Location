@@ -33,6 +33,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.CustomerCard
@@ -58,6 +60,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private enum class DateFilter { ALL, TODAY, WEEK }
+
+private enum class SavedSort { NEWEST, OLDEST, NEAREST }
 
 private const val ITEM_TYPE_CUSTOMER = "customer"
 
@@ -80,7 +84,8 @@ fun SavedScreen(
     // Saveable so rotation / process recreation keeps the user's search
     // and filters instead of silently resetting (v3.2.1 audit fix).
     var query by rememberSaveable { mutableStateOf("") }
-    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    var sortOrdinal by rememberSaveable { mutableStateOf(SavedSort.NEWEST.ordinal) }
+    val sort = SavedSort.values()[sortOrdinal.coerceIn(SavedSort.values().indices)]
     var dateFilterOrdinal by rememberSaveable { mutableStateOf(DateFilter.ALL.ordinal) }
     val dateFilter = DateFilter.values()[dateFilterOrdinal.coerceIn(DateFilter.values().indices)]
     var selectedCustomer by remember { mutableStateOf<CustomerLocationEntity?>(null) }
@@ -96,9 +101,28 @@ fun SavedScreen(
         }
     }
 
-    val customers by remember(query, newestFirst, fromMillis, toMillis) {
-        viewModel.searchFlow(query, newestFirst, fromMillis, toMillis)
+    val currentFix by viewModel.currentFix.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshCurrentFix() }
+    val queriedCustomers by remember(query, sort, fromMillis, toMillis) {
+        viewModel.searchFlow(query, newestFirst = sort != SavedSort.OLDEST, fromMillis, toMillis)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val customers = remember(queriedCustomers, sort, currentFix) {
+        val anchor = currentFix
+        if (sort == SavedSort.NEAREST && anchor != null) {
+            queriedCustomers.sortedWith(
+                compareBy<CustomerLocationEntity> {
+                    GeoDistance.distanceMeters(
+                        anchor.latitude,
+                        anchor.longitude,
+                        it.latitude,
+                        it.longitude,
+                    )
+                }.thenBy { it.createdAt }.thenBy { it.id },
+            )
+        } else {
+            queriedCustomers
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -132,13 +156,25 @@ fun SavedScreen(
         // Filter chips so users immediately distinguish ordering vs filtering.
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             val sortOptions = listOf(
-                true to strings.sortNewest,
-                false to strings.sortOldest,
+                SavedSort.NEWEST to strings.sortNewest,
+                SavedSort.OLDEST to strings.sortOldest,
+                SavedSort.NEAREST to strings.sortNearest,
             )
-            sortOptions.forEachIndexed { index, (isNewest, label) ->
+            sortOptions.forEachIndexed { index, (option, label) ->
                 SegmentedButton(
-                    selected = newestFirst == isNewest,
-                    onClick = { newestFirst = isNewest },
+                    selected = sort == option,
+                    onClick = {
+                        if (option == SavedSort.NEAREST && currentFix == null) {
+                            viewModel.refreshCurrentFix()
+                            Toast.makeText(
+                                context,
+                                strings.nearestUnavailable,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            sortOrdinal = option.ordinal
+                        }
+                    },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = sortOptions.size),
                     label = {
                         Text(
@@ -207,6 +243,14 @@ fun SavedScreen(
                         strings = strings,
                         locale = locale,
                         compact = false,
+                        distanceMeters = currentFix?.let { anchor ->
+                            GeoDistance.distanceMeters(
+                                anchor.latitude,
+                                anchor.longitude,
+                                customer.latitude,
+                                customer.longitude,
+                            )
+                        },
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
@@ -255,6 +299,8 @@ fun SavedScreen(
                     }
                 }
             },
+            onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
+            onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
             onError = viewModel::notifyMessage,
         )
     }
@@ -269,12 +315,30 @@ fun SavedScreen(
             initialCategory = customer.category,
             initialAddress = customer.address,
             initialPhone = customer.phone,
+            initialCustomerCode = customer.customerCode,
+            initialFloorFlat = customer.floorFlat,
+            initialBoxInfo = customer.boxInfo,
+            initialPhotoPath = customer.photoPath,
+            onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
+            onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
             onDismiss = { editingCustomer = null },
             checkDuplicate = { name ->
                 viewModel.findDuplicate(name, customer.latitude, customer.longitude, customer.id) != null
             },
-            onConfirm = { name, notes, category, address, phone ->
-                viewModel.updateCustomer(customer.id, name, notes, category, address, phone) == null
+            onConfirm = {
+                    name, notes, category, address, phone, customerCode, floorFlat, boxInfo, photoPath ->
+                viewModel.updateCustomer(
+                    id = customer.id,
+                    name = name,
+                    notes = notes,
+                    category = category,
+                    address = address,
+                    phone = phone,
+                    customerCode = customerCode,
+                    floorFlat = floorFlat,
+                    boxInfo = boxInfo,
+                    photoPath = photoPath,
+                ) == null
             },
         )
     }

@@ -13,6 +13,7 @@
     <!-- Map tiles only; GPS capture and exports work fully offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Verified APK updates via the official system installer. On
          Android 8+ the user must also allow installs from this app in
          system Settings; installs are never silent. -->

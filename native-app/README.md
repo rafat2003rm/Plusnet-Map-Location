@@ -1,11 +1,10 @@
-# Plusweb Location v3.2.10 — native Android
+# Plusweb Location v3.3.0 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
 one-tap customer GPS capture. No WebView, backend or accounts — everything
 lives in the on-device Room database and GPS/export work fully offline.
-The default embedded map is OpenStreetMap rendered by MapLibre with
-OpenFreeMap Liberty Street, an optional CARTO Positron Raster Street layer,
-explicit Dark Street and Esri Satellite Hybrid.
+The default embedded map uses keyless Esri raster Street/Satellite/Dark
+layers with an OpenStreetMap Street fallback.
 An optional native Google Maps Compose engine can be enabled with a
 build-time key supplied outside Git; no key is required for normal builds.
 
@@ -28,15 +27,13 @@ over HTTPS; mandatory releases gate normal use until the verified signed
 update is installed via Android's official installer. Public releases are
 built by `../.github/workflows/release-apk.yml` from semver tags.
 
-v3.2.10 (versionCode 14) is the clean published release of the v3.2.9
-optional, in-place stability/clarity feature set: it adds Raster Street (CARTO Positron + label-only tiles) to the Layers
-switcher and Satellite Pin-Adjust, a core-only Material Layers vector icon,
-a converged GPS averager with bounded median-trimming, and `runCatching`
-hardening for external intents/PackageInstaller with bilingual fallback
-toasts. It ships with `forceUpdate=false` and
-`minimumSupportedVersionCode=12`; updates below 12 stay optional, while a
-forced release below the minimum still uses the mandatory gate. Room stays
-v2 and the same permanent production signer upgrades v3.2.8 in place.
+v3.3.0 (versionCode 15) adds the ISP field power pack: keyless Esri raster
+maps with explicit over-zoom limits, indoor Wi-Fi guidance and automatic
+Satellite Roof View, offline distance badges/Nearest sorting, Room schema v3
+with Customer/PPPoE ID + Floor/Flat + TJ Box fields, private WebP gate/pole
+photos, and one-tap KML export. It ships with `forceUpdate=false` and
+`minimumSupportedVersionCode=12`; the same permanent production signer
+upgrades v3.2.8 in place and the v2→v3 Room migration is lossless.
 
 ## Build (this PC)
 
@@ -66,14 +63,15 @@ Requires the pre-installed JDK 17 / Android SDK 34 under
 
 - One-tap capture with **draft-first persistence**: coordinates hit Room
   before the name sheet opens, so nothing is ever lost.
-- Permanent Room-driven MapLibre/OSM markers (Street/Dark/Satellite layers,
-   native clustering) with © OpenStreetMap / © Esri attribution per
-
-  layer, offline-degraded list fallback, and geo-intent navigation
+- Permanent Room-driven MapLibre markers (Esri Street/Satellite/Dark with
+   OSM fallback, explicit raster maxzoom, native clustering) with
+   `© Esri · © OpenStreetMap contributors` attribution, offline-degraded
+   list fallback, and geo-intent navigation
   (any installed maps app). Optional customer phone numbers with one-tap
   dialer and long-press copy; compact 7-day Canvas activity chart on Home.
-- One-tap PDF/CSV export (date ranges, SAF save + share), local
-  backup/restore with optional encryption, legacy v2/v3.0 backup import.
+- One-tap PDF/CSV/KML export (date ranges, SAF save + share), ISP identity
+   fields, offline distance/Nearest sort, private gate/pole photos, and local
+   backup/restore with optional encryption and legacy v2/v3.0 import.
 - English-default UI with an instant বাংলা toggle; light/dark themes; optional,
   explicit-tap-only Nominatim address lookup (1 req/s, cached).
 - Automatic updates with a mandatory gate for forced releases and a

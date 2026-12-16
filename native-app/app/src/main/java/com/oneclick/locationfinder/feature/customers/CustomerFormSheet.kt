@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.feature.customers
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,11 +65,29 @@ fun CustomerFormSheet(
     initialCategory: String,
     initialAddress: String?,
     initialPhone: String = "",
+    initialCustomerCode: String = "",
+    initialFloorFlat: String = "",
+    initialBoxInfo: String = "",
+    initialPhotoPath: String = "",
+    onSavePhoto: (suspend (Uri) -> String?)? = null,
+    onPhotoRemoved: (suspend () -> Boolean)? = null,
     onAdjustPin: (() -> Unit)? = null,
     highlightAdjustPin: Boolean = false,
+    showRoofSnapPrompt: Boolean = false,
+    onRoofSnap: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     checkDuplicate: suspend (name: String) -> Boolean,
-    onConfirm: suspend (name: String, notes: String, category: String, address: String, phone: String) -> Boolean,
+    onConfirm: suspend (
+        name: String,
+        notes: String,
+        category: String,
+        address: String,
+        phone: String,
+        customerCode: String,
+        floorFlat: String,
+        boxInfo: String,
+        photoPath: String,
+    ) -> Boolean,
 ) {
     // Keyed on the initial values so reusing this sheet for a different
     // record (Home detail → Edit → another record) resets the fields
@@ -77,6 +97,10 @@ fun CustomerFormSheet(
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
     var address by remember(initialAddress) { mutableStateOf(initialAddress ?: "") }
     var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var customerCode by remember(initialCustomerCode) { mutableStateOf(initialCustomerCode) }
+    var floorFlat by remember(initialFloorFlat) { mutableStateOf(initialFloorFlat) }
+    var boxInfo by remember(initialBoxInfo) { mutableStateOf(initialBoxInfo) }
+    var photoPath by remember(initialPhotoPath) { mutableStateOf(initialPhotoPath) }
     var phoneError by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
@@ -87,7 +111,17 @@ fun CustomerFormSheet(
 
     suspend fun doSave() {
         saving = true
-        val ok = onConfirm(name.trim(), notes, category, address, phone.trim())
+        val ok = onConfirm(
+            name.trim(),
+            notes,
+            category,
+            address,
+            phone.trim(),
+            customerCode.trim(),
+            floorFlat.trim(),
+            boxInfo.trim(),
+            photoPath,
+        )
         saving = false
         if (ok) {
             onDismiss()
@@ -143,6 +177,45 @@ fun CustomerFormSheet(
             }
             Spacer(Modifier.height(16.dp))
 
+            if (showRoofSnapPrompt && onRoofSnap != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = strings.roofSnapTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = strings.roofSnapBody,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = onRoofSnap,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Place,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = strings.roofSnapAction,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
             OutlinedTextField(
                 value = name,
                 onValueChange = {
@@ -190,6 +263,54 @@ fun CustomerFormSheet(
             Spacer(Modifier.height(10.dp))
 
             OutlinedTextField(
+                value = customerCode,
+                onValueChange = { customerCode = it },
+                label = { Text(strings.customerCodeOptional) },
+                placeholder = { Text(strings.customerCodeHint) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = floorFlat,
+                onValueChange = { floorFlat = it },
+                label = { Text(strings.floorFlatOptional) },
+                placeholder = { Text(strings.floorFlatHint) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = boxInfo,
+                onValueChange = { boxInfo = it },
+                label = { Text(strings.boxInfoOptional) },
+                placeholder = { Text(strings.boxInfoHint) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            if (onSavePhoto != null || onPhotoRemoved != null) {
+                CustomerPhotoEditor(
+                    strings = strings,
+                    photoPath = photoPath,
+                    onPhotoPicked = { uri ->
+                        scope.launch {
+                            onSavePhoto?.invoke(uri)?.let { savedPath -> photoPath = savedPath }
+                        }
+                    },
+                    onRemovePhoto = {
+                        scope.launch {
+                            if (onPhotoRemoved?.invoke() == true) photoPath = ""
+                        }
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
                 label = { Text(strings.notesOptional) },
@@ -225,7 +346,7 @@ fun CustomerFormSheet(
             // Satellite Pin-Adjust (v3.2.5): capture flow only — moves the
             // still-unnamed draft's coordinate; never offered when editing a
             // finalized record (coordinates are immutable after naming).
-            if (onAdjustPin != null) {
+            if (onAdjustPin != null && !showRoofSnapPrompt) {
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onAdjustPin,

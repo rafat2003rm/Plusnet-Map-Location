@@ -32,6 +32,9 @@ interface CustomerLocationDao {
                OR category LIKE '%' || :query || '%' ESCAPE '\'
                OR address LIKE '%' || :query || '%' ESCAPE '\'
                OR phone LIKE '%' || :query || '%' ESCAPE '\'
+               OR customerCode LIKE '%' || :query || '%' ESCAPE '\'
+               OR floorFlat LIKE '%' || :query || '%' ESCAPE '\'
+               OR boxInfo LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(latitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(longitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY createdAt DESC
@@ -52,6 +55,9 @@ interface CustomerLocationDao {
                OR category LIKE '%' || :query || '%' ESCAPE '\'
                OR address LIKE '%' || :query || '%' ESCAPE '\'
                OR phone LIKE '%' || :query || '%' ESCAPE '\'
+               OR customerCode LIKE '%' || :query || '%' ESCAPE '\'
+               OR floorFlat LIKE '%' || :query || '%' ESCAPE '\'
+               OR boxInfo LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(latitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\'
                OR CAST(longitude AS TEXT) LIKE '%' || :query || '%' ESCAPE '\')
         ORDER BY createdAt ASC
@@ -98,7 +104,9 @@ interface CustomerLocationDao {
     /** Name a draft (or rename any record) without touching coordinates. */
     @Query(
         "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
-            "phone = :phone, isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
+            "phone = :phone, customerCode = :customerCode, floorFlat = :floorFlat, " +
+            "boxInfo = :boxInfo, photoPath = :photoPath, isDraft = 0, " +
+            "updatedAt = :updatedAt WHERE id = :id"
     )
     suspend fun completeDraft(
         id: String,
@@ -106,12 +114,18 @@ interface CustomerLocationDao {
         notes: String,
         category: String,
         phone: String,
+        customerCode: String,
+        floorFlat: String,
+        boxInfo: String,
+        photoPath: String,
         updatedAt: Long,
     )
 
     @Query(
         "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
-            "address = :address, phone = :phone, isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
+            "address = :address, phone = :phone, customerCode = :customerCode, " +
+            "floorFlat = :floorFlat, boxInfo = :boxInfo, photoPath = :photoPath, " +
+            "isDraft = 0, updatedAt = :updatedAt WHERE id = :id"
     )
     suspend fun updateDetails(
         id: String,
@@ -120,11 +134,18 @@ interface CustomerLocationDao {
         category: String,
         address: String,
         phone: String,
+        customerCode: String,
+        floorFlat: String,
+        boxInfo: String,
+        photoPath: String,
         updatedAt: Long,
     )
 
     @Query("UPDATE customers SET address = :address, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateAddress(id: String, address: String, updatedAt: Long)
+
+    @Query("UPDATE customers SET photoPath = :photoPath, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updatePhotoPath(id: String, photoPath: String, updatedAt: Long)
 
     /**
      * Satellite Pin-Adjust (v3.2.5): move ONLY a still-unnamed draft to the

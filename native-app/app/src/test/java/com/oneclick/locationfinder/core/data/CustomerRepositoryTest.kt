@@ -3,6 +3,7 @@ package com.oneclick.locationfinder.core.data
 import com.oneclick.locationfinder.core.database.CustomerLocationDao
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.LocationFix
+import com.oneclick.locationfinder.core.photo.CustomerPhotoManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -16,6 +17,14 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /** In-memory DAO double — exercises repository business rules on the JVM. */
+private class RecordingPhotoManager : CustomerPhotoManager {
+    val deletedPaths = mutableListOf<String>()
+
+    override fun delete(path: String) {
+        deletedPaths += path
+    }
+}
+
 private class FakeDao : CustomerLocationDao {
     val rows = mutableListOf<CustomerLocationEntity>()
 
@@ -30,7 +39,9 @@ private class FakeDao : CustomerLocationDao {
     private fun search(query: String, from: Long, to: Long, newest: Boolean) = flowOf(
         sorted(newest).filter {
             it.createdAt in from..to &&
-                (query.isBlank() || it.name.contains(query, true) || it.notes.contains(query, true))
+                (query.isBlank() || it.name.contains(query, true) || it.notes.contains(query, true) ||
+                    it.customerCode.contains(query, true) || it.floorFlat.contains(query, true) ||
+                    it.boxInfo.contains(query, true))
         }
     )
 
@@ -66,27 +77,69 @@ private class FakeDao : CustomerLocationDao {
     }
 
     override suspend fun completeDraft(
-        id: String, name: String, notes: String, category: String, phone: String, updatedAt: Long,
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        phone: String,
+        customerCode: String,
+        floorFlat: String,
+        boxInfo: String,
+        photoPath: String,
+        updatedAt: Long,
     ) {
         val i = rows.indexOfFirst { it.id == id }
         if (i >= 0) rows[i] = rows[i].copy(
-            name = name, notes = notes, category = category, phone = phone, isDraft = false, updatedAt = updatedAt,
+            name = name,
+            notes = notes,
+            category = category,
+            phone = phone,
+            customerCode = customerCode,
+            floorFlat = floorFlat,
+            boxInfo = boxInfo,
+            photoPath = photoPath,
+            isDraft = false,
+            updatedAt = updatedAt,
         )
     }
 
     override suspend fun updateDetails(
-        id: String, name: String, notes: String, category: String, address: String, phone: String, updatedAt: Long,
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        address: String,
+        phone: String,
+        customerCode: String,
+        floorFlat: String,
+        boxInfo: String,
+        photoPath: String,
+        updatedAt: Long,
     ) {
         val i = rows.indexOfFirst { it.id == id }
         if (i >= 0) rows[i] = rows[i].copy(
-            name = name, notes = notes, category = category, address = address, phone = phone,
-            isDraft = false, updatedAt = updatedAt,
+            name = name,
+            notes = notes,
+            category = category,
+            address = address,
+            phone = phone,
+            customerCode = customerCode,
+            floorFlat = floorFlat,
+            boxInfo = boxInfo,
+            photoPath = photoPath,
+            isDraft = false,
+            updatedAt = updatedAt,
         )
     }
 
     override suspend fun updateAddress(id: String, address: String, updatedAt: Long) {
         val i = rows.indexOfFirst { it.id == id }
         if (i >= 0) rows[i] = rows[i].copy(address = address, updatedAt = updatedAt)
+    }
+
+    override suspend fun updatePhotoPath(id: String, photoPath: String, updatedAt: Long) {
+        val i = rows.indexOfFirst { it.id == id }
+        if (i >= 0) rows[i] = rows[i].copy(photoPath = photoPath, updatedAt = updatedAt)
     }
 
     override suspend fun updateDraftCoordinates(
@@ -192,6 +245,64 @@ class CustomerRepositoryTest {
         assertEquals(23.810332, updated.latitude, 0.0)
         assertEquals(5_000L, updated.createdAt)
         assertEquals(7_000L, updated.updatedAt)
+    }
+
+    @Test
+    fun `isp identity fields persist through draft completion and normal edits`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+
+        val completed = repo.completeDraft(
+            id = draft.id,
+            name = "Rahim Traders",
+            notes = "",
+            category = "",
+            phone = "01712345678",
+            nowMillis = 6_000L,
+            customerCode = "rafat_net",
+            floorFlat = "2nd Floor",
+            boxInfo = "TJ-14, Port 3",
+        )
+
+        assertEquals("rafat_net", completed.customerCode)
+        assertEquals("2nd Floor", completed.floorFlat)
+        assertEquals("TJ-14, Port 3", completed.boxInfo)
+        assertEquals("rafat_net", dao.rows.single().customerCode)
+
+        val updated = repo.updateDetails(
+            id = draft.id,
+            name = "Rahim Traders",
+            notes = "",
+            category = "",
+            address = "Dhaka",
+            phone = "",
+            nowMillis = 7_000L,
+            customerCode = "ISP-1042",
+            floorFlat = "Left Window",
+            boxInfo = "TJ-22",
+        )
+        assertEquals("ISP-1042", updated.customerCode)
+        assertEquals("Left Window", updated.floorFlat)
+        assertEquals("TJ-22", updated.boxInfo)
+    }
+
+    @Test
+    fun `photo replacement and customer deletion remove orphaned files`() = runBlocking {
+        val dao = FakeDao()
+        val photos = RecordingPhotoManager()
+        val repo = CustomerRepository(dao, photos)
+        val draft = repo.createDraft(fix(), nowMillis = 1_000L)
+
+        repo.updatePhoto(draft.id, "/private/customer_photos/one.webp", nowMillis = 2_000L)
+        repo.updatePhoto(draft.id, "/private/customer_photos/two.webp", nowMillis = 3_000L)
+        assertEquals(listOf("/private/customer_photos/one.webp"), photos.deletedPaths)
+
+        repo.delete(draft.id)
+        assertEquals(
+            listOf("/private/customer_photos/one.webp", "/private/customer_photos/two.webp"),
+            photos.deletedPaths,
+        )
     }
 
     @Test

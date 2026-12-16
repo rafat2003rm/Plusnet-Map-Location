@@ -26,7 +26,7 @@
        when gh is available, verify the public version.json + release asset.
   version.json is updated ONLY by the GitHub Actions workflow after the
   signed release asset exists, using release-policy.json
-  (v3.2.10: forceUpdate=false, minimumSupportedVersionCode=12). This
+   (v3.3.0: forceUpdate=false, minimumSupportedVersionCode=12). This
   script never edits version.json directly.
 
   No token is ever read, requested, printed, or embedded. GitHub access
@@ -153,7 +153,7 @@ try {
     Write-Step "Verifying public manifest: $manifestUrl"
     Write-Step "Expected release: $releaseUrl"
     Write-Step "Expected release: $releaseUrl"
-    Write-Step "Done when the workflow is green and version.json matches release-policy.json (v3.2.10: forceUpdate=false, minimumSupportedVersionCode=12). This script does not edit version.json."
+    Write-Step "Done when the workflow is green and version.json matches release-policy.json (v3.3.0: forceUpdate=false, minimumSupportedVersionCode=12). This script does not edit version.json."
 } finally {
     Pop-Location
 }

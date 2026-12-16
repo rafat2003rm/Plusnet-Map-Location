@@ -48,6 +48,10 @@ data class CustomerLocationEntity(
      * Declared last with a default so existing constructions stay compatible.
      */
     val phone: String = "",
+    val customerCode: String = "",
+    val floorFlat: String = "",
+    val boxInfo: String = "",
+    val photoPath: String = "",
 ) {
     val isNamed: Boolean get() = !isDraft && name.isNotBlank()
 }

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.net.wifi.WifiManager
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -49,6 +50,31 @@ data class GnssSnapshot(
     val lastGpsAccuracyMeters: Float? = null,
     val warmedUp: Boolean = false,
 )
+
+enum class WifiScanStatus {
+    AVAILABLE,
+    WIFI_DISABLED,
+    THROTTLED,
+    UNKNOWN,
+}
+
+class WifiScanChecker(context: Context) {
+    private val appContext = context.applicationContext
+    private val wifiManager by lazy {
+        appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    }
+
+    fun status(): WifiScanStatus = runCatching {
+        val manager = wifiManager ?: return WifiScanStatus.UNKNOWN
+        if (!manager.isWifiEnabled) return WifiScanStatus.WIFI_DISABLED
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return WifiScanStatus.UNKNOWN
+        if (manager.isScanThrottleEnabled) {
+            WifiScanStatus.THROTTLED
+        } else {
+            WifiScanStatus.AVAILABLE
+        }
+    }.getOrDefault(WifiScanStatus.UNKNOWN)
+}
 
 interface LocationProvider {
     suspend fun lastKnownFix(): LocationFix?

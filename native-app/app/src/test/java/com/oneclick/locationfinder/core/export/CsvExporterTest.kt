@@ -16,6 +16,9 @@ class CsvExporterTest {
         notes: String = "Call first",
         createdAt: Long = 1_700_000_000_000L,
         phone: String = "",
+        customerCode: String = "",
+        floorFlat: String = "",
+        boxInfo: String = "",
     ) = CustomerLocationEntity(
         id = "id-1",
         name = name,
@@ -30,12 +33,29 @@ class CsvExporterTest {
         createdAt = createdAt,
         updatedAt = createdAt,
         phone = phone,
+        customerCode = customerCode,
+        floorFlat = floorFlat,
+        boxInfo = boxInfo,
     )
 
     @Test
     fun `headers match the product spec order`() {
         assertEquals(
-            listOf("SL", "Customer Name", "Phone Number", "Latitude", "Longitude", "GPS Accuracy", "Address", "Notes", "Date", "Time"),
+            listOf(
+                "SL",
+                "Customer Name",
+                "Phone Number",
+                "PPPoE ID",
+                "Floor / Flat",
+                "TJ Box / Splitter",
+                "Latitude",
+                "Longitude",
+                "GPS Accuracy",
+                "Address",
+                "Notes",
+                "Date",
+                "Time",
+            ),
             CsvExporter.HEADERS,
         )
     }
@@ -46,10 +66,24 @@ class CsvExporterTest {
         // A leading '+' would open a spreadsheet formula: must be escaped.
         assertTrue(csv.contains("'+88017123456"))
         val plain = CsvExporter.buildCsv(listOf(record(phone = "01712-345678")))
-        assertTrue(plain.contains("Rahim Traders,01712-345678,23.810332"))
+        assertTrue(plain.contains("Rahim Traders,01712-345678,,,,"))
         // No phone -> empty field, column count unchanged.
         val empty = CsvExporter.buildCsv(listOf(record()))
-        assertTrue(empty.contains("Rahim Traders,,23.810332"))
+        assertTrue(empty.contains("Rahim Traders,,,,,23.810332"))
+    }
+
+    @Test
+    fun `isp identity columns are exported`() {
+        val csv = CsvExporter.buildCsv(
+            listOf(
+                record(
+                    customerCode = "rafat_net",
+                    floorFlat = "2nd Floor",
+                    boxInfo = "TJ-14, Port 3",
+                ),
+            ),
+        )
+        assertTrue(csv.contains("rafat_net,2nd Floor,\"TJ-14, Port 3\""))
     }
 
     @Test

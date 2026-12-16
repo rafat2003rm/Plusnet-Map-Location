@@ -13,9 +13,10 @@
 offline-first native Android app for one-tap customer GPS capture. A field
 worker taps **Capture Location**, the GPS coordinate is saved instantly
 (draft-first, before any name is typed), the worker adds the customer name,
-and at day's end everything exports to professional **PDF/CSV** or an
-optional encrypted **backup**. The default embedded map is OpenStreetMap
-(MapLibre + OpenFreeMap, no API key); an optional native Google Maps engine
+and at day's end everything exports to professional **PDF/CSV/KML** or an
+optional encrypted **backup**. The default embedded map uses keyless Esri
+raster tiles with an OpenStreetMap fallback (MapLibre, no API key); an
+optional native Google Maps engine
 can be enabled at build time with a non-committed key. Navigation uses
 standard `geo:` intents into whatever maps app the user has.
 
@@ -33,7 +34,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.10 (`versionCode 14`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.0 (`versionCode 15`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -62,7 +63,10 @@ fallbacks, optional dual update policy forceUpdate=false/min=12, raster/
 averager/policy unit tests),
 14 = v3.2.10 (clean retry of the same v3.2.9 feature set with the workflow
 YAML indentation fixed; v3.2.9 tag was pushed but CI failed before
-publishing and is never reused).
+publishing and is never reused),
+15 = v3.3.0 (keyless Esri raster maps, indoor Wi-Fi/roof-snap precision,
+offline distance/Nearest sort, ISP identity fields + Room v3, private
+WebP gate/pole photos, and one-tap KML export).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -72,9 +76,10 @@ internals (package id, DB name, repo, asset filename, backup id) did not.
 Native app (`native-app/`): Kotlin 1.9.24, Jetpack Compose (BOM 2024.06.00)
 + Material 3, Room 2.6.1 (KSP), optional Google Play Services fused location
 with platform `LocationManager` GPS fallback, MapLibre Native 11.x rendering
-OpenStreetMap vector tiles from OpenFreeMap (no key, no billing), optional
-Google Maps Compose behind a non-committed build-time key, Android `PdfDocument`
-PDF, hand-rolled CSV writer, pure-Kotlin `MiniJson` JSON, JUnit 4 JVM tests.
+keyless Esri raster Street/Satellite/Dark sources plus an OpenStreetMap Street
+fallback (no key, no billing), optional Google Maps Compose behind a
+non-committed build-time key, Android `PdfDocument` PDF, hand-rolled CSV
+writer, pure-Kotlin KML/MiniJson serializers, and JUnit 4 JVM tests.
 Toolchain: JDK 17, Android SDK 34, Gradle 8.2.1 wrapper, AGP 8.2.1.
 No new dependency without justification (bundle size on low-end phones is a
 feature); the update system deliberately adds **none** (HttpURLConnection +
@@ -92,15 +97,16 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   PlusnetApp.kt              Application singletons (Room repo, location, prefs)
   app/MainViewModel.kt       capture state machine + screen state
   core/
-    common/                  Validation, Format (pure, unit-tested)
-    database/                Room entity/DAO/AppDatabase (schema v2)
+    common/                  Validation, Format, GeoDistance (pure, unit-tested)
+    database/                Room entity/DAO/AppDatabase (schema v3)
     data/                    CustomerRepository (all business rules)
     location/                LocationFix, BestFixSelector (pure), LocationProvider
     permissions/             permission helpers
     preferences/             AppPreferences (language/theme/map camera)
-    map/                     MapProviderConfig (OSM/OpenFreeMap, User-Agent)
+    map/                     Esri/OSM raster config + MapProviderConfig
     address/                 AddressLookup + Nominatim (explicit-tap only, throttled)
-    export/                  CsvExporter (pure), PdfExporter (native)
+    photo/                   CustomerPhotoStore (private WebP conversion)
+    export/                  CsvExporter + KmlExporter (pure), PdfExporter (native)
     backup/                  MiniJson, BackupCrypto, BackupSerializer (pure*)
     update/                  UpdateManifest, UpdatePolicy, UpdateRepository,
                              UpdateChecker, UpdateChangelog, UpdateLog,
@@ -110,7 +116,7 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   ui/                        theme, strings (Bangla-first AppStrings), components, AppRoot
 ```
 
-- **Pure logic** (`core/common`, `BestFixSelector`, `CsvExporter`, `backup/*`,
+- **Pure logic** (`core/common`, `BestFixSelector`, `CsvExporter`, `KmlExporter`, `backup/*`,
   `core/update` policy/manifest/verifier helpers) has no Android imports and
   stays JVM-unit-testable. Android-only code (`PdfExporter`, installer intent,
   PackageManager archive inspection) is isolated and thin.
@@ -121,6 +127,11 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
 - **Room is the only store for records.** Schema changes = new
   `@Database(version)` + explicit `Migration`. **Never**
   `fallbackToDestructiveMigration` — it would erase customers.
+- **v3.3.0 safety contracts:** schema v3 must retain explicit `MIGRATION_2_3`
+  and empty-string defaults; finalized coordinates remain immutable; gate/pole
+  photos stay in app-private storage and are not exposed by backup JSON; the
+  indoor rooftop card may adjust only a draft; every MapLibre raster source
+  declares an explicit `maxzoom`, and CARTO URLs are forbidden.
 - **Capture workflow (do not break):** fix accepted ⇒
   `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`) *before*
   the name sheet appears. Dismissing the sheet, a crash or a restart keeps
@@ -146,7 +157,8 @@ unless a later, explicitly approved architecture decision replaces it.
   - `core/data/` — `CustomerRepository` business rules only.
   - `core/location/`, `core/permissions/`, `core/preferences/`, `core/map/`,
     `core/address/` — platform services behind thin wrappers.
-  - `core/export/` — PDF/CSV generation (pure logic separate from Android PDF).
+  - `core/export/` — PDF/CSV/KML generation (pure logic separate from Android PDF).
+  - `core/photo/` — app-private customer photo conversion and cleanup.
   - `core/backup/` — `MiniJson`, crypto and backup serializer (pure/testable).
   - `core/update/` — updater policy/parser/checker/repository/downloader/
     verifier/installer/ViewModel and diagnostics. Android-only halves stay
@@ -213,12 +225,16 @@ unless a later, explicitly approved architecture decision replaces it.
 
 ## 4. Offline-first rules (hard constraints)
 
-- GPS capture, saving, search, notes, PDF/CSV, backup/restore, themes,
-  settings and the map-area marker list all work with networking disabled.
-- Network surfaces are exactly three, all degradable: (1) OpenFreeMap map
-  tiles (notice + marker list when unavailable), (2) explicit-tap Nominatim
-  reverse geocode (coordinates only, ≤1 req/s, cached into the record),
-  (3) the update check/download in §7 (public static files only).
+- GPS capture, saving, search, notes, distance badges/Nearest sort, private
+  photo processing, PDF/CSV/KML, backup/restore, themes, settings and the
+  map-area marker list all work with networking disabled.
+- Network surfaces are limited to degradable map/address/update requests:
+  (1) Esri raster map tiles with an OpenStreetMap Street fallback and
+  OpenFreeMap-hosted font glyphs for cluster counts, (2) explicit-tap
+  Nominatim reverse geocode (coordinates only, ≤1 req/s, cached into the
+  record), and (3) the update check/download in §7 (public static files only).
+  A build with a Google Maps key may additionally contact Google for its
+  optional native map engine.
 - The update check must never send customer names, coordinates, notes,
   backup files or any personal record anywhere. It is one HTTPS GET of
   `version.json`, and later one HTTPS GET of the release APK, with a generic
@@ -251,9 +267,11 @@ unless a later, explicitly approved architecture decision replaces it.
 - Passwords for backups: PBKDF2-HMAC-SHA256 (210k) → AES-256-GCM; never log
   passwords, coordinates payloads beyond titles, or session data.
 - CSV keeps its formula-injection neutralisation; validation happens at the
-  repository boundary (name ≤120, notes ≤10,000, category ≤60, address ≤500).
+  repository boundary (name ≤120, notes ≤10,000, category ≤60, address ≤500,
+  customer code ≤64, floor/flat ≤120, box/splitter ≤200).
 - Be honest about limits (see `SECURITY_PRIVACY.md`): local data cannot
-  resist a rooted/unlocked device; OpenFreeMap has no SLA; **updates are
+  resist a rooted/unlocked device; Esri, OpenStreetMap, and the font service
+  have no SLA; **updates are
   never silently installed** — a third-party app cannot do that on stock
   Android, and this app must not pretend otherwise.
 - Production release signing secrets exist only as GitHub Actions repository
@@ -392,7 +410,7 @@ exactly `Approve and publish version X.Y.Z`:
 5. Monitor the GitHub Actions `Release APK` run to green; verify the signed
    public APK asset + `SHA256.txt` on the GitHub Release.
 6. The workflow then updates `version.json` on `main` using
-   `release-policy.json` (v3.2.10: `forceUpdate=false`,
+   `release-policy.json` (v3.3.0: `forceUpdate=false`,
    `minimumSupportedVersionCode=12`; future mandatory releases change that
    policy deliberately), with the real APK URL + SHA-256 and the real
    changelog section, and verifies the raw manifest URL. Verify it again
@@ -439,13 +457,12 @@ blocker and stop at the safe point (`RELEASE_GUIDE.md` §One-time signing setup)
   migration, `RELEASE_GUIDE.md` §Signing migration); thereafter same-signer
   upgrades install in place, records intact.
 - **Update policy**: `release-policy.json` is the single source for the
-  live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.2.10 is
+  live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.3.0 is
   optional (`false` / `12`), so updates below 12 are skippable; a forced
   release below the minimum still uses the mandatory gate. The v3.2.9 tag
-  was pushed but its CI failed before publishing, so it is not live and
-  was never reused; v3.2.10 is the clean published release with the same
-  feature set. The workflow fails if the generated `version.json` does
-  not match the policy.
+  was pushed but its CI failed before publishing, so it was never reused;
+  v3.2.10 is the clean retry and v3.3.0 is the current ISP field release.
+  The workflow fails if the generated `version.json` does not match the policy.
 - **Mandatory update**: when the committed policy is `forceUpdate=true`
   and an installed build is below `minimumSupportedVersionCode`, the
   non-dismissable gate replaces normal use. The app verifies
