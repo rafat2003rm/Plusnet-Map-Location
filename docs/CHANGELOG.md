@@ -1,10 +1,10 @@
 # Changelog
 
 > Mirror note: canonical changelog is [`../CHANGELOG.md`](../CHANGELOG.md).
-> Current native line: v3.2.4 (versionCode 8) — see the root changelog's
-> `## [3.2.4]` section for the new logo, phone numbers + Room v2 migration,
-> long-press copy, map layer upgrade with clustering, the 7-day activity
-> chart and Play Protect hardening. The 3.2.0/3.1.0/3.0.0
+> Current native line: v3.2.5 (versionCode 9) — see the root changelog's
+> `## [3.2.5]` section for the Offline Precision GNSS Engine and Satellite
+> Pin-Adjust (first public production release; includes all v3.2.4
+> upgrades). The 3.2.0/3.1.0/3.0.0
 > entries below are kept as history (Google Maps/Fused era, since
 > superseded); do not treat them as current behaviour.
 

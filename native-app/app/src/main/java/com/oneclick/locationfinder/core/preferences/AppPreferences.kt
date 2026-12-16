@@ -45,6 +45,17 @@ class AppPreferences(context: Context) {
             prefs.edit().putString(KEY_THEME, value.name).apply()
         }
 
+    /**
+     * Foreground-only GNSS pre-warm (v3.2.5, default ON). When enabled the
+     * provider keeps satellite lock warm while the app is open/resumed;
+     * it NEVER runs in the background (no service, lifecycle-bound).
+     */
+    var fastGpsPrewarm: Boolean
+        get() = prefs.getBoolean(KEY_FAST_GPS_PREWARM, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_FAST_GPS_PREWARM, value).apply()
+        }
+
     /** Persisted map layer choice (Street / Satellite Hybrid). */
     var mapLayerMode: MapLayerMode
         get() = runCatching {
@@ -83,5 +94,6 @@ class AppPreferences(context: Context) {
         private const val KEY_MAP_LNG = "map_lng"
         private const val KEY_MAP_ZOOM = "map_zoom"
         private const val KEY_MAP_LAYER = "map_layer_mode"
+        private const val KEY_FAST_GPS_PREWARM = "fast_gps_prewarm"
     }
 }

@@ -27,6 +27,8 @@ cd native-app
 | `BackupSerializerTest` phone cases (v3.2.4) | `phone` round-trips in plain + encrypted backups; verbatim pre-v3.2.4 backup (no `phone` key) imports with `phone = ""`. |
 | `WeeklyActivityTest` (v3.2.4) | 7 local day-starts ending today; counts bucket today/yesterday/window-edge correctly, ignore out-of-window/future records; empty input yields seven zeros. |
 | `MapProviderConfigTest` (v3.2.4) | CARTO Voyager (Street) + Dark Matter URLs pinned; satellite style JSON layers Esri imagery below CARTO labels, attribution mentions Esri, no Google endpoints. |
+| `PrecisionFixAveragerTest` (v3.2.5) | Inverse-variance weighting favours accurate samples; refined accuracy realistic (never 0); 150 m spike trimmed from the burst cluster; cold-start discards first 2 hardware fixes (skipped when warmed); stale (>5 s) fixes rejected; `NETWORK_PROVIDER` never auto-locks (tracked as fallback only); >20 m/1 s jump rejected; satellite gate blocks finalizing below 6 used satellites and passes when unreported; burst entry ≤12 m only, escape needs ≤25 m GPS; partial average needs ≥3 samples; `gpsSourceLabel` for `gps_averaged`/`pin_adjusted`/`network_fallback` in Bangla + English. |
+| `CustomerRepositoryTest` pin-adjust (v3.2.5) | Draft pin moves + `gpsSource = pin_adjusted` with accuracy metadata unchanged; finalized (named) record refuses pin moves — coordinates immutable. |
 
 The release workflow runs `testDebugUnitTest` + `lintRelease` before it
 will sign or publish anything. A local green run is **not** a hosted-run

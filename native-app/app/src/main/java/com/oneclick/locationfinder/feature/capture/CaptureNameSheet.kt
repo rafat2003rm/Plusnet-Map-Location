@@ -19,6 +19,7 @@ fun CaptureNameSheet(
     strings: AppStrings,
     locale: Locale,
     onDismiss: () -> Unit,
+    onAdjustPin: (() -> Unit)? = null,
     checkDuplicate: suspend (name: String) -> Boolean,
     onSave: suspend (name: String, notes: String, category: String, phone: String) -> Boolean,
 ) {
@@ -38,6 +39,7 @@ fun CaptureNameSheet(
         initialCategory = draft.category,
         initialAddress = null,
         initialPhone = draft.phone,
+        onAdjustPin = onAdjustPin,
         onDismiss = onDismiss,
         checkDuplicate = checkDuplicate,
         onConfirm = { name, notes, category, _, phone -> onSave(name, notes, category, phone) },

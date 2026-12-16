@@ -47,7 +47,21 @@ enum class CaptureFailure { NO_FIX, UNKNOWN }
  */
 sealed interface CaptureUiState {
     data object Idle : CaptureUiState
-    data class Locating(val bestAccuracyMeters: Float?) : CaptureUiState
+
+    /**
+     * Live precision telemetry for the capture dialog (v3.2.5): best hardware
+     * accuracy so far, GNSS satellite counts, burst progress, escape readiness.
+     */
+    data class Locating(
+        val bestAccuracyMeters: Float? = null,
+        val satellitesUsed: Int? = null,
+        val satellitesVisible: Int? = null,
+        val acceptedSamples: Int = 0,
+        val targetSamples: Int = com.oneclick.locationfinder.core.location
+            .PrecisionFixAverager.BURST_MIN_SAMPLES,
+        val canUseNow: Boolean = false,
+    ) : CaptureUiState
+
     data class LowAccuracy(val fix: LocationFix) : CaptureUiState
     data class AwaitingName(val draftId: String) : CaptureUiState
     data class Failed(val reason: CaptureFailure) : CaptureUiState
@@ -156,30 +170,95 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var captureJob: Job? = null
 
+    /** "Use current fix now" escape signal, polled by the provider on each fix. */
+    private val escapeRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    // ---- Foreground-only GNSS pre-warm (v3.2.5) ----
+
+    private val _fastGpsPrewarm = MutableStateFlow(preferences.fastGpsPrewarm)
+    val fastGpsPrewarm: StateFlow<Boolean> = _fastGpsPrewarm.asStateFlow()
+
+    private var appResumed = false
+
+    fun setFastGpsPrewarm(enabled: Boolean) {
+        preferences.fastGpsPrewarm = enabled
+        _fastGpsPrewarm.value = enabled
+        if (enabled) {
+            maybeStartPrewarm()
+        } else {
+            locationProvider.stopPrewarm()
+        }
+    }
+
+    /** Lifecycle-bound: pre-warm runs ONLY while resumed (never background). */
+    fun onAppResumed() {
+        appResumed = true
+        refreshLocationStatus()
+        maybeStartPrewarm()
+    }
+
+    fun onAppPaused() {
+        appResumed = false
+        locationProvider.stopPrewarm()
+    }
+
+    private fun maybeStartPrewarm() {
+        if (!appResumed) return
+        if (!preferences.fastGpsPrewarm) return
+        if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
+        locationProvider.startPrewarm()
+    }
+
+    override fun onCleared() {
+        locationProvider.stopPrewarm()
+        super.onCleared()
+    }
+
     fun startCapture() {
         if (_captureState.value is CaptureUiState.Locating) return
         captureJob?.cancel()
+        escapeRequested.set(false)
         captureJob = viewModelScope.launch {
-            _captureState.value = CaptureUiState.Locating(null)
-            val fix = try {
-                locationProvider.currentFix(
-                    timeoutMs = LocationProvider.DEFAULT_TIMEOUT_MS,
-                    onBestUpdate = { best ->
+            _captureState.value = CaptureUiState.Locating()
+            val outcome = try {
+                locationProvider.capturePrecisionFix(
+                    timeoutMs = LocationProvider.PRECISION_TIMEOUT_MS,
+                    escapeRequested = { escapeRequested.get() },
+                    onProgress = { progress ->
                         if (_captureState.value is CaptureUiState.Locating) {
-                            _captureState.value = CaptureUiState.Locating(best.accuracyMeters)
+                            _captureState.value = CaptureUiState.Locating(
+                                bestAccuracyMeters = progress.bestAccuracyMeters,
+                                satellitesUsed = progress.satellitesUsed,
+                                satellitesVisible = progress.satellitesVisible,
+                                acceptedSamples = progress.acceptedSamples,
+                                targetSamples = progress.targetSamples,
+                                canUseNow = progress.canUseNow,
+                            )
                         }
                     },
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                null
+                com.oneclick.locationfinder.core.location.PrecisionOutcome(null, null)
             }
+            val fix = outcome.fix
             when {
                 fix == null ->
                     _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
-                BestFixSelector.isAcceptable(fix) -> persistDraft(fix)
+                outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.AVERAGED ||
+                    outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.SINGLE_GPS ->
+                    persistDraft(fix)
+                // Weak hardware GPS or network fallback: ONLY after explicit
+                // user consent in the warning dialog (never auto-accepted).
                 else -> _captureState.value = CaptureUiState.LowAccuracy(fix)
             }
         }
+    }
+
+    /** Escape hatch: finalize immediately with the best hardware fix (≤25 m). */
+    fun useCurrentFixNow() {
+        escapeRequested.set(true)
     }
 
     fun cancelCapture() {
@@ -210,6 +289,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _captureState.value = CaptureUiState.Idle
         }
     }
+
+    /**
+     * Satellite Pin-Adjust (v3.2.5): move a still-unnamed draft's coordinate
+     * to the technician-confirmed map point. Finalized records are immutable
+     * — the repository/DAO guard (`WHERE isDraft = 1`) rejects those.
+     */
+    suspend fun adjustDraftPin(draftId: String, latitude: Double, longitude: Double): Boolean =
+        try {
+            val moved = repository.adjustDraftPin(draftId, latitude, longitude)
+            if (moved) {
+                emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.UPDATED)
+            }
+            moved
+        } catch (e: Exception) {
+            false
+        }
 
     private suspend fun persistDraft(fix: LocationFix) {
         try {

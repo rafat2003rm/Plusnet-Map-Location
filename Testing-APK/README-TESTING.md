@@ -1,44 +1,38 @@
-# Plusweb Location v3.2.4 — Test APK (current candidate)
+# Plusweb Location v3.2.5 — Test APK (current candidate)
 
-**File:** `Plusweb-Location-v3.2.4-debug.apk` (33,962,129 bytes, ~32.4 MiB)
-**Package:** `com.oneclick.locationfinder` · **versionCode 8** · **versionName 3.2.4**
-**SHA-256:** `679eabef910ce70c92bb0ed7e5302e894cba97938de4911ec330d67d2c3f0704`
-(see also `SHA256.txt` and `TESTING-REPORT-v3.2.4.md` in this folder)
-**Signed with:** the Android Debug certificate (same signer as v3.2.3/v3.2.2/v3.2.1 test
+**File:** `Plusweb-Location-v3.2.5-debug.apk` (see `SHA256.txt` for size/hash)
+**Package:** `com.oneclick.locationfinder` · **versionCode 9** · **versionName 3.2.5**
+**SHA-256:** see `SHA256.txt` and `TESTING-REPORT-v3.2.5.md` in this folder
+**Signed with:** the Android Debug certificate (same signer as v3.2.4/v3.2.3 test
 APKs), so it installs in place over them keeping every saved record
-(Room v1 → v2 migration preserves all rows; `phone` defaults to `""`).
-Production publication was attempted under the owner's direct-production
-authorization (commit `5200799`, tag `v3.2.4` pushed) but GitHub Actions
-stopped safely at "Check release signing secrets are configured": one or
-more of the four signing secrets is not yet configured in the repository.
-Nothing was published and live `version.json` is unchanged. After adding
-the secrets (Settings → Secrets and variables → Actions), re-run that
-workflow on the same tag — no retagging needed.
+(Room schema stays v2; `gpsSource` string values are new labels only).
+v3.2.4 (`versionCode 8`, tag pushed) stopped safely in CI at the signing
+secrets check and was never published; v3.2.5 is the first public
+production release once its workflow completes.
 
-What's new in v3.2.4: new owner logo (adaptive launcher icons in the 66dp
-safe zone, lint-clean legacy icons, brand mark in TopAppBar/About/update
-screens); customer phone numbers end-to-end (Room v2 `MIGRATION_1_2`,
-capture/edit field, one-tap `ACTION_DIAL` dialer — no `CALL_PHONE`
-permission, phone in search/PDF/CSV/backup, older backups still import);
-long-press-to-copy on every Customer Details field with haptic + bilingual
-toast; free Google-Maps-grade map upgrade (CARTO Street, automatic Dark
-Street, Esri Satellite Hybrid layer switcher persisted in preferences,
-native GeoJSON clustering, custom teardrop pins, fixed clipped-compass
-artifact and map-search dropdown); pure-Canvas 7-day activity chart on
-Home; Play Protect hardening (`allowBackup=false`, HTTPS-only network
-config, APK Signature Scheme v2+v3, explicit non-debuggable release) and a
-guided debug→production signing-migration message in the updater. Full
-details: `CHANGELOG.md` [3.2.4] and `Testing-APK/TESTING-REPORT-v3.2.4.md`.
+What's new in v3.2.5: Offline Precision GNSS Engine — hardware-GPS-only
+auto-lock averaging 5–7 fresh fixes (inverse-variance weighted) after
+cold-start/stale/jump filtering with a ≥6-satellite gate, foreground-only
+Fast GPS Pre-warm (Settings toggle, default ON), live precision meter in
+the capture dialog (satellite pill, accuracy bands, refining progress,
+"Use current fix now" escape), network locations only as an explicit
+approximate fallback, and Satellite Pin-Adjust on the naming sheet
+(full-screen Satellite Hybrid picker; drafts only — finalized records'
+coordinates stay immutable). Carries all v3.2.4 upgrades: new logo +
+adaptive icons, phone numbers + one-tap dialer + long-press copy,
+CARTO/Esri map layers + clustering, 7-day Canvas chart, Play Protect
+hardening. Full details: `CHANGELOG.md` [3.2.5] and
+`Testing-APK/TESTING-REPORT-v3.2.5.md`.
 
-Suggested device checks for this build: launcher icon (new green "p + plus"
-mark, no clipping in any launcher shape); install over v3.2.3 test build
-(records intact, then capture with a phone number); details sheet —
-long-press each field to copy, tap phone/Call to open the dialer; search by
-phone digits on Home/Saved/Map; Map layers button (Street/Dark/Satellite),
-cluster tap-to-expand, search "ra" dropdown above the keyboard, My Location
-recenter; Home 7-day chart (incl. empty state); PDF/CSV include Phone
-Number; backup export/import round-trip incl. an older backup without
-phone; Settings → App update states; theme System/Light/Dark spot checks.
+Suggested device checks for this build: outdoor capture (watch the
+precision meter reach Excellent/Good, satellites ≥6 used, refining bar
+fills, ending source "GPS (precision averaged)"); indoor capture (weak
+band → step outside, or Use current fix now / approximate fallback with
+its exact radius shown); Pin-Adjust onto the exact roof/gate in Satellite
+view, cancel leaves coordinates untouched, finalized customer edit never
+moves the pin; pre-warm toggle off/on + app background/foreground;
+install-over-v3.2.4-test-build records intact; phone dial/copy, map
+layers/clustering/search, 7-day chart, PDF/CSV/backup spot checks.
 
 ---
 

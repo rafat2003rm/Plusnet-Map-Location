@@ -21,7 +21,7 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-        // Plusweb Location v3.2.4 — no Google Maps SDK, no API key, no billing.
+        // Plusweb Location v3.2.5 — no Google Maps SDK, no API key, no billing.
         // Embedded tiles come from OpenStreetMap via CARTO/Esri (see
         // core/map/MapProviderConfig.kt); GPS uses the platform LocationManager.
 
@@ -31,27 +31,27 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.4 (Plusweb Location): new owner logo (adaptive icons +
-        // in-app branding), customer phone numbers with Room schema v2
-        // (MIGRATION_1_2, records preserved) + one-tap ACTION_DIAL dialer +
-        // long-press-to-copy on every detail field, Google-Maps-grade free
-        // map upgrade (CARTO Street/Dark + Esri Satellite Hybrid layer
-        // switcher, native clustering, search/clipping bug fixes), a pure
-        // Compose-Canvas 7-day activity chart, and Play Protect hardening
-        // (allowBackup=false, HTTPS-only, APK Signature Scheme v2+v3).
-        // Package id and Room database name are unchanged so a same-signer
-        // build installs as an in-place upgrade keeping every existing record.
+        // Version 3.2.5 (Plusweb Location): Offline Precision GNSS Engine
+        // (hardware-GPS-only burst averaging with cold-start/stale/jump
+        // gates + ≥6-satellite lock, foreground-only pre-warm toggle, live
+        // precision meter) and Satellite Pin-Adjust for drafts; carries all
+        // of v3.2.4 (owner logo + adaptive icons, phone numbers with Room
+        // schema v2 + ACTION_DIAL + long-press copy, CARTO/Esri map layers
+        // + clustering, 7-day Canvas chart, Play Protect hardening).
+        // Package id and Room database name are unchanged (schema stays v2)
+        // so a same-signer build installs as an in-place upgrade keeping
+        // every existing record. First public production release.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
-        // 8 = v3.2.4.
+        // 8 = v3.2.4, 9 = v3.2.5.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "3.2.4"
+        versionCode = 9
+        versionName = "3.2.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

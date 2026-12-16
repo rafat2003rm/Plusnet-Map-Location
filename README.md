@@ -25,7 +25,12 @@ Esri Satellite layers) — no Google dependency, no API key, no billing.
 - **One-tap GPS capture** — the coordinate is written to the local database
   *before* the name sheet opens (draft-first), so dismissing the sheet, a
   crash or a restart can never lose a capture. Platform location only:
-  works offline, with no Play Services requirement.
+  works offline, with no Play Services requirement. The Offline Precision
+  GNSS Engine averages 5–7 fresh satellite fixes (cold-start/stale/jump
+  fixes filtered, ≥6 satellites used) for ~3–6 m accuracy outdoors, shows a
+  live precision meter, and offers optional Satellite Pin-Adjust right
+  after capture for indoor/RCC-building spots. Foreground-only Fast GPS
+  Pre-warm (Settings) keeps lock warm while the app is open.
 - **Saved customers & notes** — name, optional phone number (tap to dial,
   long-press to copy), notes (Bangla + English), category, address, GPS
   accuracy; search by name/phone/notes, newest/oldest sort, date filters,

@@ -79,6 +79,7 @@ fun SettingsScreen(
     viewModel: MainViewModel,
     language: AppLanguage,
     themeMode: ThemeMode,
+    fastGpsPrewarm: Boolean,
     contentPadding: PaddingValues,
     updateState: UpdateUiState,
     onCheckForUpdates: () -> Unit,
@@ -214,6 +215,35 @@ fun SettingsScreen(
                         },
                     )
                 }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        // Foreground-only GNSS pre-warm (v3.2.5): runs strictly between
+        // ON_RESUME/ON_PAUSE while the app is on screen — never background.
+        SectionTitle(strings.fastGpsPrewarmTitle)
+        AppCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = strings.fastGpsPrewarmTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = strings.fastGpsPrewarmDesc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = fastGpsPrewarm,
+                    onCheckedChange = { viewModel.setFastGpsPrewarm(it) },
+                )
             }
         }
 

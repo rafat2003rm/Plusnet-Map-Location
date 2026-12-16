@@ -126,6 +126,23 @@ interface CustomerLocationDao {
     @Query("UPDATE customers SET address = :address, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateAddress(id: String, address: String, updatedAt: Long)
 
+    /**
+     * Satellite Pin-Adjust (v3.2.5): move ONLY a still-unnamed draft to the
+     * technician-confirmed point. The `isDraft = 1` guard makes finalized
+     * records' coordinates immutable at the SQL level. Returns rows affected.
+     * Accuracy metadata is intentionally untouched (kept honest).
+     */
+    @Query(
+        "UPDATE customers SET latitude = :latitude, longitude = :longitude, " +
+            "gpsSource = 'pin_adjusted', updatedAt = :updatedAt WHERE id = :id AND isDraft = 1"
+    )
+    suspend fun updateDraftCoordinates(
+        id: String,
+        latitude: Double,
+        longitude: Double,
+        updatedAt: Long,
+    ): Int
+
     @Query("DELETE FROM customers WHERE id = :id")
     suspend fun deleteById(id: String)
 }

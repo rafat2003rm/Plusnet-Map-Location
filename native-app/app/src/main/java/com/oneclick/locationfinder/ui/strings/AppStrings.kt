@@ -115,6 +115,21 @@ data class AppStrings(
     val lowAccuracyTitle: String,
     val lowAccuracyMessage: String,
     val saveAnyway: String,
+    val satellitesLabel: String, // {used} / {visible}
+    val accuracyExcellent: String,
+    val accuracyGood: String,
+    val accuracyWeak: String,
+    val refiningPrecision: String, // {n} / {m}
+    val useCurrentFixNow: String,
+    val networkFallbackWarning: String,
+    val saveApproximateAnyway: String,
+    val adjustPinButton: String,
+    val pinAdjustTitle: String,
+    val pinAdjustHint: String,
+    val pinAdjustConfirm: String,
+    val pinAdjustOffline: String,
+    val fastGpsPrewarmTitle: String,
+    val fastGpsPrewarmDesc: String,
     val duplicateTitle: String,
     val duplicateMessage: String,
     val exportTitle: String,
@@ -244,6 +259,9 @@ data class AppStrings(
      */
     fun gpsSourceLabel(raw: String?): String = when (raw?.trim()?.lowercase(Locale.US)) {
         "gps" -> if (isBangla) "GPS স্যাটেলাইট" else "GPS Satellite"
+        "gps_averaged" -> if (isBangla) "GPS (প্রিসিশন গড়)" else "GPS (precision averaged)"
+        "pin_adjusted" -> if (isBangla) "ম্যাপে পিন সমন্বয় করা" else "Pin adjusted on map"
+        "network_fallback" -> if (isBangla) "আনুমানিক (নেটওয়ার্ক)" else "Approximate (network)"
         "network" -> if (isBangla) "নেটওয়ার্ক / Wi-Fi" else "Network / Wi-Fi"
         "fused", "fused_gps" -> if (isBangla) "ফিউজড GPS" else "Fused GPS"
         "passive" -> if (isBangla) "ডিভাইস (প্যাসিভ)" else "Device (Passive)"
@@ -346,6 +364,21 @@ private val Bangla = AppStrings(
     lowAccuracyTitle = "নির্ভুলতা কম",
     lowAccuracyMessage = "পাওয়া লোকেশনের নির্ভুলতা কম। তবুও এটি সংরক্ষণ করবেন?",
     saveAnyway = "তবুও সংরক্ষণ করুন",
+    satellitesLabel = "স্যাটেলাইট: {used} / {visible}",
+    accuracyExcellent = "চমৎকার নির্ভুলতা",
+    accuracyGood = "ভালো নির্ভুলতা",
+    accuracyWeak = "দুর্বল — খোলা আকাশে যান",
+    refiningPrecision = "নির্ভুলতা উন্নত করা হচ্ছে ({n}/{m})…",
+    useCurrentFixNow = "এই ফিক্সটি এখনই ব্যবহার করুন",
+    networkFallbackWarning = "স্যাটেলাইট GPS পাওয়া যায়নি। নেটওয়ার্ক-ভিত্তিক আনুমানিক লোকেশন (নির্ভুলতা কম) ব্যবহার করা হবে।",
+    saveApproximateAnyway = "আনুমানিক লোকেশন সংরক্ষণ করুন",
+    adjustPinButton = "ম্যাপে পিন সমন্বয় করুন",
+    pinAdjustTitle = "পিনের অবস্থান সমন্বয় করুন",
+    pinAdjustHint = "ক্রসহেয়ারটি সঠিক বাড়ি/গেটের ওপর রাখুন, তারপর নিশ্চিত করুন।",
+    pinAdjustConfirm = "এই অবস্থান ব্যবহার করুন",
+    pinAdjustOffline = "ম্যাপ টাইলস পাওয়া যাচ্ছে না — GPS স্থানাঙ্ক অপরিবর্তিত থাকবে।",
+    fastGpsPrewarmTitle = "দ্রুত GPS প্রি-ওয়ার্ম",
+    fastGpsPrewarmDesc = "অ্যাপ খোলা থাকলেই স্যাটেলাইট লক গরম রাখে, যাতে ক্যাপচার দ্রুত ও নির্ভুল হয়। অ্যাপ বন্ধ থাকলে কিছুই চলে না।",
     duplicateTitle = "একই রেকর্ড ইতোমধ্যে আছে",
     duplicateMessage = "একই নামে একই স্থানাঙ্কের রেকর্ড ইতোমধ্যে সংরক্ষিত আছে। আবার সংরক্ষণ করবেন?",
     exportTitle = "দিন শেষের এক্সপোর্ট",
@@ -538,6 +571,21 @@ private val English = AppStrings(
     lowAccuracyTitle = "Low accuracy",
     lowAccuracyMessage = "The fix we got is not very accurate. Save it anyway?",
     saveAnyway = "Save anyway",
+    satellitesLabel = "Satellites: {used} / {visible}",
+    accuracyExcellent = "Excellent accuracy",
+    accuracyGood = "Good accuracy",
+    accuracyWeak = "Weak — move to open sky",
+    refiningPrecision = "Refining precision ({n}/{m})…",
+    useCurrentFixNow = "Use current fix now",
+    networkFallbackWarning = "No satellite GPS lock. An approximate network-based location (low accuracy) will be used.",
+    saveApproximateAnyway = "Save approximate location anyway",
+    adjustPinButton = "Adjust pin on map",
+    pinAdjustTitle = "Adjust pin position",
+    pinAdjustHint = "Place the crosshair on the exact building/gate, then confirm.",
+    pinAdjustConfirm = "Use this position",
+    pinAdjustOffline = "Map tiles unavailable — your GPS coordinate stays unchanged.",
+    fastGpsPrewarmTitle = "Fast GPS Pre-warm",
+    fastGpsPrewarmDesc = "Keeps the satellite lock warm while the app is open on screen, so captures lock fast and accurately. Nothing runs when the app is closed.",
     duplicateTitle = "Record already exists",
     duplicateMessage = "A record with the same name at the same coordinates already exists. Save another copy?",
     exportTitle = "End-of-day export",

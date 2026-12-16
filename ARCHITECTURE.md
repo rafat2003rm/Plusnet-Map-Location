@@ -56,6 +56,39 @@ explicit `Migration` — destructive fallback is prohibited.
 DEFAULT ''`, so every pre-v2 record survives untouched. See
 `docs/DATA_MODEL.md` for the full column/query reference.
 
+## v3.2.5 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust)
+
+- **5-layer precision pipeline** (`core/location/PrecisionFixAverager.kt`,
+  pure + JVM-tested; `LocationProvider.capturePrecisionFix` streams into it):
+  (1) hardware `GPS_PROVIDER` only for auto-lock — `NETWORK_PROVIDER` is
+  tracked solely as a consent-gated fallback (`network_fallback` source,
+  explicit “Save approximate location anyway” with the exact radius shown);
+  (2) freshness gate rejects fixes >5 s old and `getLastKnownLocation` is
+  never a capture coordinate; (3) first 2 hardware fixes after activation
+  are discarded (cold-start multipath), skipped only when the foreground
+  pre-warm already reports usedInFix ≥6 with a ≤10 m fix; (4) jump filter
+  rejects >20 m leaps within 1 s, and the burst trims the farthest 1–2
+  samples from the median; (5) inverse-variance weighted averaging
+  ($w_i = 1/\max(\sigma_i,1)^2$) over 5–7 samples collected once accuracy
+  ≤12 m, with honest refined accuracy ($\sqrt{1/\sum w_i}$, floored at
+  1.5 m, never 0). Satellite gate: `GnssStatus.Callback` counts
+  used-in-fix/visible; finalizing auto-lock requires ≥6 used when hardware
+  reports. Sources: `gps_averaged`, `gps`, `network_fallback`,
+  `pin_adjusted` (bilingual `gpsSourceLabel`).
+- **Foreground-only pre-warm:** `startPrewarm/stopPrewarm` bound strictly to
+  `ON_RESUME`/`ON_PAUSE` (plus `onCleared`), toggle persisted in
+  `AppPreferences.fastGpsPrewarm` (default ON, Settings switch). No service,
+  no background drain. Capture dialog shows the live precision meter
+  (satellite pill, ≤8/≤15/>15 m bands, burst progress) and a “Use current
+  fix now” escape at ≤25 m hardware GPS.
+- **Satellite Pin-Adjust:** capture-only full-screen picker
+  (`feature/capture/PinAdjustMap.kt`, preferred layer + Street/Satellite
+  toggle, center crosshair, offline-safe disabled confirm). Confirming runs
+  `updateDraftCoordinates` (`WHERE isDraft = 1`, sets `gpsSource =
+  'pin_adjusted'`, accuracy metadata untouched) — finalized records'
+  coordinates remain immutable; normal edits never move a customer.
+- Room schema stays **v2** (`gpsSource` is already a String column).
+
 ## v3.2.4 notes (logo, phone + long-press copy, free map upgrade, chart, hardening)
 
 - **Brand logo:** the owner-supplied artwork, enhanced (contrast/sharpen)

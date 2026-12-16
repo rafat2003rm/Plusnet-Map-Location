@@ -4,8 +4,48 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.5] — 2026-12-16
+
+The first public production release. It carries every v3.2.4 upgrade (new
+logo, phone numbers, long-press copy, free map layers + clustering, 7-day
+chart, hardening) plus the new Offline Precision GNSS Engine
+(`versionCode 9`). All existing customer records are preserved exactly.
+
+### What's new — Offline Precision GNSS Engine
+
+- Survey-grade accuracy offline: captures now average 5–7 fresh satellite
+  fixes with inverse-variance weighting after throwing away cold-start drift
+  fixes, stale fixes and sudden-jump spikes — typically ~3–6 m outdoors,
+  with no internet, no paid API and no Play Services.
+- Network (cell/Wi-Fi) locations are never accepted silently any more: they
+  are offered only as an explicit, clearly-labelled approximate fallback.
+- Live precision meter while capturing: satellite count (used/visible),
+  colour-coded accuracy (Excellent ≤8 m, Good ≤15 m, Weak above), and a
+  "Refining precision" progress bar — plus a "Use current fix now" button
+  (from 25 m) so difficult spots never trap you.
+- Optional Fast GPS Pre-warm (Settings, on by default): keeps the satellite
+  lock warm only while the app is open on screen, so captures lock in a few
+  seconds. Nothing runs in the background.
+- Satellite Pin-Adjust: after a capture, optionally drag the map pin onto
+  the exact roof or gate (Satellite Hybrid view included) — perfect inside
+  concrete buildings. Already-saved customers can never be moved by edits.
+
+### Carried over from v3.2.4
+
+- New Plusweb logo: sharper launcher icon on every Android shape, plus a
+  crisp brand mark in the top bar, About screen and update screens.
+- Customer phone numbers: optional phone field when capturing or editing;
+  tap to open the dialer, or use the Call button.
+- Long-press any item in customer details to copy it instantly.
+- Map layers button: rich Street, automatic Dark Street, and
+  high-resolution Satellite view with roads and labels — still completely
+  free with no API key. Hundreds of pins cluster smoothly as you zoom.
+- Compact last-7-days capture activity chart on Home.
+- Safer installs: HTTPS-only networking, no automatic backups, strongest
+  APK signing — and guided help if you switch from a test build.
 
 ## [3.2.4] — 2026-12-16
 
