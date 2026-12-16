@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "applicationId": "com.oneclick.locationfinder",
-  "latestVersionName": "3.2.7",
-  "latestVersionCode": 11,
-  "minimumSupportedVersionCode": 11,
+  "latestVersionName": "3.2.8",
+  "latestVersionCode": 12,
+  "minimumSupportedVersionCode": 12,
   "forceUpdate": true,
-  "releaseTag": "v3.2.7",
-  "releaseNotes": "Plusweb Location v3.2.7: security improvements, bug fixes and performance enhancements. See the GitHub Release notes.",
-  "apkUrl": "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/v3.2.7/Plusnet-Map-Location-v3.2.7.apk",
-  "sha256": "907a000de5a116ac6261535c03ebe73333376095f141cf7b2e288e951eec39cd",
-  "publishedAt": "2026-12-16T07:45:20Z"
+  "releaseTag": "v3.2.8",
+  "releaseNotes": "Plusweb Location v3.2.8: security improvements, bug fixes and performance enhancements. See the GitHub Release notes.",
+  "apkUrl": "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/v3.2.8/Plusnet-Map-Location-v3.2.8.apk",
+  "sha256": "093364a7814e9ef5e1c21b8b2d6f36db4d83d932472e44920e387cb743fe4da2",
+  "publishedAt": "2026-12-16T14:01:01Z"
 }
