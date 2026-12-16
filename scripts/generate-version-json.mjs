@@ -88,19 +88,65 @@ function fail(message) {
   process.exit(1);
 }
 
+function readJson(path, label) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    fail(`cannot read ${label} ${path}: ${e.message}`);
+  }
+}
+
+function loadPolicy(policyPath) {
+  const policy = readJson(policyPath, 'release policy');
+  if (typeof policy.forceUpdate !== 'boolean') {
+    fail('release policy must contain a boolean "forceUpdate"');
+  }
+  if (
+    !Number.isInteger(policy.minimumSupportedVersionCode) ||
+    policy.minimumSupportedVersionCode < 1
+  ) {
+    fail('release policy must contain an integer "minimumSupportedVersionCode" >= 1');
+  }
+  return policy;
+}
+
+function extractChangelogSection(version, changelogPath) {
+  let text;
+  try {
+    text = readFileSync(changelogPath, 'utf8');
+  } catch (e) {
+    fail(`cannot read CHANGELOG ${changelogPath}: ${e.message}`);
+  }
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n`, 'm').exec(text);
+  if (!match) return '';
+  const rest = text.slice(match.index + match[0].length);
+  const next = rest.search(/^## \[/m);
+  return (next >= 0 ? rest.slice(0, next) : rest).trim();
+}
+
 function main() {
   const args = process.argv.slice(2);
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
   if (args.includes('--check')) {
     const checkPath = resolve(flag(args, '--check') ?? resolve(root, 'version.json'));
-    let manifest;
-    try {
-      manifest = JSON.parse(readFileSync(checkPath, 'utf8'));
-    } catch (e) {
-      fail(`cannot parse ${checkPath}: ${e.message}`);
-    }
+    const manifest = JSON.parse(readFileSync(checkPath, 'utf8'));
     const errors = validateManifest(manifest);
+    const policyPath = flag(args, '--policy');
+    const policy = policyPath ? loadPolicy(resolve(policyPath)) : null;
+    if (policy) {
+      if (manifest.forceUpdate !== policy.forceUpdate) {
+        errors.push(
+          `forceUpdate must be ${policy.forceUpdate} per ${policyPath}`,
+        );
+      }
+      if (manifest.minimumSupportedVersionCode !== policy.minimumSupportedVersionCode) {
+        errors.push(
+          `minimumSupportedVersionCode must be ${policy.minimumSupportedVersionCode} per ${policyPath}`,
+        );
+      }
+    }
     if (errors.length > 0) fail(`invalid manifest:\n - ${errors.join('\n - ')}`);
     console.log(`version.json OK: ${manifest.releaseTag} (code ${manifest.latestVersionCode})`);
     return;
@@ -111,6 +157,8 @@ function main() {
   const sha256 = (flag(args, '--sha256') ?? '').toLowerCase();
   const publishedAt = flag(args, '--published-at') ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const outPath = resolve(flag(args, '--out') ?? resolve(root, 'version.json'));
+  const policyPath = flag(args, '--policy');
+  const policy = policyPath ? loadPolicy(resolve(policyPath)) : null;
 
   if (!tag || !TAG_RE.test(tag)) fail(`--tag must be strict semver like v3.2.0 (got: ${tag})`);
   const versionCode = Number(versionCodeRaw);
@@ -120,9 +168,28 @@ function main() {
 
   const minimumSupported = flag(args, '--minimum-supported')
     ? Number(flag(args, '--minimum-supported'))
-    : versionCode;
+    : policy
+      ? policy.minimumSupportedVersionCode
+      : versionCode;
   if (!Number.isInteger(minimumSupported) || minimumSupported < 1 || minimumSupported > versionCode) {
     fail('--minimum-supported must be between 1 and --version-code');
+  }
+
+  let notes = flag(args, '--notes');
+  const notesFile = flag(args, '--notes-file');
+  if (notesFile) {
+    notes = readFileSync(resolve(notesFile), 'utf8');
+  } else if (args.includes('--use-changelog')) {
+    notes = extractChangelogSection(
+      tag.slice(1),
+      resolve(flag(args, '--changelog') ?? resolve(root, 'CHANGELOG.md')),
+    );
+    if (!notes) {
+      fail(`--use-changelog found no "## [${tag.slice(1)}]" section in CHANGELOG.md`);
+    }
+  }
+  if (!notes) {
+    notes = 'Bug fixes, security improvements and performance enhancements.';
   }
 
   const manifest = {
@@ -131,11 +198,9 @@ function main() {
     latestVersionName: tag.slice(1),
     latestVersionCode: versionCode,
     minimumSupportedVersionCode: minimumSupported,
-    forceUpdate: !args.includes('--no-force'),
+    forceUpdate: policy ? policy.forceUpdate : !args.includes('--no-force'),
     releaseTag: tag,
-    releaseNotes:
-      flag(args, '--notes') ??
-      'Bug fixes, security improvements and performance enhancements.',
+    releaseNotes: notes,
     apkUrl: apkUrlForTag(tag),
     sha256,
     publishedAt,
@@ -143,6 +208,11 @@ function main() {
 
   const errors = validateManifest(manifest);
   if (errors.length > 0) fail(`generated manifest is invalid:\n - ${errors.join('\n - ')}`);
+
+  if (args.includes('--dry-run')) {
+    console.log(JSON.stringify(manifest, null, 2));
+    return;
+  }
 
   if (existsSync(outPath)) {
     let existing = null;

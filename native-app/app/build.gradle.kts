@@ -39,9 +39,10 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
-        // Plusweb Location v3.2.8 — optional Google Play Services location
+        // Plusweb Location v3.2.9 — optional Google Play Services location
         // and optional Google Maps Compose engine. The default keyless build
-        // uses platform GPS fallback plus MapLibre/OpenStreetMap tiles.
+        // uses platform GPS fallback plus MapLibre/OpenStreetMap tiles and
+        // the optional Raster Street CARTO raster layer.
 
 android {
     namespace = "com.oneclick.locationfinder"
@@ -49,10 +50,13 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.8 (Plusweb Location): hybrid Fused + hardware GNSS
+        // Version 3.2.9 (Plusweb Location): hybrid Fused + hardware GNSS
         // precision with C/N0 weighting, streamlined capture UX, high-contrast
         // keyless maps with optional native Google Maps Compose, English-first
-        // fresh installs, and TextureView transition hardening. Room stays v2.
+        // fresh installs, TextureView transition hardening, optional Raster
+        // Street raster basemap, core-only Layers icon, converged GPS
+        // averaging, intent/installer hardening, and an optional dual update
+        // policy. Room stays v2.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
@@ -60,15 +64,17 @@ android {
         // 8 = v3.2.4, 9 = v3.2.5 (tagged; CI stopped at gradlew exec-bit,
         // never published), 10 = v3.2.6 (same features; CI then exposed a
         // .gitignore-swallowed core/data/ package), 11 = v3.2.7 (both CI
-        // root causes fixed; first public production release).
+        // root causes fixed; first public production release),
+        // 12 = v3.2.8 (precision/maps/language), 13 = v3.2.9 (optional
+        // raster street, layers icon, converged averager, intent hardening).
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "3.2.8"
+        versionCode = 13
+        versionName = "3.2.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

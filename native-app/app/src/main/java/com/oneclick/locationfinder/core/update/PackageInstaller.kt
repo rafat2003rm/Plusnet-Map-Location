@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.annotation.SuppressLint
 import androidx.core.content.FileProvider
+import com.oneclick.locationfinder.ui.strings.MessageKey
 import java.io.File
 
 /**
@@ -31,24 +33,30 @@ class PackageInstaller {
         }
 
     /** Guide the user to Settings → "Install unknown apps" for this app. */
-    fun openInstallPermissionSettings(context: Context) {
+    @SuppressLint("InlinedApi")
+    fun openInstallPermissionSettings(
+        context: Context,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val intent = Intent(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${context.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
+        runCatching {
             context.startActivity(intent)
-        } catch (e: Exception) {
+            true
+        }.getOrDefault(false).let { opened ->
+            if (opened) return
             // Fall back to the app-details screen, which links to the same toggle.
             val fallback = Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:${context.packageName}"),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
+            val fallbackOpened = runCatching {
                 context.startActivity(fallback)
-            } catch (ignored: Exception) {
-                // No settings activity available; the UI hint remains visible.
-            }
+                true
+            }.getOrDefault(false)
+            if (!fallbackOpened) onError(MessageKey.ERROR_INTENT_FAILED)
         }
     }
 
@@ -58,7 +66,11 @@ class PackageInstaller {
      * Returns false (and logs) if the URI cannot be prepared or no system
      * installer activity handles the intent, rather than crashing the UI.
      */
-    fun installApk(context: Context, apk: File): Boolean = try {
+    fun installApk(
+        context: Context,
+        apk: File,
+        onError: (MessageKey) -> Unit = {},
+    ): Boolean = runCatching {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -71,8 +83,8 @@ class PackageInstaller {
         }
         context.startActivity(intent)
         true
-    } catch (e: Exception) {
-        UpdateLog.e("Unable to launch system package installer", e)
-        false
-    }
+    }.onFailure {
+        UpdateLog.e("Unable to launch system package installer", it)
+        onError(MessageKey.ERROR_INTENT_FAILED)
+    }.getOrDefault(false)
 }

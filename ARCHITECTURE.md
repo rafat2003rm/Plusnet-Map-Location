@@ -89,6 +89,38 @@ DEFAULT ''`, so every pre-v2 record survives untouched. See
   pause, completion, and ViewModel clear.
 - Room remains schema v2 and no data migration is introduced.
 
+## v3.2.9 additions (optional release, versionCode 13)
+
+- **Raster Street basemap:** `core/map/RasterMapConfig.kt` is a pure,
+  device-free config for the CARTO Positron raster base + label-only tiles
+  (and the existing Esri imagery + CARTO label hybrid). MapLibre and
+  Pin-Adjust MapViews select it from `MapLayerMode.RASTER_STREET`; the
+  switcher, Google fallback (Normal), attribution and pure unit tests are
+  in `MapSearchBar.kt`, `PinAdjustMap.kt`, `MapEngines.kt`,
+  `RasterMapConfigTest.kt` and `TESTING_QA.md`. No API key/billing.
+- **Layers icon:** `res/drawable/ic_layers.xml` is a 24dp Material Layers
+  vector (core icons only). The Layers switcher and attribution surfaces use
+  `painterResource(R.drawable.ic_layers)`; no `material-icons-extended`.
+- **Converged GPS averager:** `PrecisionFixAverager.convergedAverage` uses a
+  bounded `while` loop with median trimming until the sample set is stable,
+  then weighted averaging. Capture/partial paths use it; `maxIterations=0`
+  returns the untrimmed average and empty/network-only sets return null.
+- **Dual optional/mandatory policy:** `release-policy.json` is the single
+  source for the live manifest (v3.2.9: `forceUpdate=false`,
+  `minimumSupportedVersionCode=12`). `UpdatePolicy` still gates only when
+  forced and below the minimum; `UpdatePolicyTest` covers the optional and
+  forced paths.
+- **External-intent/updater hardening:** `Intents` and `PackageInstaller`
+  wrap geo/dial/URL/clipboard/FileProvider/package-installer operations in
+  `runCatching` and report `MessageKey.ERROR_INTENT_FAILED` with bilingual
+  fallback toasts; MapLibre and Pin-Adjust map views guard post-dispose
+  callbacks and call `onLowMemory()`/`onDestroy()` in order.
+- **Release hygiene:** `generate-version-json.mjs` supports `--policy`,
+  `--use-changelog`, `--notes-file` and `--dry-run`; the workflow validates
+  the policy and a real bulleted changelog section before building and
+  fails if the manifest does not match the policy. `gradlew` remains mode
+  100755; `core/data/` is not ignored.
+
 ## v3.2.7 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
 
 v3.2.5 (versionCode 9) and v3.2.6 (versionCode 10) were tagged but never

@@ -33,7 +33,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.8 (`versionCode 12`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.9 (`versionCode 13`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -55,7 +55,11 @@ averaging + foreground pre-warm, Satellite Pin-Adjust for drafts),
 swallowing `core/data/` sources since the native rewrite),
 11 = v3.2.7 (both CI root causes fixed — first public production release),
 12 = v3.2.8 (hybrid Fused + C/N0 GNSS precision, high-contrast/optional
-Google map engines, English default, TextureView transition hardening).
+Google map engines, English default, TextureView transition hardening),
+13 = v3.2.9 (optional Raster Street basemap, Material Layers icon, converged
+GPS averager, runCatching intent/PackageInstaller hardening with bilingual
+fallbacks, optional dual update policy forceUpdate=false/min=12, raster/
+averager/policy unit tests).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -384,9 +388,12 @@ exactly `Approve and publish version X.Y.Z`:
    annotated tag `vX.Y.Z`.
 5. Monitor the GitHub Actions `Release APK` run to green; verify the signed
    public APK asset + `SHA256.txt` on the GitHub Release.
-6. The workflow then updates `version.json` on `main` (`forceUpdate=true`,
-   `minimumSupportedVersionCode` = new code, real APK URL + SHA-256) and
-   verifies the raw manifest URL. Verify it again outside the workflow.
+6. The workflow then updates `version.json` on `main` using
+   `release-policy.json` (v3.2.9: `forceUpdate=false`,
+   `minimumSupportedVersionCode=12`; future mandatory releases change that
+   policy deliberately), with the real APK URL + SHA-256 and the real
+   changelog section, and verifies the raw manifest URL. Verify it again
+   outside the workflow.
 7. Report the final public release URL. If any step fails, stop and report.
 
 ### Never
@@ -420,12 +427,17 @@ blocker and stop at the safe point (`RELEASE_GUIDE.md` §One-time signing setup)
   install over debug-signed test builds (backup/uninstall/reinstall/import
   migration, `RELEASE_GUIDE.md` §Signing migration); thereafter same-signer
   upgrades install in place, records intact.
-- **Mandatory update**: only after the production release asset exists does
-  the workflow set `version.json` `forceUpdate=true` +
-  `minimumSupportedVersionCode` = new code; older installs then show the
-  non-dismissable gate (§7). The app verifies SHA-256/package/version/signer
-  and Android's installer still requires user approval — nothing installs
-  silently, and local customer-location features never depend on the server.
+- **Update policy**: `release-policy.json` is the single source for the
+  live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.2.9 is
+  optional (`false` / `12`), so updates below 12 are skippable; a forced
+  release below the minimum still uses the mandatory gate. The workflow
+  fails if the generated `version.json` does not match the policy.
+- **Mandatory update**: when the committed policy is `forceUpdate=true`
+  and an installed build is below `minimumSupportedVersionCode`, the
+  non-dismissable gate replaces normal use. The app verifies
+  SHA-256/package/version/signer and Android's installer still requires
+  user approval — nothing installs silently, and local customer-location
+  features never depend on the server.
 
 
 ### Documentation sync rule

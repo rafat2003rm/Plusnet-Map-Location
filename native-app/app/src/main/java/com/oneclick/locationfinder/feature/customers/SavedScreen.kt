@@ -208,8 +208,8 @@ fun SavedScreen(
                         locale = locale,
                         compact = false,
                         onClick = { selectedCustomer = customer },
-                        onNavigate = { Intents.navigate(context, customer) },
-                        onCall = { Intents.dial(context, customer.phone) },
+                        onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
+                        onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
                         onEdit = { editingCustomer = customer },
                         onDelete = { customerToDelete = customer },
                         onAddName = { viewModel.openDraftForNaming(customer.id) },
@@ -226,10 +226,10 @@ fun SavedScreen(
             strings = strings,
             locale = locale,
             onDismiss = { selectedCustomer = null },
-            onNavigate = { Intents.navigate(context, customer) },
-            onOpenInMaps = { Intents.openInMaps(context, customer) },
+            onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
+            onOpenInMaps = { Intents.openInMaps(context, customer, viewModel::notifyMessage) },
             onCopyCoordinates = {
-                Intents.copyCoordinates(context, customer)
+                Intents.copyCoordinates(context, customer, viewModel::notifyMessage)
                 Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
             },
             onEdit = {
@@ -255,6 +255,7 @@ fun SavedScreen(
                     }
                 }
             },
+            onError = viewModel::notifyMessage,
         )
     }
 

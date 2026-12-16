@@ -53,7 +53,6 @@ private const val ORGANIZATION_NAME = "Plusweb Solution Ltd."
  */
 @Composable
 fun AboutScreen(
-    strings: AppStrings,
     contentPadding: PaddingValues,
     onOpenLicenses: () -> Unit,
 ) {

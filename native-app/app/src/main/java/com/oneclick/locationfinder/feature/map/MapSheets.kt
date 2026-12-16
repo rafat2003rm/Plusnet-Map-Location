@@ -46,6 +46,7 @@ import com.oneclick.locationfinder.core.map.MapProviderConfig
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.MessageKey
 import java.util.Locale
 
 /**
@@ -89,6 +90,7 @@ internal fun CustomerMarkerSheet(
     onNavigate: () -> Unit,
     onOpenInMaps: () -> Unit,
     onVerifyInGoogleMaps: () -> Unit,
+    onError: (MessageKey) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coords = remember(customer.latitude, customer.longitude) {
@@ -149,7 +151,7 @@ internal fun CustomerMarkerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clickable { Intents.dial(dialContext, customer.phone) },
+                            .clickable { Intents.dial(dialContext, customer.phone, onError) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(

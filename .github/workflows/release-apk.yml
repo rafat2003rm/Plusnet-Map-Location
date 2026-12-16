@@ -139,6 +139,16 @@ jobs:
           chmod 600 "$RUNNER_TEMP/release.keystore"
           test -s "$RUNNER_TEMP/release.keystore"
 
+      - name: Validate release policy and changelog
+  run: |
+    set -euo pipefail
+    test -f release-policy.json
+    node -e "const p=require('./release-policy.json'); if (typeof p.forceUpdate !== 'boolean') { console.error('forceUpdate must be boolean'); process.exit(1); } if (!Number.isInteger(p.minimumSupportedVersionCode) || p.minimumSupportedVersionCode < 1) { console.error('minimumSupportedVersionCode must be an integer >= 1'); process.exit(1); } console.log('release policy:', JSON.stringify(p));"
+    node scripts/extract-changelog-section.mjs --version "$VERSION" > "$RUNNER_TEMP/changelog-section.md"
+    test -s "$RUNNER_TEMP/changelog-section.md"
+    grep -q '^- ' "$RUNNER_TEMP/changelog-section.md"
+    echo "Real bulleted changelog section found for ${VERSION}."
+
       - name: Run Android unit tests
         working-directory: native-app
         run: ./gradlew :app:testDebugUnitTest --stacktrace
@@ -222,7 +232,8 @@ jobs:
           set -euo pipefail
           assets="$RUNNER_TEMP/release-assets"
           node scripts/extract-changelog-section.mjs --version "$VERSION" \
-            --out "$assets/changelog-section.md" || true
+            --out "$assets/changelog-section.md"
+          test -s "$assets/changelog-section.md"
           node scripts/generate-release-notes.mjs \
             --tag "$TAG" \
             --version-code "$VERSION_CODE" \
@@ -263,13 +274,26 @@ jobs:
           # git fails here and the job stops without touching anything.
           git fetch origin main
           git switch -C main origin/main
+          POLICY_FORCE="$(node -e "const p=require('./release-policy.json'); process.stdout.write(String(p.forceUpdate))")"
+          POLICY_MIN="$(node -e "const p=require('./release-policy.json'); process.stdout.write(String(p.minimumSupportedVersionCode))")"
+          if [ "$POLICY_MIN" -gt "$VERSION_CODE" ]; then
+            echo "::error::release-policy minimumSupportedVersionCode ($POLICY_MIN) exceeds versionCode ($VERSION_CODE)."
+            exit 1
+          fi
+          FORCE_ARGS=()
+          if [ "$POLICY_FORCE" != "true" ]; then
+            FORCE_ARGS=(--no-force)
+          fi
           node scripts/generate-version-json.mjs \
             --tag "$TAG" \
             --version-code "$VERSION_CODE" \
             --sha256 "$APK_SHA256" \
             --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --notes "Plusweb Location ${TAG}: security improvements, bug fixes and performance enhancements. See the GitHub Release notes."
-          node scripts/generate-version-json.mjs --check version.json
+            --policy release-policy.json \
+            --minimum-supported "$POLICY_MIN" \
+            --use-changelog \
+            --out version.json
+          node scripts/generate-version-json.mjs --check version.json --policy release-policy.json
           git add version.json
           if git diff --cached --quiet; then
             echo "version.json already up to date for ${TAG}."

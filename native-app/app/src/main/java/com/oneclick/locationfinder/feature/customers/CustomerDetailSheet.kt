@@ -63,6 +63,7 @@ import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.MessageKey
 import java.util.Locale
 
 /**
@@ -88,6 +89,7 @@ fun CustomerDetailSheet(
     onDelete: () -> Unit,
     onAddName: (() -> Unit)? = null,
     onGetAddress: (() -> Unit)? = null,
+    onError: (MessageKey) -> Unit = {},
 ) {
     val isDraft = customer.isDraft || customer.name.isBlank()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -218,11 +220,11 @@ fun CustomerDetailSheet(
                         label = strings.phoneLabel,
                         value = customer.phone,
                         mono = true,
-                        onTap = { Intents.dial(context, customer.phone) },
+                        onTap = { Intents.dial(context, customer.phone, onError) },
                         onLongPress = { copyField(strings.phoneLabel, customer.phone) },
                         trailing = {
                             IconButton(
-                                onClick = { Intents.dial(context, customer.phone) },
+                                onClick = { Intents.dial(context, customer.phone, onError) },
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(

@@ -34,6 +34,9 @@ object MapProviderConfig {
     const val SATELLITE_ATTRIBUTION_TEXT: String =
         "© Esri · © OpenStreetMap contributors © CARTO"
 
+    const val RASTER_STREET_ATTRIBUTION_TEXT: String =
+        RasterMapConfig.RASTER_STREET_ATTRIBUTION_TEXT
+
     const val GOOGLE_ATTRIBUTION_TEXT: String = "© Google"
 
     const val ATTRIBUTION_URL: String = "https://www.openstreetmap.org/copyright"
@@ -41,7 +44,7 @@ object MapProviderConfig {
     const val GOOGLE_ATTRIBUTION_URL: String = "https://www.google.com/maps/about/terms/"
 
     const val USER_AGENT: String =
-        "PluswebLocation/3.2.8 (com.oneclick.locationfinder; Android)"
+        "PluswebLocation/3.2.9 (com.oneclick.locationfinder; Android)"
 
     const val NOMINATIM_REVERSE_URL: String =
         "https://nominatim.openstreetmap.org/reverse"
@@ -49,17 +52,7 @@ object MapProviderConfig {
     fun engineForApiKey(apiKey: String): MapEngineType =
         if (apiKey.isBlank()) MapEngineType.MAPLIBRE else MapEngineType.GOOGLE
 
-    fun satelliteStyleJson(): String = """
-        {"version":8,"name":"Plusweb Satellite Hybrid",
-         "sources":{
-           "esri":{"type":"raster","tiles":["$SATELLITE_TILE_URL"],"tileSize":256,
-                   "attribution":"Esri, Maxar, Earthstar Geographics"},
-           "labels":{"type":"raster","tiles":["$SATELLITE_LABELS_TILE_URL"],"tileSize":256,
-                     "attribution":"© OpenStreetMap contributors © CARTO"}},
-         "glyphs":"$GLYPHS_URL",
-         "layers":[
-           {"id":"bg","type":"background","paint":{"background-color":"#1a1d21"}},
-           {"id":"esri-imagery","type":"raster","source":"esri"},
-           {"id":"labels-overlay","type":"raster","source":"labels"}]}
-    """.trimIndent()
+    fun satelliteStyleJson(): String = RasterMapConfig.satelliteStyleJson()
+
+    fun rasterStreetStyleJson(): String = RasterMapConfig.rasterStreetStyleJson()
 }

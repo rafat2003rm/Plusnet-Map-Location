@@ -1,10 +1,11 @@
-# Plusweb Location v3.2.8 — native Android
+# Plusweb Location v3.2.9 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
 one-tap customer GPS capture. No WebView, backend or accounts — everything
 lives in the on-device Room database and GPS/export work fully offline.
 The default embedded map is OpenStreetMap rendered by MapLibre with
-OpenFreeMap Liberty Street, explicit Dark Street and Esri Satellite Hybrid.
+OpenFreeMap Liberty Street, an optional CARTO Positron Raster Street layer,
+explicit Dark Street and Esri Satellite Hybrid.
 An optional native Google Maps Compose engine can be enabled with a
 build-time key supplied outside Git; no key is required for normal builds.
 
@@ -26,6 +27,16 @@ clustering, a pure-Canvas 7-day activity chart, and Play Protect hardening
 over HTTPS; mandatory releases gate normal use until the verified signed
 update is installed via Android's official installer. Public releases are
 built by `../.github/workflows/release-apk.yml` from semver tags.
+
+v3.2.9 (versionCode 13) is an optional, in-place stability/clarity release:
+it adds Raster Street (CARTO Positron + label-only tiles) to the Layers
+switcher and Satellite Pin-Adjust, a core-only Material Layers vector icon,
+a converged GPS averager with bounded median-trimming, and `runCatching`
+hardening for external intents/PackageInstaller with bilingual fallback
+toasts. It ships with `forceUpdate=false` and
+`minimumSupportedVersionCode=12`; updates below 12 stay optional, while a
+forced release below the minimum still uses the mandatory gate. Room stays
+v2 and the same permanent production signer upgrades v3.2.8 in place.
 
 ## Build (this PC)
 

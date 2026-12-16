@@ -108,8 +108,33 @@ installed < minimumSupportedVersionCode`; never downgrade) →
 6 h foreground throttle, validated-cache fallback) → `ApkDownloader`
 (`cacheDir/updates`, `.part` + atomic rename, progress) → `ApkVerifier`
 (SHA-256, package id, versionCode, signer-vs-installed match) →
-`PackageInstaller` (system installer UI, user-approved). Publishing side:
-`.github/workflows/release-apk.yml` (see `../RELEASE_GUIDE.md`).
+`PackageInstaller` (system installer UI, user-approved). The live
+`forceUpdate`/`minimumSupportedVersionCode` come from the repo-root
+`release-policy.json` (v3.2.9: optional, `false` / `12`), and the workflow
+fails if the generated `version.json` does not match that policy.
+Publishing side: `.github/workflows/release-apk.yml` (see
+`../RELEASE_GUIDE.md`).
+
+## v3.2.9 additions (optional release)
+
+- `core/map/RasterMapConfig.kt` holds the pure CARTO Positron raster Street
+  and Esri/CARTO satellite hybrid JSON; `MapLayerMode.RASTER_STREET` is
+  selectable in the Layers switcher and Pin-Adjust, with attribution and
+  JVM tests (`RasterMapConfigTest`).
+- `res/drawable/ic_layers.xml` is a core-only 24dp Material Layers vector;
+  the switcher/attribution use `painterResource(R.drawable.ic_layers)`
+  instead of `material-icons-extended`.
+- `PrecisionFixAverager.convergedAverage` uses a bounded `while` median-trim
+  loop and is used by capture/partial averaging; `PrecisionFixAveragerTest`
+  covers convergence, `maxIterations=0` and null edge cases.
+- `Intents` and `PackageInstaller` wrap external activities, clipboard,
+  FileProvider and installer intents in `runCatching` and emit
+  `ERROR_INTENT_FAILED` with bilingual fallback messages; MapLibre and
+  Pin-Adjust map views guard post-dispose callbacks and call
+  `onLowMemory()`/`onDestroy()` in order.
+- `generate-version-json.mjs` supports `--policy`, `--use-changelog`,
+  `--notes-file` and `--dry-run`; the release workflow validates the policy
+  and a real bulleted changelog section before building.
 
 ## Why not `maps-compose`?
 

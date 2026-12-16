@@ -170,6 +170,7 @@ fun MapScreen(
     val attributionText = when {
         engineType == MapEngineType.GOOGLE -> MapProviderConfig.GOOGLE_ATTRIBUTION_TEXT
         layerMode == MapLayerMode.SATELLITE -> MapProviderConfig.SATELLITE_ATTRIBUTION_TEXT
+        layerMode == MapLayerMode.RASTER_STREET -> MapProviderConfig.RASTER_STREET_ATTRIBUTION_TEXT
         layerMode == MapLayerMode.DARK -> MapProviderConfig.DARK_ATTRIBUTION_TEXT
         else -> MapProviderConfig.STREET_ATTRIBUTION_TEXT
     }
@@ -188,15 +189,15 @@ fun MapScreen(
             onSearchQueryChange = { searchQuery = it },
             contentPadding = contentPadding,
             attributionText = attributionText,
-            onAttributionClick = { Intents.openUrl(context, attributionUrl) },
+            onAttributionClick = { Intents.openUrl(context, attributionUrl, onMessage) },
             onRetry = {
                 engineError = false
                 engineReady = false
                 retryKey++
             },
             onSelectCustomer = { selected = it },
-            onNavigate = { Intents.navigate(context, it) },
-            onCall = { Intents.dial(context, it.phone) },
+            onNavigate = { Intents.navigate(context, it, onMessage) },
+            onCall = { Intents.dial(context, it.phone, onMessage) },
         )
         return
     }
@@ -307,7 +308,7 @@ fun MapScreen(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = 10.dp, bottom = 10.dp),
-            onClick = { Intents.openUrl(context, attributionUrl) },
+            onClick = { Intents.openUrl(context, attributionUrl, onMessage) },
         )
 
         FloatingActionButton(
@@ -346,11 +347,17 @@ fun MapScreen(
             strings = strings,
             locale = locale,
             onClose = { selected = null },
-            onNavigate = { Intents.navigate(context, customer) },
-            onOpenInMaps = { Intents.openInMaps(context, customer) },
+            onNavigate = { Intents.navigate(context, customer, onMessage) },
+            onOpenInMaps = { Intents.openInMaps(context, customer, onMessage) },
             onVerifyInGoogleMaps = {
-                Intents.verifyInGoogleMaps(context, customer.latitude, customer.longitude)
+                Intents.verifyInGoogleMaps(
+                    context,
+                    customer.latitude,
+                    customer.longitude,
+                    onMessage,
+                )
             },
+            onError = onMessage,
         )
     }
 }

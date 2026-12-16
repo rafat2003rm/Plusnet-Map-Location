@@ -14,6 +14,7 @@ enum class MessageKey {
     BACKUP_DONE,
     IMPORT_DONE,
     ERROR_GENERIC,
+    ERROR_INTENT_FAILED,
 }
 
 /**
@@ -73,6 +74,8 @@ data class AppStrings(
     val mapLayersTitle: String,
     val layerStreet: String,
     val layerStreetDesc: String,
+    val layerRasterStreet: String,
+    val layerRasterStreetDesc: String,
     val layerSatellite: String,
     val layerSatelliteDesc: String,
     val layerDark: String,
@@ -230,6 +233,7 @@ data class AppStrings(
     val updateErrorInvalidApk: String,
     val updateErrorSignatureMigration: String,
     val errorGeneric: String,
+    val intentFailed: String,
     val pdfHeaders: List<String>,
     val pdfReportTitle: String,
     val rangeAllLabel: String,
@@ -246,6 +250,7 @@ data class AppStrings(
         MessageKey.BACKUP_DONE -> msgBackupDone
         MessageKey.IMPORT_DONE -> msgImportDone
         MessageKey.ERROR_GENERIC -> errorGeneric
+        MessageKey.ERROR_INTENT_FAILED -> intentFailed
     }
 
     private val msgDraftSaved get() = if (isBangla) "লোকেশন সংরক্ষিত হয়েছে — এখন নাম লিখুন" else "Location saved — now add the customer name"
@@ -332,6 +337,8 @@ private val Bangla = AppStrings(
     mapLayersTitle = "ম্যাপ স্তর",
     layerStreet = "রাস্তা (স্ট্যান্ডার্ড)",
     layerStreetDesc = "স্পষ্ট রাস্তা ও লেবেলসহ উজ্জ্বল স্ট্যান্ডার্ড ম্যাপ",
+    layerRasterStreet = "রাস্তা (রাস্টার)",
+    layerRasterStreetDesc = "কার্টো পোসিট্রন রাস্তা ও লেবেল সহ সংযুক্ত রাস্টার ম্যাপ",
     layerSatellite = "স্যাটেলাইট হাইব্রিড",
     layerSatelliteDesc = "স্যাটেলাইট ছবির উপরে রাস্তা ও জায়গার নাম",
     layerDark = "ডার্ক স্ট্রিট",
@@ -489,6 +496,7 @@ private val Bangla = AppStrings(
     updateErrorInvalidApk = "ডাউনলোড করা ফাইলটি ব্যবহার করা যায়নি। আবার চেষ্টা করুন।",
     updateErrorSignatureMigration = "এই আপডেটটি ইনস্টল করা যাচ্ছে না, কারণ এর সাইনিং সার্টিফিকেট আপনার বর্তমান অ্যাপের সঙ্গে মিলছে না। আপনি যদি টেস্ট/ডিবাগ বিল্ড থেকে প্রোডাকশন রিলিজে যাচ্ছেন, তাহলে একবার ম্যানুয়ালি মাইগ্রেট করতে হবে: (১) পুরোনো অ্যাপে সেটিংস থেকে ব্যাকআপ এক্সপোর্ট করুন, (২) টেস্ট অ্যাপটি আনইনস্টল করুন, (৩) প্রোডাকশন APK একবার ইনস্টল করুন, (৪) সেটিংস থেকে ব্যাকআপ ইম্পোর্ট করুন। এর পর থেকে সব আপডেট আগের মতো স্বয়ংক্রিয়ভাবে ইনস্টল হবে।",
     errorGeneric = "কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।",
+        intentFailed = "এই কাজটি করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।",
     pdfHeaders = listOf("SL", "কাস্টমারের নাম", "ফোন নম্বর", "অক্ষাংশ", "দ্রাঘিমাংশ", "GPS নির্ভুলতা", "ঠিকানা", "নোট", "তারিখ", "সময়"),
     pdfReportTitle = "Plusweb Location — কাস্টমার লোকেশন রিপোর্ট",
     rangeAllLabel = "সব রেকর্ড",
@@ -548,6 +556,8 @@ private val English = AppStrings(
     mapLayersTitle = "Map layers",
     layerStreet = "Street",
     layerStreetDesc = "Bright standard map with clear roads and labels",
+    layerRasterStreet = "Raster Street",
+    layerRasterStreetDesc = "Carto Positron raster map with roads and labels",
     layerSatellite = "Satellite Hybrid",
     layerSatelliteDesc = "Satellite imagery with roads and place labels",
     layerDark = "Dark Street",
@@ -705,6 +715,7 @@ private val English = AppStrings(
     updateErrorInvalidApk = "The downloaded file could not be used. Please try again.",
     updateErrorSignatureMigration = "This update can't be installed because its signing certificate doesn't match your current app. If you're switching from a test/debug build to the production release, migrate once manually: (1) in the old app, Settings → Export backup, (2) uninstall the test app, (3) install the production APK once, (4) Settings → Import backup. After that, every update installs in place as normal.",
     errorGeneric = "Something went wrong. Please try again.",
+        intentFailed = "We couldn't do that. Please try again.",
     pdfHeaders = listOf("SL", "Customer Name", "Phone Number", "Latitude", "Longitude", "GPS Accuracy", "Address", "Notes", "Date", "Time"),
     pdfReportTitle = "Plusweb Location — Customer Location Report",
     rangeAllLabel = "All records",

@@ -13,7 +13,7 @@ This is the canonical release-engineering guide for the native app in
 | Signed with | Android **Debug** cert | Stable **production release key** (GitHub secrets) | Same production key |
 | Distributed via | `Testing-APK/` folder, sideload | GitHub Release asset | In-app gate → system installer |
 | Upgrades test builds? | Yes (same debug signer) | **No — see Signing migration** | n/a (same-signer production→production only) |
-| `version.json` touched? | Never | Yes, after publish (`forceUpdate=true`) | This *is* the forcing mechanism |
+| `version.json` touched? | Never | Yes, after publish (policy-driven; v3.2.9: `forceUpdate=false`, min 12) | This *is* the forcing mechanism |
 
 A request for a "new version" (see `AGENT.md` §Two-Stage Approval-Gated
 Release Protocol) means **Stage 1 only** until the owner approves. Never
@@ -44,12 +44,35 @@ signing secrets only in GitHub repository secrets).
 - `versionName` (semver `MAJOR.MINOR.PATCH`) lives in
   `native-app/app/build.gradle.kts` and must equal the Git tag minus `v`.
 - `versionCode` is a monotonically increasing integer, **never reused**:
-  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, …
+  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9, …
 - Tags are strict `vMAJOR.MINOR.PATCH` (`v3.2.0`, `v3.2.1`, `v4.0.0`).
   The workflow rejects anything else (leading zeros, suffixes, `v3.2`…).
 - The workflow also rejects a tag whose `versionCode` does not exceed the
   previous release (previous tag's gradle file and the published
   `version.json`, ignoring the all-zero placeholder described below).
+
+## Optional vs mandatory releases (`release-policy.json`)
+
+The live update policy is a small JSON file at the repository root:
+
+```json
+{
+  "forceUpdate": false,
+  "minimumSupportedVersionCode": 12
+}
+```
+
+- `forceUpdate: false`: releases below the minimum are optional skippable
+  updates; the mandatory gate never blocks the app.
+- `forceUpdate: true`: any installed build below
+  `minimumSupportedVersionCode` gets the non-dismissable mandatory gate;
+  builds at/above the minimum still see an optional update.
+- v3.2.9 is the optional release (`false` / `12`), so v3.2.8 devices keep
+  using the app while v3.2.9 is offered normally. A future mandatory
+  release changes this policy deliberately and commits it with the release.
+- The release workflow reads this file when writing `version.json` and runs
+  `generate-version-json.mjs --check version.json --policy
+  release-policy.json`; a policy/manifest mismatch fails the run.
 
 ## GitHub setup (one time, already the repo shape)
 
@@ -139,7 +162,9 @@ build-tools 34.0.0, Gradle wrapper caching, and actions pinned to
 immutable SHAs. Steps, in order:
 
 1. Validate tag = strict `vMAJOR.MINOR.PATCH`, equals `versionName`,
-   and `versionCode` increased (see Versioning rules).
+   and `versionCode` increased (see Versioning rules). Also validate
+   `release-policy.json` and a real, non-empty bulleted `## [X.Y.Z]`
+   changelog section.
 2. Fail clearly if any of the four signing secrets is missing.
 3. Decode the keystore to `$RUNNER_TEMP/release.keystore` (chmod 600).
 4. `:app:testDebugUnitTest`, then `:app:lintRelease` (failures stop here).
@@ -155,8 +180,9 @@ immutable SHAs. Steps, in order:
 8. Publish the GitHub Release via `gh` + `GITHUB_TOKEN`
    (title `Plusweb Location <tag>`; re-runs upload `--clobber`).
 9. **Only now** update `version.json` on `main`
-   (`scripts/generate-version-json.mjs`: `forceUpdate=true`,
-   `minimumSupportedVersionCode` = new code, real URL + SHA-256; refuses
+   (`scripts/generate-version-json.mjs` reads `release-policy.json`:
+   `forceUpdate` and `minimumSupportedVersionCode` come from that policy,
+   with a real changelog section as `releaseNotes`; the manifest refuses
    downgrades and versionCode reuse), commit and plain-push it.
 10. Verify the raw `version.json` URL serves the new checksum (retries
     for CDN propagation; failure fails the run loudly).

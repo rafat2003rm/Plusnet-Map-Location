@@ -45,6 +45,7 @@ import com.oneclick.locationfinder.core.update.PackageInstaller
 import com.oneclick.locationfinder.core.update.UpdateUiState
 import com.oneclick.locationfinder.ui.components.UpdateChangelogCard
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.MessageKey
 
 /**
  * Non-blocking prompt for an optional newer release, as a Material 3
@@ -62,6 +63,7 @@ fun OptionalUpdateSheet(
     onDownload: () -> Unit,
     onSkip: () -> Unit,
     onCancelDownload: () -> Unit,
+    onError: (MessageKey) -> Unit = {},
 ) {
     val manifest = state.manifest ?: return
     val context = LocalContext.current
@@ -171,7 +173,7 @@ fun OptionalUpdateSheet(
                         )
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
-                            onClick = { installer.openInstallPermissionSettings(context) },
+                            onClick = { installer.openInstallPermissionSettings(context, onError) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) { Text(strings.openInstallSettings) }
                     }
@@ -196,9 +198,9 @@ fun OptionalUpdateSheet(
                         onClick = {
                             val verified: java.io.File? = state.verifiedApk
                             if (installer.canRequestInstalls(context) && verified != null) {
-                                installer.installApk(context, verified)
+                                installer.installApk(context, verified, onError)
                             } else {
-                                installer.openInstallPermissionSettings(context)
+                                installer.openInstallPermissionSettings(context, onError)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),

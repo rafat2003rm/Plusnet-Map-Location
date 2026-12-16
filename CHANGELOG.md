@@ -4,8 +4,59 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.9] — 2026-12-17
+
+Optional, in-place stability and clarity release (`versionCode 13`).
+This release is optional: `forceUpdate` is false and the minimum supported
+version code remains 12, so v3.2.8 devices can keep using the app while
+v3.2.9 is offered normally. Records, drafts, backups and Room schema v2
+remain compatible; the same permanent production signer supports an
+in-place upgrade from v3.2.8.
+
+### Added — Raster Street basemap
+
+- A new Raster Street layer uses CARTO Positron raster tiles plus label-only
+  tiles, with explicit attribution. It is selectable alongside Street,
+  Satellite Hybrid and Dark Street in the Layers switcher and in Satellite
+  Pin-Adjust.
+- Raster basemap tile URLs, layer order and attribution now live in a pure
+  `RasterMapConfig` and are covered by unit tests without a device or map
+  engine.
+
+### Added — Layers icon and UI polish
+
+- Added a lightweight 24dp Material `ic_layers` vector drawable (core icons
+  only, no `material-icons-extended`) and used it for the Layers button and
+  attribution surfaces.
+- Added a converged GPS averager helper that median-trims outliers in a
+  bounded `while` loop until the sample set is stable, with a maximum
+  iteration guard.
+
+### Improved — Update policy and robustness
+
+- v3.2.9 is published under the dual optional/mandatory policy:
+  `forceUpdate: false` and `minimumSupportedVersionCode: 12`. Updates below
+  the minimum stay optional when forceUpdate is false; forcing a release
+  below the minimum still requires the mandatory gate. Unit tests cover
+  both paths.
+- External intents (geo:, ACTION_DIAL, Google Maps verification, URLs,
+  clipboard and FileProvider sharing) and PackageInstaller are wrapped in
+  `runCatching` with localized bilingual fallback messages instead of
+  silent failures.
+- MapLibre and Pin-Adjust MapViews now guard callbacks after dispose, call
+  `onLowMemory`/`onDestroy` in the correct order, and ignore stale camera/
+  style updates.
+
+### Fixed — Test and release hygiene
+
+- Added tests for the raster config, the converged averager and the 3.2.9
+  optional policy path.
+- Verified `release-policy.json`, the release workflow policy check, the real
+  bulleted changelog section, `gradlew` mode 100755 and fresh-checkout
+  build/test.
 
 ## [3.2.8] — 2026-12-16
 

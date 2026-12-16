@@ -65,6 +65,7 @@ import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.feature.map.MapCoordinate
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.MessageKey
 import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -88,6 +89,7 @@ fun PinAdjustMap(
     darkMode: Boolean,
     onCancel: () -> Unit,
     onConfirm: (latitude: Double, longitude: Double) -> Unit,
+    onError: (MessageKey) -> Unit = {},
 ) {
     val context = LocalContext.current
     val engineType = remember {
@@ -220,6 +222,12 @@ fun PinAdjustMap(
                         )
                         Spacer(Modifier.width(8.dp))
                         FilterChip(
+                            selected = layerMode == MapLayerMode.RASTER_STREET,
+                            onClick = { layerMode = MapLayerMode.RASTER_STREET },
+                            label = { Text(strings.layerRasterStreet, maxLines = 1) },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FilterChip(
                             selected = layerMode == MapLayerMode.SATELLITE,
                             onClick = { layerMode = MapLayerMode.SATELLITE },
                             label = { Text(strings.layerSatellite, maxLines = 1) },
@@ -283,6 +291,7 @@ fun PinAdjustMap(
                         context,
                         currentCoordinate.latitude,
                         currentCoordinate.longitude,
+                        onError,
                     )
                 },
                 enabled = ready && !loadFailed,
@@ -363,7 +372,7 @@ private fun GooglePinAdjustCanvas(
     }
 
     val mapType = when (layerMode) {
-        MapLayerMode.STREET, MapLayerMode.DARK -> MapType.NORMAL
+        MapLayerMode.STREET, MapLayerMode.DARK, MapLayerMode.RASTER_STREET -> MapType.NORMAL
         MapLayerMode.SATELLITE -> MapType.HYBRID
     }
     val mapProperties = remember(layerMode) {
@@ -415,6 +424,7 @@ private fun MapLibrePinAdjustCanvas(
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleLoaded by remember { mutableStateOf(false) }
     var cameraInitialized by remember { mutableStateOf(false) }
+    var disposed by remember { mutableStateOf(false) }
 
     val mapOptions = remember(context) {
         MapLibreMapOptions().textureMode(true)
@@ -441,6 +451,7 @@ private fun MapLibrePinAdjustCanvas(
             mapView.onResume()
         }
         onDispose {
+            disposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapView.onLowMemory()
             mapView.onDestroy()
@@ -464,6 +475,7 @@ private fun MapLibrePinAdjustCanvas(
 
     LaunchedEffect(mapView) {
         mapView.getMapAsync { map ->
+            if (disposed) return@getMapAsync
             mapRef = map
             map.uiSettings.apply {
                 isCompassEnabled = false
@@ -475,26 +487,31 @@ private fun MapLibrePinAdjustCanvas(
     }
 
     LaunchedEffect(mapRef, layerMode) {
+        if (disposed) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
         styleLoaded = false
         val builder = when (layerMode) {
             MapLayerMode.STREET -> Style.Builder().fromUri(MapProviderConfig.STREET_STYLE_URL)
             MapLayerMode.SATELLITE -> Style.Builder().fromJson(MapProviderConfig.satelliteStyleJson())
+            MapLayerMode.RASTER_STREET -> Style.Builder().fromJson(MapProviderConfig.rasterStreetStyleJson())
             MapLayerMode.DARK -> Style.Builder().fromUri(MapProviderConfig.DARK_STYLE_URL)
         }
         map.setStyle(builder) {
-            styleLoaded = true
-            onReady()
+            if (!disposed) {
+                styleLoaded = true
+                onReady()
+            }
         }
     }
 
     LaunchedEffect(mapRef, layerMode, styleLoaded) {
-        if (mapRef == null || styleLoaded) return@LaunchedEffect
+        if (disposed || mapRef == null || styleLoaded) return@LaunchedEffect
         delay(PIN_STYLE_TIMEOUT_MS)
         if (!styleLoaded) onError()
     }
 
     LaunchedEffect(mapRef, styleLoaded) {
+        if (disposed) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
         if (!styleLoaded || cameraInitialized) return@LaunchedEffect
         cameraInitialized = true

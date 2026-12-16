@@ -194,7 +194,13 @@ fun ExportScreen(
                 val bytes = withContext(Dispatchers.IO) {
                     generateBytes(kind, fromMillis, toMillis)
                 }
-                val intent = Intents.shareFile(context, fileNameFor(kind), bytes, mimeFor(kind))
+                val intent = Intents.shareFile(
+                    context,
+                    fileNameFor(kind),
+                    bytes,
+                    mimeFor(kind),
+                    viewModel::notifyMessage,
+                ) ?: return@launch
                 context.startActivity(Intent.createChooser(intent, strings.shareFile))
             } catch (e: Exception) {
                 viewModel.emitMessage(MessageKey.ERROR_GENERIC)

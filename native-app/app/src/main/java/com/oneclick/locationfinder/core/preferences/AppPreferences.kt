@@ -18,7 +18,7 @@ enum class AppLanguage(val code: String) {
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 /** Embedded-map basemap selected explicitly in the floating Layers switcher. */
-enum class MapLayerMode { STREET, SATELLITE, DARK }
+enum class MapLayerMode { STREET, RASTER_STREET, SATELLITE, DARK }
 
 /**
  * Tiny SharedPreferences-backed settings store (language/theme). Record data

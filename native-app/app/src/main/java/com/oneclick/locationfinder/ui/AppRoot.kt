@@ -149,6 +149,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             installedVersionName = updateViewModel.installedVersionName,
             onDownload = { updateViewModel.startDownload() },
             onRetry = { updateViewModel.checkManually() },
+            onError = { key -> viewModel.notifyMessage(key) },
         )
         return
     }
@@ -332,7 +333,6 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             }
             composable(Routes.ABOUT) {
                 AboutScreen(
-                    strings = strings,
                     contentPadding = padding,
                     onOpenLicenses = {
                         navController.navigate(Routes.LICENSES) { launchSingleTop = true }
@@ -357,6 +357,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             onDownload = { updateViewModel.startDownload() },
             onSkip = { updateViewModel.skipOptionalUpdate() },
             onCancelDownload = { updateViewModel.cancelDownload() },
+            onError = { key -> viewModel.notifyMessage(key) },
         )
     }
 
@@ -429,6 +430,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                             pinAdjustDraft = null
                         }
                     },
+                    onError = { key -> viewModel.notifyMessage(key) },
                 )
             } else if (draft != null) {
                 CaptureNameSheet(

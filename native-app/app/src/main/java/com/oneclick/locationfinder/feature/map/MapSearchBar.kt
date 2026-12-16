@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -44,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import com.oneclick.locationfinder.R
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
@@ -144,9 +145,10 @@ internal fun MapSearchOverlay(
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.List,
+                        painter = painterResource(R.drawable.ic_layers),
                         contentDescription = strings.mapLayersTitle,
                         tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -167,6 +169,19 @@ internal fun MapSearchOverlay(
                         selected = layerMode == MapLayerMode.STREET,
                         onClick = {
                             onLayerModeChange(MapLayerMode.STREET)
+                            layersOpen = false
+                        },
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    LayerOptionRow(
+                        title = strings.layerRasterStreet,
+                        description = strings.layerRasterStreetDesc,
+                        selected = layerMode == MapLayerMode.RASTER_STREET,
+                        onClick = {
+                            onLayerModeChange(MapLayerMode.RASTER_STREET)
                             layersOpen = false
                         },
                     )

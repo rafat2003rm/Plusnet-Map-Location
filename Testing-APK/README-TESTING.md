@@ -1,4 +1,56 @@
-# Plusweb Location v3.2.7 — Test APK (current candidate)
+# Plusweb Location v3.2.9 — Test APK (current candidate)
+
+**File:** `Plusweb-Location-v3.2.9-debug.apk`
+**Package:** `com.oneclick.locationfinder` · **versionCode 13** · **versionName 3.2.9**
+**SHA-256:** `fddea06481ec1672957803d55987dab2e2f1e90613756d158bc3cb7f5e263848`
+(see also `SHA256.txt` and `TESTING-REPORT-v3.2.9.md`)
+**Size:** 34,850,417 bytes (33.24 MiB)
+**Built:** 2026-12-17 01:02:56 (Stage 1, debug-signed)
+**Signed with:** the Android Debug certificate (same signer as v3.2.7),
+so it installs in place over previous debug test builds keeping every saved
+record (Room schema stays v2). It is a **Stage-1 testing build only** and is
+not attached to a GitHub Release. It cannot install over the production-signed
+v3.2.8 (different signer); on a device that already has production v3.2.8,
+use the production v3.2.9 APK from the GitHub Release after Stage 2, or
+follow the backup/uninstall/reinstall/import migration documented in
+`RELEASE_GUIDE.md`.
+
+What's new in v3.2.9: optional Raster Street basemap (CARTO Positron raster
++ label-only tiles) selectable in the Layers switcher and Satellite
+Pin-Adjust; a lightweight core-only Material Layers vector icon (no
+`material-icons-extended`); a converged GPS averager with bounded
+median-trimming `while` loop; the optional dual update policy
+(`forceUpdate: false`, `minimumSupportedVersionCode: 12`); `runCatching`
+hardening for geo/dial/URL/clipboard/FileProvider/PackageInstaller with
+bilingual fallback toasts; post-dispose MapView guards and correct
+`onLowMemory()`/`onDestroy()` ordering; new raster/averager/policy unit
+tests. Full details: `CHANGELOG.md` [3.2.9] and
+`Testing-APK/TESTING-REPORT-v3.2.9.md`.
+
+Suggested device checks for this build: open Map → Layers → Raster Street
+(roads/labels/attribution), switch back to Street/Satellite/Dark and confirm
+persistence; open Satellite Pin-Adjust and select Raster Street, confirm the
+pin still adjusts and finalize keeps coordinates; capture outdoors and
+compare the precision indicator/convergence behavior; Settings → App update
+with a test manifest (expect the optional skippable sheet for v3.2.9, not a
+mandatory gate); test an external intent fallback (e.g. no maps app) and
+confirm the bilingual toast; background/resume the Map/Pin-Adjust screens to
+confirm no crashes or stale callbacks. Install over v3.2.7 test build and
+confirm records intact; if production v3.2.8 is installed, use the production
+v3.2.9 release path or the documented migration.
+
+---
+
+# Plusweb Location v3.2.8 — Test APK (previous candidate)
+
+**File:** `Plusweb-Location-v3.2.8-debug.apk` (see `SHA256.txt` and
+`TESTING-REPORT-v3.2.8.md` for size/hash)
+**Package:** `com.oneclick.locationfinder` · **versionCode 12** · **versionName 3.2.8**
+**SHA-256:** see `SHA256.txt` and `TESTING-REPORT-v3.2.8.md` in this folder.
+
+---
+
+# Plusweb Location v3.2.7 — Test APK (previous candidate)
 
 **File:** `Plusweb-Location-v3.2.7-debug.apk` (34,019,473 bytes)
 **Package:** `com.oneclick.locationfinder` · **versionCode 11** · **versionName 3.2.7**

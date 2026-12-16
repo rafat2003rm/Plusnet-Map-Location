@@ -212,8 +212,30 @@ object PrecisionFixAverager {
     fun averageCleaned(samples: List<LocationFix>): LocationFix? {
         val eligible = samples.filter { isCaptureSource(it.source) }
         val reference = eligible.maxOfOrNull { it.elapsedRealtimeNanos } ?: return null
-        val clean = trimOutliers(filterJumps(filterFreshValid(eligible, reference)))
-        return average(clean)
+        val clean = filterJumps(filterFreshValid(eligible, reference))
+        return convergedAverage(clean)
+    }
+
+    /**
+     * Iteratively median-trims outliers until the sample set is stable or
+     * [maxIterations] is reached. The while loop is intentional: trimming can
+     * expose a new outlier, and a fixed number of `repeat` passes could stop
+     * early or spin. An empty/invalid set is rejected by [average].
+     */
+    fun convergedAverage(
+        samples: List<LocationFix>,
+        maxIterations: Int = 8,
+    ): LocationFix? {
+        var current = samples.filter { isCaptureSource(it.source) }
+        if (current.isEmpty()) return null
+        var iterations = 0
+        while (iterations < maxIterations) {
+            val trimmed = trimOutliers(current)
+            if (trimmed.size == current.size) break
+            current = trimmed
+            iterations++
+        }
+        return average(current)
     }
 }
 
@@ -329,8 +351,8 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         if (burst.size >= PrecisionFixAverager.BURST_MIN_SAMPLES &&
             stabilizationMs >= PrecisionFixAverager.STABILIZATION_MIN_MS
         ) {
-            val averaged = PrecisionFixAverager.average(
-                PrecisionFixAverager.trimOutliers(burst.toList()),
+            val averaged = PrecisionFixAverager.convergedAverage(
+                burst.toList(),
             )
             if (averaged != null) return PrecisionEvent.Ready(averaged)
         }
@@ -362,9 +384,7 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         ) {
             return null
         }
-        return PrecisionFixAverager.average(
-            PrecisionFixAverager.trimOutliers(burst.toList()),
-        )
+        return PrecisionFixAverager.convergedAverage(burst.toList())
     }
 
     private fun trackNetworkFallback(fix: LocationFix) {

@@ -103,6 +103,7 @@ internal fun MapLibreMapCanvas(
 
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleLoaded by remember { mutableStateOf(false) }
+    var disposed by remember { mutableStateOf(false) }
     var namedSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var draftSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var selectedSource by remember { mutableStateOf<GeoJsonSource?>(null) }
@@ -145,6 +146,7 @@ internal fun MapLibreMapCanvas(
             mapView.onResume()
         }
         onDispose {
+            disposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapState?.cameraPosition?.target?.let { target ->
                 onSaveCameraState(
@@ -160,10 +162,11 @@ internal fun MapLibreMapCanvas(
 
     DisposableEffect(mapRef) {
         val map = mapRef
-        if (map == null) {
+        if (map == null || disposed) {
             onDispose {}
         } else {
             val listener = MapLibreMap.OnMapClickListener { tapped ->
+                if (disposed) return@OnMapClickListener false
                 val screenPoint = map.projection.toScreenLocation(tapped)
                 val hitBox = RectF(
                     screenPoint.x - 24f,
@@ -202,6 +205,7 @@ internal fun MapLibreMapCanvas(
 
     LaunchedEffect(mapView, retryKey) {
         mapView.getMapAsync { map ->
+            if (disposed) return@getMapAsync
             mapRef = map
             map.uiSettings.apply {
                 isCompassEnabled = false
@@ -213,26 +217,30 @@ internal fun MapLibreMapCanvas(
     }
 
     LaunchedEffect(mapRef, layerMode, retryKey) {
+        if (disposed) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
         styleLoaded = false
         val builder = when (layerMode) {
             MapLayerMode.STREET -> Style.Builder().fromUri(MapProviderConfig.STREET_STYLE_URL)
             MapLayerMode.SATELLITE -> Style.Builder().fromJson(MapProviderConfig.satelliteStyleJson())
+            MapLayerMode.RASTER_STREET -> Style.Builder().fromJson(MapProviderConfig.rasterStreetStyleJson())
             MapLayerMode.DARK -> Style.Builder().fromUri(MapProviderConfig.DARK_STYLE_URL)
         }
         map.setStyle(builder) { style ->
-            val sources = installMapStyleLayers(style)
-            namedSource = sources.named
-            draftSource = sources.drafts
-            selectedSource = sources.selected
-            myLocationSource = sources.myLocation
-            styleLoaded = true
-            onReady()
+            if (!disposed) {
+                val sources = installMapStyleLayers(style)
+                namedSource = sources.named
+                draftSource = sources.drafts
+                selectedSource = sources.selected
+                myLocationSource = sources.myLocation
+                styleLoaded = true
+                onReady()
+            }
         }
     }
 
     LaunchedEffect(mapRef, layerMode, retryKey, styleLoaded) {
-        if (mapRef == null || styleLoaded) return@LaunchedEffect
+        if (disposed || mapRef == null || styleLoaded) return@LaunchedEffect
         delay(MAP_LOAD_TIMEOUT_MS)
         if (!styleLoaded) onError()
     }
@@ -283,6 +291,7 @@ internal fun MapLibreMapCanvas(
     }
 
     LaunchedEffect(cameraCommand, mapRef, styleLoaded) {
+        if (disposed) return@LaunchedEffect
         val command = cameraCommand ?: return@LaunchedEffect
         if (command == appliedCameraCommand) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
@@ -412,7 +421,7 @@ internal fun GoogleMapCanvas(
     }
 
     val mapType = when (layerMode) {
-        MapLayerMode.STREET, MapLayerMode.DARK -> MapType.NORMAL
+        MapLayerMode.STREET, MapLayerMode.DARK, MapLayerMode.RASTER_STREET -> MapType.NORMAL
         MapLayerMode.SATELLITE -> MapType.HYBRID
     }
     val mapProperties = remember(layerMode) {

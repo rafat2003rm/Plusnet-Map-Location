@@ -172,6 +172,42 @@ class PrecisionFixAveragerTest {
     }
 
     @Test
+    fun `converged average trims spikes until the cluster is stable`() {
+        val samples = listOf(
+            fix(lat = 23.810332, atSec = 200),
+            fix(lat = 23.810333, atSec = 201),
+            fix(lat = 23.810334, atSec = 202),
+            fix(lat = 23.810449, atSec = 203),
+        )
+        val averaged = PrecisionFixAverager.convergedAverage(samples)!!
+        assertTrue(kotlin.math.abs(averaged.latitude - 23.810333) < 0.00005)
+        assertTrue(kotlin.math.abs(averaged.longitude - 90.412518) < 0.00005)
+    }
+
+    @Test
+    fun `converged average respects maxIterations and still returns a fix`() {
+        val samples = listOf(
+            fix(lat = 23.810332, atSec = 300),
+            fix(lat = 23.810333, atSec = 301),
+            fix(lat = 23.810449, atSec = 302),
+        )
+        val limited = PrecisionFixAverager.convergedAverage(samples, maxIterations = 0)!!
+        val untrimmed = PrecisionFixAverager.average(samples)!!
+        assertEquals(untrimmed.latitude, limited.latitude, 1e-12)
+        assertNotNull(PrecisionFixAverager.convergedAverage(samples, maxIterations = 8))
+    }
+
+    @Test
+    fun `converged average rejects empty and network-only samples`() {
+        assertNull(PrecisionFixAverager.convergedAverage(emptyList()))
+        assertNull(
+            PrecisionFixAverager.convergedAverage(
+                listOf(fix(accuracy = 4f, source = "network", atSec = 400)),
+            ),
+        )
+    }
+
+    @Test
     fun `gps source labels exist in bangla and english`() {
         val bn = stringsFor(AppLanguage.BANGLA)
         val en = stringsFor(AppLanguage.ENGLISH)

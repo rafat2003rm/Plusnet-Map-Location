@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.ui.strings.MessageKey
 import java.io.File
 import java.util.Locale
 
@@ -18,35 +19,40 @@ import java.util.Locale
  * the system chooser can offer Google Maps, OSM-based apps or any other
  * installed navigation app — the embedded map stays OpenStreetMap-based
  * and no Google dependency is forced. Sharing uses FileProvider.
+ *
+ * Every external activity/clipboard/FileProvider operation is wrapped in
+ * [runCatching] and reports a localized fallback message instead of
+ * crashing or silently doing nothing.
  */
 object Intents {
 
+    private fun startActivitySafely(
+        context: Context,
+        intent: Intent,
+        onError: (MessageKey) -> Unit,
+    ): Boolean = runCatching {
+        context.startActivity(intent)
+        true
+    }.onFailure {
+        onError(MessageKey.ERROR_INTENT_FAILED)
+    }.getOrDefault(false)
+
     /** Show the saved point in any installed maps app (geo VIEW + chooser). */
-    fun openInMaps(context: Context, record: CustomerLocationEntity) {
+    fun openInMaps(
+        context: Context,
+        record: CustomerLocationEntity,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val lat = Format.coordinate(record.latitude)
         val lng = Format.coordinate(record.longitude)
         val label = record.name.ifBlank { "Customer location" }
         val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})")
         val geoIntent = Intent(Intent.ACTION_VIEW, geoUri)
-        try {
-            context.startActivity(Intent.createChooser(geoIntent, label))
-            return
-        } catch (e: Exception) {
-            // No maps app at all — fall through to the browser.
-        }
+        if (startActivitySafely(context, Intent.createChooser(geoIntent, label), onError)) return
         val osmUri = Uri.parse("https://www.openstreetmap.org/search?query=$lat%2C$lng")
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, osmUri))
-            return
-        } catch (e: Exception) {
-            // Fall through to the generic web search URL.
-        }
+        if (startActivitySafely(context, Intent(Intent.ACTION_VIEW, osmUri), onError)) return
         val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
-        } catch (e: Exception) {
-            // No browser either; nothing more we can do (record stays safe).
-        }
+        startActivitySafely(context, Intent(Intent.ACTION_VIEW, webUri), onError)
     }
 
     /**
@@ -54,54 +60,48 @@ object Intents {
      * Google Maps is installed (it resolves), otherwise the generic
      * geo chooser via [openInMaps].
      */
-    fun navigate(context: Context, record: CustomerLocationEntity) {
+    fun navigate(
+        context: Context,
+        record: CustomerLocationEntity,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val lat = Format.coordinate(record.latitude)
         val lng = Format.coordinate(record.longitude)
         val navUri = Uri.parse("google.navigation:q=$lat,$lng&mode=d")
         val navIntent = Intent(Intent.ACTION_VIEW, navUri)
-        val resolves = try {
+        val resolves = runCatching {
             context.packageManager.resolveActivity(navIntent, 0) != null
-        } catch (e: Exception) {
-            false
-        }
-        if (resolves) {
-            try {
-                context.startActivity(navIntent)
-                return
-            } catch (e: Exception) {
-                // Resolved but refused — generic chooser below.
-            }
-        }
-        openInMaps(context, record)
+        }.getOrDefault(false)
+        if (resolves && startActivitySafely(context, navIntent, onError)) return
+        openInMaps(context, record, onError)
     }
 
-    fun verifyInGoogleMaps(context: Context, latitude: Double, longitude: Double) {
+    fun verifyInGoogleMaps(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val lat = Format.coordinate(latitude)
         val lng = Format.coordinate(longitude)
         val geoUri = Uri.parse("geo:0,0?q=$lat,$lng")
         val googleMapsIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
             setPackage("com.google.android.apps.maps")
         }
-        try {
-            context.startActivity(googleMapsIntent)
-            return
-        } catch (e: Exception) {
-            val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
-            } catch (e: Exception) {
-                return
-            }
+        if (startActivitySafely(context, googleMapsIntent, onError)) return
+        val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
+        if (!startActivitySafely(context, Intent(Intent.ACTION_VIEW, webUri), onError)) {
+            onError(MessageKey.ERROR_INTENT_FAILED)
         }
     }
 
     /** Open an https link (attribution, licenses) in the default browser. */
-    fun openUrl(context: Context, url: String) {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (e: Exception) {
-            // No browser installed; link simply does nothing.
-        }
+    fun openUrl(
+        context: Context,
+        url: String,
+        onError: (MessageKey) -> Unit = {},
+    ) {
+        startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)), onError)
     }
 
     /**
@@ -109,52 +109,79 @@ object Intents {
      * Uses ACTION_DIAL — deliberately NOT ACTION_CALL — so no CALL_PHONE
      * permission is needed and nothing dials without the user pressing Call.
      */
-    fun dial(context: Context, phone: String) {
+    fun dial(
+        context: Context,
+        phone: String,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val dialable = Validation.dialablePhone(phone)
         if (dialable.isEmpty()) return
-        try {
-            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialable")))
-        } catch (e: Exception) {
-            // No dialer installed; the number stays copyable from the details sheet.
+        startActivitySafely(
+            context,
+            Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialable")),
+            onError,
+        )
+    }
+
+    fun copyCoordinates(
+        context: Context,
+        record: CustomerLocationEntity,
+        onError: (MessageKey) -> Unit = {},
+    ) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard == null) {
+            onError(MessageKey.ERROR_INTENT_FAILED)
+            return
+        }
+        val text = Format.coordinatePair(record.latitude, record.longitude)
+        runCatching {
+            clipboard.setPrimaryClip(ClipData.newPlainText("coordinates", text))
+        }.onFailure {
+            onError(MessageKey.ERROR_INTENT_FAILED)
         }
     }
 
-    fun copyCoordinates(context: Context, record: CustomerLocationEntity) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val text = Format.coordinatePair(record.latitude, record.longitude)
-        clipboard?.setPrimaryClip(ClipData.newPlainText("coordinates", text))
-    }
-
-    fun openAppSettings(context: Context) {
+    fun openAppSettings(
+        context: Context,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        startActivitySafely(context, intent, onError)
     }
 
-    fun openLocationSettings(context: Context) {
+    fun openLocationSettings(
+        context: Context,
+        onError: (MessageKey) -> Unit = {},
+    ) {
         val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            openAppSettings(context)
-        }
+        if (startActivitySafely(context, intent, onError)) return
+        openAppSettings(context, onError)
     }
 
     /** Write [bytes] under cache/exports and return a shareable content URI. */
-    fun shareFile(context: Context, fileName: String, bytes: ByteArray, mimeType: String): Intent {
+    fun shareFile(
+        context: Context,
+        fileName: String,
+        bytes: ByteArray,
+        mimeType: String,
+        onError: (MessageKey) -> Unit = {},
+    ): Intent? = runCatching {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, fileName)
         file.writeBytes(bytes)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        return Intent(Intent.ACTION_SEND).apply {
+        Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-    }
+    }.onFailure {
+        onError(MessageKey.ERROR_INTENT_FAILED)
+    }.getOrNull()
 
     fun localeFor(languageCode: String): Locale =
         if (languageCode == "en") Locale.US else Locale("bn", "BD")
