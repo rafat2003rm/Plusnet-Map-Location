@@ -29,8 +29,11 @@ dist/
 dist-server/
 dist-ssr/
 
-# Local backend runtime data (SQLite database)
-data/
+# Local backend runtime data (SQLite database) — ROOT only. A bare `data/`
+# pattern also matched native-app's core/data/ package directory at any
+# depth, silently leaving CustomerRepository.kt uncommitted (CI-only
+# compile failure, root-caused in v3.2.7). Keep this anchored.
+/data/
 
 # Environment (NEVER commit real API keys); the example file stays tracked.
 .env

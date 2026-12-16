@@ -1,0 +1,240 @@
+package com.oneclick.locationfinder.core.data
+
+import com.oneclick.locationfinder.core.common.Validation
+import com.oneclick.locationfinder.core.database.CustomerLocationDao
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.LocationFix
+import kotlinx.coroutines.flow.Flow
+
+/** Result of a backup/legacy import merge. Nothing existing is ever overwritten. */
+data class ImportResult(
+    val imported: Int,
+    val skippedDuplicates: Int,
+)
+
+/**
+ * Business layer over [CustomerLocationDao]. All persistence rules live here:
+ *
+ * - **Draft-first capture:** [createDraft] writes the GPS fix to Room
+ *   immediately, before any name is asked. The name sheet only completes the
+ *   draft; dismissing it (or a crash/restart) keeps the coordinates.
+ * - Coordinates are validated on every path and (0, 0) is never saved.
+ * - Deletes are explicit single-record operations from the UI confirm dialog.
+ * - Backup import skips duplicates (same ID, or same coordinates + name)
+ *   instead of overwriting — existing records are never silently removed.
+ */
+class CustomerRepository(private val dao: CustomerLocationDao) {
+
+    // ---- Observation (Room Flow = single source of truth for UI + markers) ----
+
+    fun observeAll(newestFirst: Boolean): Flow<List<CustomerLocationEntity>> =
+        if (newestFirst) dao.observeAllNewestFirst() else dao.observeAllOldestFirst()
+
+    fun observeDrafts(): Flow<List<CustomerLocationEntity>> = dao.observeDrafts()
+
+    fun observeSearch(
+        query: String,
+        newestFirst: Boolean,
+        fromMillis: Long,
+        toMillis: Long,
+    ): Flow<List<CustomerLocationEntity>> {
+        // Escaped so `%`/`_`/`\` in a typed query match literally (DAO uses
+        // ESCAPE '\'); SQLite LIKE is ASCII case-insensitive, and the map /
+        // home filters additionally apply the pure case-insensitive predicate.
+        val escaped = Validation.escapeForLike(query.trim())
+        return if (newestFirst) {
+            dao.observeSearchNewestFirst(escaped, fromMillis, toMillis)
+        } else {
+            dao.observeSearchOldestFirst(escaped, fromMillis, toMillis)
+        }
+    }
+
+    fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
+
+    fun observeCountSince(sinceMillis: Long): Flow<Int> = dao.observeCountSince(sinceMillis)
+
+    suspend fun countInRange(fromMillis: Long, toMillis: Long): Int =
+        dao.countInRange(fromMillis, toMillis)
+
+    suspend fun getById(id: String): CustomerLocationEntity? = dao.getById(id)
+
+    suspend fun getAllOnce(): List<CustomerLocationEntity> = dao.getAllOnce()
+
+    /** Records for export/backup, oldest first. */
+    suspend fun getInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity> =
+        dao.getInRange(fromMillis, toMillis)
+
+    // ---- Capture ----
+
+    /**
+     * Persist a successful GPS fix as a durable unnamed draft *immediately*.
+     * This must run before the customer-name sheet is shown.
+     */
+    suspend fun createDraft(fix: LocationFix, nowMillis: Long = System.currentTimeMillis()): CustomerLocationEntity {
+        Validation.requireValidCoordinate(fix.latitude, fix.longitude)
+        val entity = CustomerLocationEntity(
+            id = Validation.newId(),
+            name = "",
+            latitude = fix.latitude,
+            longitude = fix.longitude,
+            accuracyMeters = fix.accuracyMeters,
+            gpsSource = fix.source,
+            address = "",
+            notes = "",
+            category = "",
+            isDraft = true,
+            createdAt = nowMillis,
+            updatedAt = nowMillis,
+        )
+        dao.insert(entity)
+        return entity
+    }
+
+    /**
+     * Complete a draft (or rename a record): sets the required customer name
+     * plus optional notes/category. Coordinates are never changed here.
+     */
+    suspend fun completeDraft(
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        phone: String = "",
+        nowMillis: Long = System.currentTimeMillis(),
+    ): CustomerLocationEntity {
+        val existing = dao.getById(id)
+            ?: throw IllegalArgumentException("Record not found: $id")
+        val validName = Validation.validateName(name)
+        val validNotes = Validation.validateOptional(notes, Validation.MAX_NOTES_LENGTH, "Notes")
+        val validCategory =
+            Validation.validateOptional(category, Validation.MAX_CATEGORY_LENGTH, "Category")
+        val validPhone = Validation.validatePhone(phone)
+        dao.completeDraft(id, validName, validNotes, validCategory, validPhone, nowMillis)
+        return existing.copy(
+            name = validName,
+            notes = validNotes,
+            category = validCategory,
+            phone = validPhone,
+            isDraft = false,
+            updatedAt = nowMillis,
+        )
+    }
+
+    /** Full edit from the Saved screen (name required; address editable too). */
+    suspend fun updateDetails(
+        id: String,
+        name: String,
+        notes: String,
+        category: String,
+        address: String,
+        phone: String = "",
+        nowMillis: Long = System.currentTimeMillis(),
+    ): CustomerLocationEntity {
+        val existing = dao.getById(id)
+            ?: throw IllegalArgumentException("Record not found: $id")
+        val validName = Validation.validateName(name)
+        val validNotes = Validation.validateOptional(notes, Validation.MAX_NOTES_LENGTH, "Notes")
+        val validCategory =
+            Validation.validateOptional(category, Validation.MAX_CATEGORY_LENGTH, "Category")
+        val validAddress =
+            Validation.validateOptional(address, Validation.MAX_ADDRESS_LENGTH, "Address")
+        val validPhone = Validation.validatePhone(phone)
+        dao.updateDetails(id, validName, validNotes, validCategory, validAddress, validPhone, nowMillis)
+        return existing.copy(
+            name = validName,
+            notes = validNotes,
+            category = validCategory,
+            address = validAddress,
+            phone = validPhone,
+            isDraft = false,
+            updatedAt = nowMillis,
+        )
+    }
+
+    /** Cache a reverse-geocoded address when one resolves; never required. */
+    suspend fun updateAddress(id: String, address: String, nowMillis: Long = System.currentTimeMillis()) {
+        val valid = Validation.validateOptional(address, Validation.MAX_ADDRESS_LENGTH, "Address")
+        if (valid.isNotEmpty()) dao.updateAddress(id, valid, nowMillis)
+    }
+
+    /**
+     * Satellite Pin-Adjust (v3.2.5): technician-confirmed coordinate for a
+     * still-unnamed draft only. Finalized records are never moved here
+     * (DAO `isDraft = 1` guard) — normal edits never touch coordinates.
+     */
+    suspend fun adjustDraftPin(
+        id: String,
+        latitude: Double,
+        longitude: Double,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        Validation.requireValidCoordinate(latitude, longitude)
+        return dao.updateDraftCoordinates(id, latitude, longitude, nowMillis) == 1
+    }
+
+    suspend fun delete(id: String) {
+        dao.deleteById(id)
+    }
+
+    // ---- Duplicate guard + import ----
+
+    suspend fun findDuplicate(
+        name: String,
+        lat: Double,
+        lng: Double,
+        excludeId: String? = null,
+    ): CustomerLocationEntity? =
+        Validation.findDuplicate(dao.getAllOnce(), name, lat, lng, excludeId)
+
+    /**
+     * Merge imported records (native v3 backup or legacy v2 backup).
+     * Duplicates — same ID, or same coordinates + name — are skipped, never
+     * overwritten. With [regenerateIdsOnDuplicate] an ID clash is imported
+     * under a fresh ID instead of being skipped (coordinate+name duplicates
+     * are still skipped).
+     */
+    suspend fun importLocations(
+        incoming: List<CustomerLocationEntity>,
+        regenerateIdsOnDuplicate: Boolean = false,
+    ): ImportResult {
+        // Validate everything up front so a bad file cannot half-import.
+        // Phone is sanitized (never throws): odd characters from foreign
+        // backups are dropped instead of failing the whole import.
+        val sanitized = incoming.map { record ->
+            val cleanPhone = Validation.sanitizePhone(record.phone)
+            if (cleanPhone == record.phone) record else record.copy(phone = cleanPhone)
+        }
+        sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
+
+        val existing = dao.getAllOnce()
+        val existingIds = existing.map { it.id }.toMutableSet()
+        val existingKeys = existing.map {
+            Validation.coordinateKey(it.latitude, it.longitude) to
+                Validation.normalizeName(it.name).lowercase()
+        }.toMutableSet()
+
+        var imported = 0
+        var skipped = 0
+        val toInsert = mutableListOf<CustomerLocationEntity>()
+        for (record in sanitized) {
+            val key = Validation.coordinateKey(record.latitude, record.longitude) to
+                Validation.normalizeName(record.name).lowercase()
+            val idClash = record.id in existingIds
+            val keyClash = key in existingKeys && record.name.isNotBlank()
+            when {
+                keyClash -> skipped++
+                idClash && !regenerateIdsOnDuplicate -> skipped++
+                else -> {
+                    val row = if (idClash) record.copy(id = Validation.newId()) else record
+                    toInsert += row
+                    existingIds += row.id
+                    existingKeys += Validation.coordinateKey(row.latitude, row.longitude) to
+                        Validation.normalizeName(row.name).lowercase()
+                    imported++
+                }
+            }
+        }
+        if (toInsert.isNotEmpty()) dao.insertAll(toInsert)
+        return ImportResult(imported = imported, skippedDuplicates = skipped)
+    }
+}

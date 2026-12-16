@@ -27,9 +27,15 @@ class AppDatabaseMigrationTest {
         var found: java.io.File? = null
         repeat(4) {
             val cwd = dir ?: return@repeat
-            val candidate = java.io.File(cwd, relative)
-            if (candidate.isFile) {
-                found = candidate
+            // Test working dir is the Gradle project dir locally (native-app/)
+            // but the repo root in some CI setups — try both layouts.
+            val candidates = listOf(
+                java.io.File(cwd, relative),
+                java.io.File(cwd, "native-app/$relative"),
+            )
+            val hit = candidates.firstOrNull { it.isFile }
+            if (hit != null) {
+                found = hit
                 return@repeat
             }
             dir = cwd.parentFile

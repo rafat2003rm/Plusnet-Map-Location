@@ -1,1 +1,1 @@
-00a558b44fea66418a5eaa076ddaace1fa59f3bb5712d30f688facaab12dfeda  Plusweb-Location-v3.2.6-debug.apk
+00d2b0d99e2a1f7dc4b542af852e93b324e571e41a6f3ec655048766f1ce7f6d  Plusweb-Location-v3.2.7-debug.apk

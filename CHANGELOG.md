@@ -4,17 +4,26 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.2.7] — 2026-12-16
+
+The first public production release (`versionCode 11`). Identical features
+to the v3.2.5/v3.2.6 builds below — their tags were consumed by two CI-only
+failures before anything was published (the `gradlew` executable bit, then
+a `.gitignore` rule that had silently kept `core/data/` sources out of git
+since the native rewrite), so per the never-reuse rule the release
+re-shipped as v3.2.7 with both root causes fixed. All existing customer
+records are preserved exactly.
 
 ## [3.2.6] — 2026-12-16
 
-The first public production release (`versionCode 10`). Identical features
-to the v3.2.5 build below — v3.2.5's tag was consumed by a CI failure
-(`gradlew` was committed without its executable bit, exit code 126 on the
-Linux runner) before anything was published, so per the never-reuse rule
-the release re-shipped as v3.2.6 with the one-line mode fix. All existing
-customer records are preserved exactly.
+Superseded before publication by v3.2.7 (see above): its CI run exposed
+the `.gitignore` `data/` rule swallowing `core/data/CustomerRepository.kt`
+(and its test) — the file existed on the Windows dev machine but was never
+committed, so Linux CI could not resolve `core.data`. Nothing was released
+at 3.2.6. The feature summary below is preserved as the v3.2.7 record.
 
 ### What's new — Offline Precision GNSS Engine
 

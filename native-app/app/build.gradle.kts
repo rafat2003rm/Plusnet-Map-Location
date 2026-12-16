@@ -31,7 +31,7 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.2.6 (Plusweb Location): Offline Precision GNSS Engine
+        // Version 3.2.7 (Plusweb Location): Offline Precision GNSS Engine
         // (hardware-GPS-only burst averaging with cold-start/stale/jump
         // gates + ≥6-satellite lock, foreground-only pre-warm toggle, live
         // precision meter) and Satellite Pin-Adjust for drafts; carries all
@@ -44,15 +44,17 @@ android {
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
         // 8 = v3.2.4, 9 = v3.2.5 (tagged; CI stopped at gradlew exec-bit,
-        // never published), 10 = v3.2.6 (same features + CI exec-bit fix).
+        // never published), 10 = v3.2.6 (same features; CI then exposed a
+        // .gitignore-swallowed core/data/ package), 11 = v3.2.7 (both CI
+        // root causes fixed; first public production release).
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 10
-        versionName = "3.2.6"
+        versionCode = 11
+        versionName = "3.2.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

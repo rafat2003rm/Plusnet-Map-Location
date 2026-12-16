@@ -32,7 +32,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.6 (`versionCode 10`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.2.7 (`versionCode 11`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -50,8 +50,9 @@ native, 3 = v3.1.0 native (MapLibre/OSM, debug-signed test APK), 4 = v3.2.0
 7-day Canvas chart, Play Protect hardening),
 9 = v3.2.5 (Offline Precision GNSS Engine: hardware-GPS-only burst
 averaging + foreground pre-warm, Satellite Pin-Adjust for drafts),
-10 = v3.2.6 (same features; v3.2.5's tag was consumed by a CI `gradlew`
-exec-bit failure before publication — first public production release).
+10 = v3.2.6 (same features; CI then exposed a `.gitignore` `data/` rule
+swallowing `core/data/` sources since the native rewrite),
+11 = v3.2.7 (both CI root causes fixed — first public production release).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.

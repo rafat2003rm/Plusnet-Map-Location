@@ -1,18 +1,20 @@
-# Plusweb Location v3.2.6 — Test APK (current candidate)
+# Plusweb Location v3.2.7 — Test APK (current candidate)
 
-**File:** `Plusweb-Location-v3.2.6-debug.apk` (34,019,473 bytes)
-**Package:** `com.oneclick.locationfinder` · **versionCode 10** · **versionName 3.2.6**
-**SHA-256:** `00a558b44fea66418a5eaa076ddaace1fa59f3bb5712d30f688facaab12dfeda`
-(see also `SHA256.txt` and `TESTING-REPORT-v3.2.6.md` in this folder)
+**File:** `Plusweb-Location-v3.2.7-debug.apk` (34,019,473 bytes)
+**Package:** `com.oneclick.locationfinder` · **versionCode 11** · **versionName 3.2.7**
+**SHA-256:** `00d2b0d99e2a1f7dc4b542af852e93b324e571e41a6f3ec655048766f1ce7f6d`
+(see also `SHA256.txt` and `TESTING-REPORT-v3.2.7.md` in this folder)
 **Signed with:** the Android Debug certificate (same signer as v3.2.4/v3.2.3 test
 APKs), so it installs in place over them keeping every saved record
 (Room schema stays v2; `gpsSource` string values are new labels only).
 v3.2.4 (`versionCode 8`) stopped safely in CI at the signing-secrets
 check and was never published; v3.2.5 (`versionCode 9`) then passed the
 secrets check but its CI stopped at `./gradlew` exit 126 (committed
-without the executable bit) — also never published. v3.2.6 (this build)
-carries the one-line mode fix and is the first public production release
-once its workflow completes.
+without the executable bit); v3.2.6 (`versionCode 10`) fixed that but its
+CI exposed a `.gitignore` rule that had kept `core/data/` sources out of
+git — all never published. v3.2.7 (this build) carries both root-cause
+fixes (verified on a fresh-checkout simulation) and is the first public
+production release once its workflow completes.
 
 What's new in v3.2.5: Offline Precision GNSS Engine — hardware-GPS-only
 auto-lock averaging 5–7 fresh fixes (inverse-variance weighted) after

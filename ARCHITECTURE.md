@@ -56,12 +56,17 @@ explicit `Migration` — destructive fallback is prohibited.
 DEFAULT ''`, so every pre-v2 record survives untouched. See
 `docs/DATA_MODEL.md` for the full column/query reference.
 
-## v3.2.6 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
+## v3.2.7 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
 
-v3.2.5 (versionCode 9) was tagged but never published: its CI run stopped
-at `./gradlew` exit 126 because `native-app/gradlew` was committed as mode
-100644. The exec bit fix (100755) shipped as v3.2.6 (versionCode 10) —
-tags/versionCodes are never reused or moved. Features identical.
+v3.2.5 (versionCode 9) and v3.2.6 (versionCode 10) were tagged but never
+published — two CI-only root causes, invisible on the Windows dev machine:
+(1) `native-app/gradlew` committed as mode 100644 (Linux exit 126), fixed
+to 100755; (2) a bare `data/` rule in `.gitignore` matched at any depth and
+had silently kept `core/data/CustomerRepository.kt` (+ its test) out of
+git since the native rewrite — anchored to `/data/` (root web-app runtime
+data only) in v3.2.7, and both files committed. Tags/versionCodes are
+never reused or moved, hence 11 = v3.2.7. Features identical across
+9/10/11.
 
 - **5-layer precision pipeline** (`core/location/PrecisionFixAverager.kt`,
   pure + JVM-tested; `LocationProvider.capturePrecisionFix` streams into it):

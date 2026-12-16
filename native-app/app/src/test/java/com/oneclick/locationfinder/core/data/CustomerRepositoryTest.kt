@@ -1,0 +1,286 @@
+package com.oneclick.locationfinder.core.data
+
+import com.oneclick.locationfinder.core.database.CustomerLocationDao
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.LocationFix
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/** In-memory DAO double — exercises repository business rules on the JVM. */
+private class FakeDao : CustomerLocationDao {
+    val rows = mutableListOf<CustomerLocationEntity>()
+
+    private fun sorted(newest: Boolean) =
+        if (newest) rows.sortedByDescending { it.createdAt } else rows.sortedBy { it.createdAt }
+
+    override fun observeAllNewestFirst(): Flow<List<CustomerLocationEntity>> = flowOf(sorted(true))
+    override fun observeAllOldestFirst(): Flow<List<CustomerLocationEntity>> = flowOf(sorted(false))
+    override fun observeDrafts(): Flow<List<CustomerLocationEntity>> =
+        flowOf(rows.filter { it.isDraft }.sortedByDescending { it.createdAt })
+
+    private fun search(query: String, from: Long, to: Long, newest: Boolean) = flowOf(
+        sorted(newest).filter {
+            it.createdAt in from..to &&
+                (query.isBlank() || it.name.contains(query, true) || it.notes.contains(query, true))
+        }
+    )
+
+    override fun observeSearchNewestFirst(query: String, fromMillis: Long, toMillis: Long) =
+        search(query, fromMillis, toMillis, true)
+
+    override fun observeSearchOldestFirst(query: String, fromMillis: Long, toMillis: Long) =
+        search(query, fromMillis, toMillis, false)
+
+    override fun observeTotalCount(): Flow<Int> = flowOf(rows.size)
+    override fun observeCountSince(sinceMillis: Long): Flow<Int> =
+        flowOf(rows.count { it.createdAt >= sinceMillis })
+
+    override suspend fun countInRange(fromMillis: Long, toMillis: Long): Int =
+        rows.count { it.createdAt in fromMillis..toMillis }
+
+    override suspend fun getById(id: String): CustomerLocationEntity? = rows.firstOrNull { it.id == id }
+    override fun observeById(id: String): Flow<CustomerLocationEntity?> = flowOf(getByIdUnchecked(id))
+    private fun getByIdUnchecked(id: String) = rows.firstOrNull { it.id == id }
+
+    override suspend fun getInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity> =
+        rows.filter { it.createdAt in fromMillis..toMillis }.sortedBy { it.createdAt }
+
+    override suspend fun getAllOnce(): List<CustomerLocationEntity> = rows.toList()
+
+    override suspend fun insert(entity: CustomerLocationEntity) {
+        check(rows.none { it.id == entity.id }) { "duplicate id" }
+        rows += entity
+    }
+
+    override suspend fun insertAll(entities: List<CustomerLocationEntity>) {
+        entities.forEach { rows += it }
+    }
+
+    override suspend fun completeDraft(
+        id: String, name: String, notes: String, category: String, phone: String, updatedAt: Long,
+    ) {
+        val i = rows.indexOfFirst { it.id == id }
+        if (i >= 0) rows[i] = rows[i].copy(
+            name = name, notes = notes, category = category, phone = phone, isDraft = false, updatedAt = updatedAt,
+        )
+    }
+
+    override suspend fun updateDetails(
+        id: String, name: String, notes: String, category: String, address: String, phone: String, updatedAt: Long,
+    ) {
+        val i = rows.indexOfFirst { it.id == id }
+        if (i >= 0) rows[i] = rows[i].copy(
+            name = name, notes = notes, category = category, address = address, phone = phone,
+            isDraft = false, updatedAt = updatedAt,
+        )
+    }
+
+    override suspend fun updateAddress(id: String, address: String, updatedAt: Long) {
+        val i = rows.indexOfFirst { it.id == id }
+        if (i >= 0) rows[i] = rows[i].copy(address = address, updatedAt = updatedAt)
+    }
+
+    override suspend fun updateDraftCoordinates(
+        id: String, latitude: Double, longitude: Double, updatedAt: Long,
+    ): Int {
+        val i = rows.indexOfFirst { it.id == id && it.isDraft }
+        if (i < 0) return 0
+        rows[i] = rows[i].copy(
+            latitude = latitude, longitude = longitude, gpsSource = "pin_adjusted", updatedAt = updatedAt,
+        )
+        return 1
+    }
+
+    override suspend fun deleteById(id: String) {
+        rows.removeAll { it.id == id }
+    }
+}
+
+class CustomerRepositoryTest {
+
+    private fun fix(lat: Double = 23.810332, lng: Double = 90.412518) = LocationFix(
+        latitude = lat,
+        longitude = lng,
+        accuracyMeters = 14f,
+        source = "fused_gps",
+        fixTimeMillis = 5_000L,
+        elapsedRealtimeNanos = 5_000_000_000L,
+    )
+
+    private fun entity(id: String, name: String, lat: Double, lng: Double, createdAt: Long = 1_000L) =
+        CustomerLocationEntity(
+            id = id, name = name, latitude = lat, longitude = lng, accuracyMeters = 10f,
+            gpsSource = "gps", isDraft = name.isBlank(), createdAt = createdAt, updatedAt = createdAt,
+        )
+
+    @Test
+    fun `draft is persisted immediately before any name exists`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+
+        // The coordinates are durable NOW — this is the data-loss guarantee.
+        assertEquals(1, dao.rows.size)
+        assertEquals(draft.id, dao.rows.single().id)
+        assertTrue(draft.isDraft)
+        assertEquals("", draft.name)
+        assertEquals(23.810332, draft.latitude, 0.0)
+        assertEquals(90.412518, draft.longitude, 0.0)
+        assertEquals(14f, draft.accuracyMeters)
+        assertEquals("fused_gps", draft.gpsSource)
+    }
+
+    @Test
+    fun `dismissing the name sheet keeps the draft - blank name cannot complete it`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+
+        try {
+            repo.completeDraft(draft.id, "   ", "", "")
+            fail("blank name must be rejected")
+        } catch (e: IllegalArgumentException) {
+            // expected — draft stays pending below
+        }
+        val still = dao.rows.single()
+        assertTrue(still.isDraft)
+        assertEquals("", still.name)
+        assertEquals(23.810332, still.latitude, 0.0)
+
+        val named = repo.completeDraft(draft.id, "Rahim Traders", "Visit done", "Shop", nowMillis = 9_000L)
+        assertFalse(named.isDraft)
+        assertEquals("Rahim Traders", named.name)
+        assertEquals("Visit done", named.notes)
+        assertEquals("Shop", named.category)
+        assertEquals(9_000L, named.updatedAt)
+        // Coordinates untouched by naming.
+        assertEquals(23.810332, dao.rows.single().latitude, 0.0)
+        assertEquals(90.412518, dao.rows.single().longitude, 0.0)
+    }
+
+    @Test
+    fun `zero coordinates are never saved as a draft`() = runBlocking {
+        val repo = CustomerRepository(FakeDao())
+        try {
+            repo.createDraft(fix(lat = 0.0, lng = 0.0))
+            fail("0,0 must be rejected")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun `updateDetails edits text fields only`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+        repo.completeDraft(draft.id, "Old Name", "", "", nowMillis = 6_000L)
+
+        val updated = repo.updateDetails(draft.id, "New Name", "notes", "Office", "Dhaka", nowMillis = 7_000L)
+        assertEquals("New Name", updated.name)
+        assertEquals("Dhaka", updated.address)
+        assertEquals(23.810332, updated.latitude, 0.0)
+        assertEquals(5_000L, updated.createdAt)
+        assertEquals(7_000L, updated.updatedAt)
+    }
+
+    @Test
+    fun `delete removes only the targeted record`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val a = repo.createDraft(fix(), nowMillis = 1L)
+        val b = repo.createDraft(fix(lat = 24.0, lng = 91.0), nowMillis = 2L)
+
+        repo.delete(a.id)
+
+        assertEquals(listOf(b.id), dao.rows.map { it.id })
+    }
+
+    @Test
+    fun `import skips duplicate ids and duplicate coordinate+name, never overwrites`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        dao.rows += entity("keep-1", "Existing", 23.810332, 90.412518)
+
+        val incoming = listOf(
+            entity("keep-1", "Changed Name", 24.5, 91.5),            // id clash -> skip
+            entity("new-2", "existing", 23.810332, 90.412518),       // coord+name clash -> skip
+            entity("new-3", "Fresh Customer", 25.0, 92.0),           // import
+            entity("new-4", "", 26.0, 93.0),                         // unnamed draft imports
+        )
+        val result = repo.importLocations(incoming)
+
+        assertEquals(2, result.imported)
+        assertEquals(2, result.skippedDuplicates)
+        assertEquals("Existing", dao.rows.first { it.id == "keep-1" }.name)
+        assertNotEquals(null, dao.rows.firstOrNull { it.id == "new-3" })
+        assertNull(dao.rows.firstOrNull { it.id == "new-2" })
+    }
+
+    @Test
+    fun `import with regenerate ids keeps id-clash record under a fresh id`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        dao.rows += entity("keep-1", "Existing", 23.810332, 90.412518)
+
+        val result = repo.importLocations(
+            listOf(entity("keep-1", "Same Place Other Name", 23.810332, 90.412518)),
+            regenerateIdsOnDuplicate = true,
+        )
+        assertEquals(1, result.imported)
+        assertEquals(2, dao.rows.size)
+        assertEquals("Existing", dao.rows.first { it.id == "keep-1" }.name)
+    }
+
+    @Test
+    fun `partial case-insensitive search matches by name fragment (Home search)`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        dao.rows += entity("1", "Rahim Traders", 23.81, 90.41, createdAt = 1_000L)
+        dao.rows += entity("2", "Karim Store", 23.82, 90.42, createdAt = 2_000L)
+        dao.rows += entity("3", "RAHIMUL Enterprise", 23.83, 90.43, createdAt = 3_000L)
+
+        val results = repo.observeSearch(
+            "rahim", newestFirst = true, fromMillis = 0L, toMillis = Long.MAX_VALUE,
+        ).first()
+
+        // Newest first, both partial + case-insensitive hits, no Karim.
+        assertEquals(listOf("3", "1"), results.map { it.id })
+    }
+
+    @Test
+    fun `pin adjust moves drafts only and never finalized records`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 1_000L)
+        // Technician adjusts the draft onto the exact building.
+        assertTrue(repo.adjustDraftPin(draft.id, 23.8105, 90.4127, nowMillis = 2_000L))
+        val moved = dao.getById(draft.id)!!
+        assertEquals(23.8105, moved.latitude, 0.0)
+        assertEquals(90.4127, moved.longitude, 0.0)
+        assertEquals("pin_adjusted", moved.gpsSource)
+        // Accuracy metadata stays honest (unchanged).
+        assertEquals(14f, moved.accuracyMeters)
+
+        // Once named (finalized), coordinates are immutable forever.
+        repo.completeDraft(draft.id, "Rahim Traders", "", "", nowMillis = 3_000L)
+        assertTrue(!repo.adjustDraftPin(draft.id, 23.9000, 90.5000, nowMillis = 4_000L))
+        val finalized = dao.getById(draft.id)!!
+        assertEquals(23.8105, finalized.latitude, 0.0)
+        assertEquals(90.4127, finalized.longitude, 0.0)
+    }
+
+    private fun assertNotEquals(expected: Any?, actual: Any?) {
+        org.junit.Assert.assertNotEquals(expected, actual)
+    }
+}
