@@ -4,10 +4,11 @@ By **Plusweb Solution Ltd.** · Founder: **Rafat**.
 
 A lightweight, privacy-first **customer location manager** for Android.
 One tap captures the phone's real GPS position, the coordinate is saved
-instantly, you add the customer name, and at day's end everything exports
-to a polished **PDF/CSV/KML** report or an optional encrypted **backup**.
-The default embedded map uses keyless Esri raster Street/Satellite/Dark layers
-with an OpenStreetMap Street fallback — no API key or billing. A native
+instantly, you add the required PPPoE / Customer ID (the customer name is
+optional), and at day's end everything exports to a polished **PDF/CSV/KML**
+report or an optional encrypted **backup**.
+The default embedded map uses keyless OpenStreetMap Street plus Esri
+Street/Satellite/Dark layers — no API key or billing. A native
 Google Maps Compose engine is optional and activates only when a build-time
 key is supplied outside the repository.
 
@@ -34,8 +35,9 @@ key is supplied outside the repository.
   2–4 seconds and offers Satellite Pin-Adjust for indoor/RCC-building spots.
   Foreground-only Fast GPS Pre-warm (Settings) keeps lock warm on Home/Map
   only; nothing runs in the background.
-- **Saved customers & ISP field details** — name, optional phone (tap to
-  dial, long-press to copy), Customer/PPPoE ID, Floor/Flat/Landmark, TJ
+- **Saved customers & ISP field details** — required PPPoE / Customer ID with
+  an optional customer name, optional phone (tap to dial, long-press to
+  copy), Floor/Flat/Landmark, TJ
   Box/Splitter/Pole, notes (Bangla + English), category, address, GPS
   accuracy, and optional private gate/pole photo. Search covers every text
   field; newest/oldest/nearest sort, date filters, duplicate guard, and
@@ -62,7 +64,9 @@ key is supplied outside the repository.
   including legacy v2 web-app backups.
 - **Automatic updates** — the app checks `version.json` on GitHub and, for
   mandatory releases, blocks normal use until the verified signed update
-  is installed through Android's official installer (see below).
+  is installed through Android's official installer (see below). A
+  battery-safe 6-hour WorkManager check posts one Android system
+  notification per new release when notification permission is granted.
 - **Mobile UI** — Home · Map · Saved · Export (+ Settings/About),
   English-default on fresh installs with an instant বাংলা/English toggle,
   System-default theme (follows the
@@ -79,7 +83,7 @@ does Stage 2 publish — via `scripts/publish-approved-release.ps1`, a semver
 tag, and GitHub Actions (tests + lint first, APK signed with the stable
 production key, and only after the GitHub Release asset exists does the
 workflow update [`version.json`](version.json) on `main` using
-[`release-policy.json`](release-policy.json) (v3.3.0 is optional:
+[`release-policy.json`](release-policy.json) (v3.3.1 is optional:
   `forceUpdate: false`, `minimumSupportedVersionCode: 12`; future mandatory
 releases change that policy deliberately).
 

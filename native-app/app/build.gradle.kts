@@ -48,25 +48,27 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.0 (Plusweb Location): keyless Esri raster Street,
-        // Satellite Hybrid, and Dark Street; indoor Wi-Fi guidance and
-        // Satellite Roof View; offline distance/Nearest sort; Customer/PPPoE
-        // ID, Floor/Flat, and TJ Box fields; Room schema v3; private WebP
-        // gate/pole photos; and PDF/CSV/KML export.
+        // Version 3.3.1 (Plusweb Location): PPPoE-first workflow (Customer ID
+        // required, name optional); high-zoom map fix (OSM Street default
+        // maxzoom 19, Esri clamped to 16/18/15); background update notifications
+        // via WorkManager + POST_NOTIFICATIONS permission. Keyless Esri raster
+        // Street/Satellite/Dark; indoor Wi-Fi guidance; offline distance/
+        // Nearest sort; Customer/PPPoE ID, Floor/Flat, TJ Box fields; Room
+        // schema v3; private WebP gate/pole photos; PDF/CSV/KML export.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
         // 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8,
-        // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0.
+        // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 15
-        versionName = "3.3.0"
+        versionCode = 16
+        versionName = "3.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))
@@ -138,6 +140,10 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        disable += "GradleDependency"
+    }
 }
 
 dependencies {
@@ -184,6 +190,7 @@ dependencies {
     implementation("com.google.maps.android:maps-compose:6.1.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.xerial:sqlite-jdbc:3.45.3.0")

@@ -4,8 +4,14 @@ All notable changes to Plusweb Location are recorded here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions use
 the Android `versionName` in `native-app/app/build.gradle.kts`
 (`versionCode`s increase monotonically: 1 = v2 web app, 2 = v3.0.0,
-3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0 (ISP field power pack)). The native app in `native-app/` is the product;
+3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0 (ISP field power pack), 16 = v3.3.1 (PPPoE-first workflow, high-zoom map fix, background update notifications)). The native app in `native-app/` is the product;
 the root web app below is the legacy v2 reference line.
+
+## [3.3.1] — 2026-12-17
+
+- Made **PPPoE / Customer ID** the primary required field in capture and edit forms; **Customer Name** is now optional. Added `primaryLabel`/`secondaryLabel` display hierarchy across CustomerCard, CustomerDetailSheet, MapScreen markers/search, and all exporters (CSV, PDF, KML) — PPPoE ID shown prominently at top, name as secondary. Duplicate detection now matches primarily on `customerCode` (case-insensitive), falling back to name for legacy records.
+- **Fixed high-zoom "Map data not yet available" gray tiles in Bangladesh**: Default Street layer now uses OpenStreetMap Standard (`maxzoom: 19`) with Esri Street as secondary clamped to `maxzoom: 16`. Satellite Hybrid: Esri Imagery `maxzoom: 18`, roads/labels `maxzoom: 16`. Dark Street: both sources `maxzoom: 15`. MapLibre over-zooms cleanly without fetching Esri watermark tiles.
+- Added **background update notifications** via WorkManager (6-hour periodic check, network-constrained) with `POST_NOTIFICATIONS` permission (Android 13+). Creates high-importance channel `plusweb_updates`, requests notification permission once on first launch, posts one notification per optional/mandatory release with tap-to-open update sheet, and deduplicates via `lastNotifiedVersionCode` in prefs. Settings shows permission status and an enable action.
 
 ## [3.3.0] — 2026-12-17
 

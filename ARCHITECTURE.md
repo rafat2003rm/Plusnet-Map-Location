@@ -127,9 +127,44 @@ column/query reference.
   with one placemark per filtered customer. Coordinates use KML's
   longitude/latitude/altitude order and include name, phone, PPPoE ID,
   floor/flat, TJ box, accuracy, and address metadata.
-- **Release policy:** v3.3.0 remains optional with
+- **Release policy:** v3.3.1 remains optional with
   `forceUpdate=false` and `minimumSupportedVersionCode=12`. The release
-  workflow embeds the real bulleted v3.3.0 changelog in `version.json`.
+  workflow embeds the real bulleted v3.3.1 changelog in `version.json`.
+
+## v3.3.1 additions (PPPoE-first workflow, high-zoom map fix, background update notifications, versionCode 16)
+
+- **PPPoE-first ISP workflow:** `customerCode` (PPPoE / Customer ID) is now the
+  primary required field in capture and edit forms; `name` (Customer Name) is
+  optional. `Validation.validateName` allows empty string; `validateCustomerCode`
+  (now `validateRequiredCustomerCode`) enforces non-empty, trimmed, ≤60 chars.
+  `CustomerLocationEntity` gains `primaryLabel`/`secondaryLabel` helpers:
+  `primaryLabel` = `customerCode` when present, else `name` (or "Unnamed");
+  `secondaryLabel` = `name` when `customerCode` is primary. Applied across
+  `CustomerCard`, `CustomerDetailSheet`, `CustomerFormSheet` (field reorder:
+  customerCode first, name second), `CaptureNameSheet`, `MapMarkers` (GeoJSON
+  includes `customerCode`), `MapSearchBar` (suggestions use labels), and all
+  exporters (`CsvExporter`, `PdfExporter`, `KmlExporter`). Duplicate detection
+  (`Validation.findDuplicate`, `CustomerRepository.findDuplicate`) matches
+  primarily on `customerCode` (case-insensitive), falls back to `name` for
+  legacy records without `customerCode`.
+- **High-zoom map fix for Bangladesh:** `RasterMapConfig` new constants:
+  `OSM_MAX_ZOOM=19`, `ESRI_STREET_MAX_ZOOM=16`, `ESRI_REFERENCE_MAX_ZOOM=16`,
+  `ESRI_SATELLITE_MAX_ZOOM=18`, `ESRI_DARK_MAX_ZOOM=15`. Default **Street**
+  layer = OSM Standard (primary, maxzoom 19) + Esri Street (secondary,
+  clamped 16). **Satellite Hybrid** = Esri Imagery (18) + roads/labels (16).
+  **Dark Street** = Esri Dark Base/Reference (15). MapLibre over-zooms the
+  last sharp tile cleanly through z22 without ever requesting Esri z17+ tiles
+  that return "Map data not yet available" watermarks. Tests assert exact
+  `maxzoom` ceilings.
+- **Background update notifications:** Added `POST_NOTIFICATIONS` permission
+  (Android 13+). `UpdateNotificationManager` creates high-importance channel
+  `plusweb_updates`, posts notification on optional/mandatory update with
+  tap-to-open `MainActivity` (EXTRA_OPEN_UPDATE). `UpdateCheckWorker`
+  (WorkManager, 6-hour periodic, `NetworkType.CONNECTED` constraint,
+  `ExistingPeriodicWorkPolicy.KEEP`) runs `UpdateRepository.fetchLatest`,
+  checks `lastNotifiedVersionCode` in `update_prefs` for deduplication.
+  `UpdateViewModel` reads `lastNotifiedVersionCode` on init. Settings shows
+  permission status and "Enable update notifications" action row.
 
 ## v3.2.7 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
 

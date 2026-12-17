@@ -10,7 +10,7 @@ import org.junit.Test
 
 class ValidationTest {
 
-    private fun entity(id: String, name: String, lat: Double, lng: Double) =
+    private fun entity(id: String, name: String, lat: Double, lng: Double, customerCode: String = "") =
         CustomerLocationEntity(
             id = id,
             name = name,
@@ -18,6 +18,7 @@ class ValidationTest {
             longitude = lng,
             accuracyMeters = 10f,
             gpsSource = "gps",
+            customerCode = customerCode,
             createdAt = 1_000L,
             updatedAt = 1_000L,
         )
@@ -39,26 +40,47 @@ class ValidationTest {
     }
 
     @Test
-    fun `name validation trims collapses and requires`() {
+    fun `name validation trims collapses and allows empty`() {
         assertEquals("Rahim Traders", Validation.validateName("  Rahim   Traders  "))
         assertEquals("রহিম ট্রেডার্স", Validation.validateName("রহিম ট্রেডার্স"))
-        assertThrowsIllegal { Validation.validateName("   ") }
+        assertEquals("", Validation.validateName("   "))
+        assertEquals("", Validation.validateName(""))
         assertThrowsIllegal { Validation.validateName("x".repeat(121)) }
     }
 
     @Test
-    fun `duplicate needs same coordinates and same name ignoring case`() {
-        val records = listOf(entity("1", "Rahim Traders", 23.810332, 90.412518))
-        assertNotNull(
-            Validation.findDuplicate(records, "rahim   traders", 23.8103324, 90.4125184),
+    fun `customerCode validation requires non-empty and max 60 chars`() {
+        assertEquals("rafat_net", Validation.validateCustomerCode("  rafat_net  "))
+        assertEquals("ISP-1042", Validation.validateCustomerCode("ISP-1042"))
+        assertThrowsIllegal { Validation.validateCustomerCode("   ") }
+        assertThrowsIllegal { Validation.validateCustomerCode("") }
+        assertThrowsIllegal { Validation.validateCustomerCode("x".repeat(61)) }
+    }
+
+    @Test
+    fun `duplicate matches on customerCode when present, falls back to name`() {
+        val records = listOf(
+            entity("1", "Rahim Traders", 23.810332, 90.412518).copy(customerCode = "rafat_net"),
+            entity("2", "Other Shop", 23.810332, 90.412518).copy(customerCode = "other_code"),
+            entity("3", "Rahim Traders", 23.810332, 90.412518),
         )
-        // Same place, genuinely different name: allowed (v2 rule).
-        assertNull(Validation.findDuplicate(records, "Other Shop", 23.810332, 90.412518))
-        // Same name, different place: allowed.
-        assertNull(Validation.findDuplicate(records, "Rahim Traders", 24.0, 91.0))
+        // Match on customerCode (case-insensitive)
+        assertNotNull(
+            Validation.findDuplicate(records, "Any Name", 23.8103324, 90.4125184, customerCode = "RAFAT_NET"),
+        )
+        // No customerCode provided, falls back to name match
+        assertNotNull(
+            Validation.findDuplicate(records, "rahim   traders", 23.8103324, 90.4125184, customerCode = ""),
+        )
+        // Different customerCode, no match even with same coords
+        assertNull(Validation.findDuplicate(records, "Any Name", 23.810332, 90.412518, customerCode = "different_code"))
+        // Different name, no customerCode provided, no match
+        assertNull(Validation.findDuplicate(records, "Other Shop", 23.810332, 90.412518, customerCode = ""))
+        // Different place, no match
+        assertNull(Validation.findDuplicate(records, "Rahim Traders", 24.0, 91.0, customerCode = ""))
         // Excluding self (edit flow) never matches itself.
         assertNull(
-            Validation.findDuplicate(records, "Rahim Traders", 23.810332, 90.412518, excludeId = "1"),
+            Validation.findDuplicate(records, "Rahim Traders", 23.810332, 90.412518, customerCode = "rafat_net", excludeId = "1"),
         )
     }
 

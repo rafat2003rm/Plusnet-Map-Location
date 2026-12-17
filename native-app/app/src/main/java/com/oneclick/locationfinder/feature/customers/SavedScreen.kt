@@ -322,8 +322,8 @@ fun SavedScreen(
             onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
             onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
             onDismiss = { editingCustomer = null },
-            checkDuplicate = { name ->
-                viewModel.findDuplicate(name, customer.latitude, customer.longitude, customer.id) != null
+            checkDuplicate = { name, customerCode ->
+                viewModel.findDuplicate(name, customer.latitude, customer.longitude, customerCode, customer.id) != null
             },
             onConfirm = {
                     name, notes, category, address, phone, customerCode, floorFlat, boxInfo, photoPath ->

@@ -150,6 +150,7 @@ internal fun installMapStyleLayers(style: Style): MapStyleSources {
 internal fun customerFeature(c: CustomerLocationEntity): Feature =
     Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(c.longitude, c.latitude)).apply {
         addStringProperty("id", c.id)
+        addStringProperty("customerCode", c.customerCode)
     }
 
 /** Nearest saved marker within touch distance of a map tap, or null. */

@@ -101,3 +101,12 @@ object UpdatePolicy {
     fun isOptionalSkipped(manifest: UpdateManifest, skippedVersionCode: Int): Boolean =
         skippedVersionCode == manifest.latestVersionCode
 }
+
+object UpdateNotificationPolicy {
+    const val PREFS_NAME = "update_prefs"
+    const val KEY_LAST_NOTIFIED_VERSION_CODE = "last_notified_version_code"
+    const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+
+    fun shouldNotify(latestVersionCode: Int, lastNotifiedVersionCode: Int): Boolean =
+        latestVersionCode > lastNotifiedVersionCode
+}

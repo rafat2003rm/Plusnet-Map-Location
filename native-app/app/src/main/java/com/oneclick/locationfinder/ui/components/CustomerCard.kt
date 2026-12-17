@@ -108,6 +108,8 @@ fun CustomerCard(
             if (customer.category.isNotBlank()) add(customer.category)
         }.joinToString(" · ")
     }
+    val primaryLabel = customer.primaryLabel
+    val secondaryLabel = customer.secondaryLabel
 
     Card(
         modifier = modifier
@@ -154,12 +156,22 @@ fun CustomerCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isDraft) strings.unnamedLocation else customer.name,
+                        text = if (isDraft) strings.unnamedLocation else primaryLabel,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (secondaryLabel.isNotBlank() && !compact) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = secondaryLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = coords,

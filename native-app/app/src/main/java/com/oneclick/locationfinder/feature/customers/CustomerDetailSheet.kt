@@ -104,12 +104,14 @@ fun CustomerDetailSheet(
     val scope = rememberCoroutineScope()
     var photoPath by remember(customer.photoPath) { mutableStateOf(customer.photoPath) }
 
-    val coords = remember(customer.latitude, customer.longitude) {
+            val coords = remember(customer.latitude, customer.longitude) {
         Format.coordinatePair(customer.latitude, customer.longitude)
     }
     val accuracy = remember(customer.accuracyMeters) { Format.accuracyUi(customer.accuracyMeters) }
     val savedAt = remember(customer.createdAt, locale) { Format.dateTime(customer.createdAt, locale) }
     val sourceLabel = remember(customer.gpsSource, strings) { strings.gpsSourceLabel(customer.gpsSource) }
+    val primaryLabel = customer.primaryLabel
+    val secondaryLabel = customer.secondaryLabel
 
     // Long-press-to-copy plumbing (v3.2.4): every metadata row copies its clean
     // value to the clipboard with a haptic tick + bilingual confirmation toast.
@@ -167,12 +169,22 @@ fun CustomerDetailSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isDraft) strings.unnamedLocation else customer.name,
+                        text = if (isDraft) strings.unnamedLocation else primaryLabel,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (secondaryLabel.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = secondaryLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = strings.detailsTitle,
@@ -223,6 +235,15 @@ fun CustomerDetailSheet(
                     value = nameValue,
                     onLongPress = { copyField(strings.customerNameLabel, nameValue) },
                 )
+                if (customer.customerCode.isNotBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MetadataRow(
+                        icon = Icons.Filled.Info,
+                        label = strings.customerCodeOptional,
+                        value = customer.customerCode,
+                        onLongPress = { copyField(strings.customerCodeOptional, customer.customerCode) },
+                    )
+                }
                 if (customer.phone.isNotBlank()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MetadataRow(

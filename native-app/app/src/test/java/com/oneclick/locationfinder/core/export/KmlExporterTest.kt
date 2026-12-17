@@ -20,6 +20,7 @@ class KmlExporterTest {
         address = "Mirpur <center>, Dhaka",
         latitude = 23.810332,
         longitude = 90.412518,
+        secondaryName = "Rahim Traders",
     )
 
     @Test
@@ -46,6 +47,7 @@ class KmlExporterTest {
             val element = data.item(index) as Element
             element.getAttribute("name") to element.getElementsByTagName("value").item(0).textContent
         }
+        assertEquals("Rahim Traders", values["Customer Name"])
         assertEquals("+88017123456", values["Phone"])
         assertEquals("rafat_net", values["PPPoE ID"])
         assertEquals("2nd Floor, Left Window", values["Floor / Flat"])

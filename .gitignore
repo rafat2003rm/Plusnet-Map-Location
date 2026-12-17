@@ -48,6 +48,7 @@ logs/
 npm-debug.log*
 
 # Editor / OS
+.kilo/
 .vscode/*
 !.vscode/extensions.json
 .idea/

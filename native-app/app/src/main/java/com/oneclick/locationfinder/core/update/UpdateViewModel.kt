@@ -39,6 +39,8 @@ data class UpdateUiState(
     val verifiedApk: File? = null,
     /** VersionCode of an optional update the user chose to skip this time. */
     val skippedOptionalVersionCode: Int = -1,
+    /** VersionCode of the last update notification shown (for deduplication). */
+    val lastNotifiedVersionCode: Int = -1,
     /** Epoch ms of the last successful manifest fetch (0 = never checked successfully). */
     val lastCheckedAtMs: Long = 0L,
 ) {
@@ -95,9 +97,14 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         // it off the main thread, never during ViewModel construction.
         viewModelScope.launch(Dispatchers.IO) {
             val skipped = updatePrefs.getInt(KEY_SKIPPED_OPTIONAL_VERSION_CODE, -1)
+            val lastNotified = updatePrefs.getInt(KEY_LAST_NOTIFIED_VERSION_CODE, -1)
             val lastChecked = repository.lastFetchedAtMs()
             _state.update {
-                it.copy(skippedOptionalVersionCode = skipped, lastCheckedAtMs = lastChecked)
+                it.copy(
+                    skippedOptionalVersionCode = skipped,
+                    lastNotifiedVersionCode = lastNotified,
+                    lastCheckedAtMs = lastChecked
+                )
             }
         }
     }
@@ -337,5 +344,6 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val KEY_SKIPPED_OPTIONAL_VERSION_CODE = "skipped_optional_version_code"
+        private const val KEY_LAST_NOTIFIED_VERSION_CODE = "last_notified_version_code"
     }
 }

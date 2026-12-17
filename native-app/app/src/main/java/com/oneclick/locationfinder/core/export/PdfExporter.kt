@@ -125,9 +125,9 @@ class PdfExporter {
         val rowLayouts: List<RowLayout> = records.mapIndexed { index, record ->
             val texts = listOf(
                 (index + 1).toString(),
-                record.name.ifBlank { "—" },
+                record.primaryLabel.ifBlank { "—" },
+                record.secondaryLabel.ifBlank { "—" },
                 record.phone.ifBlank { "—" },
-                record.customerCode.ifBlank { "—" },
                 record.floorFlat.ifBlank { "—" },
                 record.boxInfo.ifBlank { "—" },
                 Format.coordinate(record.latitude),

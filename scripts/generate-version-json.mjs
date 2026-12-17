@@ -96,6 +96,21 @@ function readJson(path, label) {
   }
 }
 
+function readText(path, label) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (e) {
+    fail(`cannot read ${label} ${path}: ${e.message}`);
+  }
+}
+
+function currentVersionFromGradle(root) {
+  const gradlePath = resolve(root, 'native-app/app/build.gradle.kts');
+  const match = readText(gradlePath, 'Android version file').match(/versionName\s*=\s*"([^"]+)"/);
+  if (!match) fail(`could not read versionName from ${gradlePath}`);
+  return match[1];
+}
+
 function loadPolicy(policyPath) {
   const policy = readJson(policyPath, 'release policy');
   if (typeof policy.forceUpdate !== 'boolean') {
@@ -128,6 +143,22 @@ function extractChangelogSection(version, changelogPath) {
 function main() {
   const args = process.argv.slice(2);
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+  if (args.includes('--check-policy')) {
+    const policyPath = resolve(flag(args, '--policy') ?? resolve(root, 'release-policy.json'));
+    const policy = loadPolicy(policyPath);
+    const version = flag(args, '--version') ?? currentVersionFromGradle(root);
+    const changelogPath = resolve(flag(args, '--changelog') ?? resolve(root, 'CHANGELOG.md'));
+    const section = extractChangelogSection(version, changelogPath);
+    if (!section) fail(`CHANGELOG.md has no "## [${version}]" section`);
+    if (!/^- /m.test(section)) fail(`CHANGELOG.md section for ${version} has no bulleted release notes`);
+    console.log(
+      `release policy OK: forceUpdate=${policy.forceUpdate}, ` +
+      `minimumSupportedVersionCode=${policy.minimumSupportedVersionCode}; ` +
+      `CHANGELOG.md ${version} has bulleted release notes`,
+    );
+    return;
+  }
 
   if (args.includes('--check')) {
     const checkPath = resolve(flag(args, '--check') ?? resolve(root, 'version.json'));

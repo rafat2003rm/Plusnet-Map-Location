@@ -490,8 +490,8 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     },
                     onSavePhoto = { uri -> viewModel.saveCustomerPhoto(draft.id, uri) },
                     onPhotoRemoved = { viewModel.removeCustomerPhoto(draft.id) },
-                    checkDuplicate = { name ->
-                        viewModel.findDuplicate(name, draft.latitude, draft.longitude, draft.id) != null
+                    checkDuplicate = { name, customerCode ->
+                        viewModel.findDuplicate(name, draft.latitude, draft.longitude, customerCode, draft.id) != null
                     },
                     onSave = {
                             name, notes, category, phone, customerCode, floorFlat, boxInfo, photoPath ->

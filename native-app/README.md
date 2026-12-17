@@ -1,10 +1,10 @@
-# Plusweb Location v3.3.0 — native Android
+# Plusweb Location v3.3.1 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
 one-tap customer GPS capture. No WebView, backend or accounts — everything
 lives in the on-device Room database and GPS/export work fully offline.
-The default embedded map uses keyless Esri raster Street/Satellite/Dark
-layers with an OpenStreetMap Street fallback.
+The default embedded map uses keyless OpenStreetMap Street plus Esri
+Street/Satellite/Dark layers with explicit high-zoom limits.
 An optional native Google Maps Compose engine can be enabled with a
 build-time key supplied outside Git; no key is required for normal builds.
 
@@ -27,13 +27,13 @@ over HTTPS; mandatory releases gate normal use until the verified signed
 update is installed via Android's official installer. Public releases are
 built by `../.github/workflows/release-apk.yml` from semver tags.
 
-v3.3.0 (versionCode 15) adds the ISP field power pack: keyless Esri raster
-maps with explicit over-zoom limits, indoor Wi-Fi guidance and automatic
-Satellite Roof View, offline distance badges/Nearest sorting, Room schema v3
-with Customer/PPPoE ID + Floor/Flat + TJ Box fields, private WebP gate/pole
-photos, and one-tap KML export. It ships with `forceUpdate=false` and
-`minimumSupportedVersionCode=12`; the same permanent production signer
-upgrades v3.2.8 in place and the v2→v3 Room migration is lossless.
+v3.3.1 (versionCode 16) makes PPPoE / Customer ID the required primary field
+while customer name becomes optional, fixes high-zoom Bangladesh map tiles
+with OSM Street at z19 and clamped Esri overlays, and adds 6-hour
+WorkManager update checks with Android 13+ system notifications. It ships
+with `forceUpdate=false` and `minimumSupportedVersionCode=12`; Room schema v3
+and the permanent production signer remain unchanged, so records and photos
+upgrade in place.
 
 ## Build (this PC)
 

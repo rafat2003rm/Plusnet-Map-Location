@@ -9,14 +9,14 @@ import org.junit.Test
 class RasterMapConfigTest {
 
     @Test
-    fun `street uses Esri over an OpenStreetMap fallback`() {
+    fun `street uses OpenStreetMap over an Esri fallback`() {
         val json = RasterMapConfig.streetStyleJson()
         assertTrue(json.contains(RasterMapConfig.ESRI_STREET_TILE_URL))
         assertTrue(json.contains(RasterMapConfig.OSM_STREET_TILE_URL))
+        assertTrue(json.contains("osm-street"))
         assertTrue(json.contains("esri-street"))
-        assertTrue(json.contains("osm-fallback"))
         val layers = layersJson(json)
-        assertTrue(layers.indexOf("osm-fallback") < layers.indexOf("esri-street"))
+        assertTrue(layers.indexOf("osm-street") < layers.indexOf("esri-street"))
         assertTrue(json.contains("tileSize\":256"))
         assertTrue(json.contains(RasterMapConfig.GLYPHS_URL))
         assertFalse(json.contains("cartocdn", ignoreCase = true))
@@ -51,7 +51,7 @@ class RasterMapConfigTest {
     }
 
     @Test
-    fun `every raster source declares explicit overzoom limits`() {
+    fun `every raster source declares exact overzoom limits`() {
         val sourceGroups = listOf(
             RasterMapConfig.streetSources(),
             RasterMapConfig.satelliteSources(),
@@ -61,17 +61,20 @@ class RasterMapConfigTest {
         sourceGroups.forEach { sources ->
             sources.forEach { source ->
                 assertEquals(0, source.minZoom)
-                assertTrue(source.maxZoom in 16..19)
+                assertTrue(source.maxZoom in 15..19)
             }
         }
-        assertEquals(18, RasterMapConfig.streetSources().first { it.id == "esri-street" }.maxZoom)
-        assertEquals(19, RasterMapConfig.streetSources().first { it.id == "osm-fallback" }.maxZoom)
-        assertTrue(RasterMapConfig.satelliteSources().all { it.maxZoom == 18 })
-        assertTrue(RasterMapConfig.darkSources().all { it.maxZoom == 16 })
-        assertTrue(RasterMapConfig.streetStyleJson().contains("\"maxzoom\":18"))
+        assertEquals(19, RasterMapConfig.streetSources().first { it.id == "osm-street" }.maxZoom)
+        assertEquals(16, RasterMapConfig.streetSources().first { it.id == "esri-street" }.maxZoom)
+        assertEquals(18, RasterMapConfig.satelliteSources().first { it.id == "esri-imagery" }.maxZoom)
+        assertEquals(16, RasterMapConfig.satelliteSources().first { it.id == "esri-roads" }.maxZoom)
+        assertEquals(16, RasterMapConfig.satelliteSources().first { it.id == "esri-labels" }.maxZoom)
+        assertTrue(RasterMapConfig.darkSources().all { it.maxZoom == 15 })
+        assertTrue(RasterMapConfig.streetStyleJson().contains("\"maxzoom\":16"))
         assertTrue(RasterMapConfig.streetStyleJson().contains("\"maxzoom\":19"))
         assertTrue(RasterMapConfig.satelliteStyleJson().contains("\"maxzoom\":18"))
-        assertTrue(RasterMapConfig.darkStyleJson().contains("\"maxzoom\":16"))
+        assertTrue(RasterMapConfig.satelliteStyleJson().contains("\"maxzoom\":16"))
+        assertTrue(RasterMapConfig.darkStyleJson().contains("\"maxzoom\":15"))
     }
 
     @Test

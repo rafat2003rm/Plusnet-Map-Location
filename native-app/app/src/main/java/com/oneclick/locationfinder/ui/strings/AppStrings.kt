@@ -72,8 +72,10 @@ data class AppStrings(
     val photoGallery: String,
     val photoRemove: String,
     val photoDescription: String,
-    val customerCodeOptional: String,
+    val customerCodeLabel: String,
     val customerCodeHint: String,
+    val customerCodeRequiredError: String,
+    val customerCodeOptional: String,
     val floorFlatOptional: String,
     val floorFlatHint: String,
     val boxInfoOptional: String,
@@ -260,6 +262,11 @@ data class AppStrings(
     val rangeAllLabel: String,
     val rangeTodayLabel: String,
     val rangeWeekLabel: String,
+    val notificationChannelName: String,
+    val notificationChannelDesc: String,
+    val enableUpdateNotifications: String,
+    val updateNotificationsEnabled: String,
+    val updateNotificationsDenied: String,
 ) {
     fun message(key: MessageKey): String = when (key) {
         MessageKey.DRAFT_SAVED -> msgDraftSaved
@@ -273,6 +280,12 @@ data class AppStrings(
         MessageKey.ERROR_GENERIC -> errorGeneric
         MessageKey.ERROR_INTENT_FAILED -> intentFailed
     }
+
+    fun updateNotificationTitle(versionName: String): String =
+        if (isBangla) "Plusweb Location v$versionName এসেছে" else "Plusweb Location v$versionName Available"
+
+    fun mandatoryUpdateNotificationTitle(): String =
+        if (isBangla) "আপডেট বাধ্যতামূলক" else "Mandatory Update Required"
 
     private val msgDraftSaved get() = if (isBangla) "লোকেশন সংরক্ষিত হয়েছে — এখন নাম লিখুন" else "Location saved — now add the customer name"
     private val msgNameSaved get() = if (isBangla) "কাস্টমার সংরক্ষিত হয়েছে" else "Customer saved"
@@ -343,7 +356,7 @@ private val Bangla = AppStrings(
     addCustomerName = "কাস্টমারের নাম লিখুন",
     unnamedLocation = "নামবিহীন লোকেশন",
     customerNameLabel = "কাস্টমারের নাম",
-    customerNameHint = "যেমন: রহিম ট্রেডার্স",
+    customerNameHint = "যেমন: রহিম ট্রেডার্স (ঐচ্ছিক)",
     nameRequiredError = "কাস্টমারের নাম লিখুন",
     notesOptional = "নোট (ঐচ্ছিক)",
     notesHint = "যেকোনো তথ্য লিখুন…",
@@ -367,8 +380,10 @@ private val Bangla = AppStrings(
     photoGallery = "গ্যালারি থেকে বেছে নিন",
     photoRemove = "ছবি সরান",
     photoDescription = "গেট বা পোলের ছবি",
-    customerCodeOptional = "কাস্টমার / PPPoE ID (ঐচ্ছিক)",
+    customerCodeLabel = "PPPoE / কাস্টমার আইডি",
     customerCodeHint = "যেমন: rafat_net বা ISP-1042",
+    customerCodeRequiredError = "PPPoE / কাস্টমার আইডি আবশ্যক",
+    customerCodeOptional = "কাস্টমার / PPPoE ID (ঐচ্ছিক)",
     floorFlatOptional = "ফ্লোর / ফ্ল্যাট / ল্যান্ডমার্ক (ঐচ্ছিক)",
     floorFlatHint = "যেমন: ২য় তলা, বাঁ পাশের জানালা",
     boxInfoOptional = "TJ বক্স / স্প্লিটার / পোল (ঐচ্ছিক)",
@@ -550,11 +565,16 @@ private val Bangla = AppStrings(
     updateErrorSignatureMigration = "এই আপডেটটি ইনস্টল করা যাচ্ছে না, কারণ এর সাইনিং সার্টিফিকেট আপনার বর্তমান অ্যাপের সঙ্গে মিলছে না। আপনি যদি টেস্ট/ডিবাগ বিল্ড থেকে প্রোডাকশন রিলিজে যাচ্ছেন, তাহলে একবার ম্যানুয়ালি মাইগ্রেট করতে হবে: (১) পুরোনো অ্যাপে সেটিংস থেকে ব্যাকআপ এক্সপোর্ট করুন, (২) টেস্ট অ্যাপটি আনইনস্টল করুন, (৩) প্রোডাকশন APK একবার ইনস্টল করুন, (৪) সেটিংস থেকে ব্যাকআপ ইম্পোর্ট করুন। এর পর থেকে সব আপডেট আগের মতো স্বয়ংক্রিয়ভাবে ইনস্টল হবে।",
     errorGeneric = "কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।",
         intentFailed = "এই কাজটি করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।",
-    pdfHeaders = listOf("SL", "কাস্টমারের নাম", "ফোন নম্বর", "PPPoE ID", "ফ্লোর / ফ্ল্যাট", "TJ বক্স / স্প্লিটার", "অক্ষাংশ", "দ্রাঘিমাংশ", "GPS নির্ভুলতা", "ঠিকানা", "নোট", "তারিখ", "সময়"),
+    pdfHeaders = listOf("SL", "কাস্টমার / PPPoE ID", "কাস্টমারের নাম", "ফোন নম্বর", "ফ্লোর / ফ্ল্যাট", "TJ বক্স / স্প্লিটার", "অক্ষাংশ", "দ্রাঘিমাংশ", "GPS নির্ভুলতা", "ঠিকানা", "নোট", "তারিখ", "সময়"),
     pdfReportTitle = "Plusweb Location — কাস্টমার লোকেশন রিপোর্ট",
     rangeAllLabel = "সব রেকর্ড",
     rangeTodayLabel = "আজকের রেকর্ড",
     rangeWeekLabel = "শেষ ৭ দিনের রেকর্ড",
+    notificationChannelName = "অ্যাপ আপডেট",
+    notificationChannelDesc = "নতুন অ্যাপ সংস্করণ উপলব্ধ হলে বিজ্ঞপ্তি পান",
+    enableUpdateNotifications = "আপডেট বিজ্ঞপ্তি চালু করুন",
+    updateNotificationsEnabled = "আপডেট বিজ্ঞপ্তি চালু আছে",
+    updateNotificationsDenied = "আপডেট বিজ্ঞপ্তি ব্লক করা হয়েছে — সিস্টেম সেটিংস থেকে চালু করুন",
 )
 
 private val English = AppStrings(
@@ -583,7 +603,7 @@ private val English = AppStrings(
     addCustomerName = "Add Customer Name",
     unnamedLocation = "Unnamed location",
     customerNameLabel = "Customer Name",
-    customerNameHint = "e.g. Rahim Traders",
+    customerNameHint = "e.g. Rahim Traders (optional)",
     nameRequiredError = "Please enter the customer name",
     notesOptional = "Notes (optional)",
     notesHint = "Anything worth remembering…",
@@ -607,8 +627,10 @@ private val English = AppStrings(
     photoGallery = "Choose from gallery",
     photoRemove = "Remove photo",
     photoDescription = "Gate or pole photo",
-    customerCodeOptional = "Customer / PPPoE ID (optional)",
+    customerCodeLabel = "PPPoE / Customer ID",
     customerCodeHint = "e.g. rafat_net or ISP-1042",
+    customerCodeRequiredError = "PPPoE / Customer ID is required",
+    customerCodeOptional = "Customer / PPPoE ID (optional)",
     floorFlatOptional = "Floor / Flat / Landmark (optional)",
     floorFlatHint = "e.g. 2nd Floor, Left Window",
     boxInfoOptional = "TJ Box / Splitter / Pole (optional)",
@@ -790,11 +812,16 @@ private val English = AppStrings(
     updateErrorSignatureMigration = "This update can't be installed because its signing certificate doesn't match your current app. If you're switching from a test/debug build to the production release, migrate once manually: (1) in the old app, Settings → Export backup, (2) uninstall the test app, (3) install the production APK once, (4) Settings → Import backup. After that, every update installs in place as normal.",
     errorGeneric = "Something went wrong. Please try again.",
         intentFailed = "We couldn't do that. Please try again.",
-    pdfHeaders = listOf("SL", "Customer Name", "Phone Number", "PPPoE ID", "Floor / Flat", "TJ Box / Splitter", "Latitude", "Longitude", "GPS Accuracy", "Address", "Notes", "Date", "Time"),
+    pdfHeaders = listOf("SL", "Customer / PPPoE ID", "Customer Name", "Phone Number", "Floor / Flat", "TJ Box / Splitter", "Latitude", "Longitude", "GPS Accuracy", "Address", "Notes", "Date", "Time"),
     pdfReportTitle = "Plusweb Location — Customer Location Report",
     rangeAllLabel = "All records",
     rangeTodayLabel = "Today's records",
     rangeWeekLabel = "Last 7 days",
+    notificationChannelName = "App Updates",
+    notificationChannelDesc = "Get notified when a new app version is available",
+    enableUpdateNotifications = "Enable update notifications",
+    updateNotificationsEnabled = "Update notifications enabled",
+    updateNotificationsDenied = "Update notifications blocked — enable in system settings",
 )
 
 fun stringsFor(language: AppLanguage): AppStrings =

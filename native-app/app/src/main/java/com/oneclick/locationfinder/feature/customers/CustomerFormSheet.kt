@@ -76,7 +76,7 @@ fun CustomerFormSheet(
     showRoofSnapPrompt: Boolean = false,
     onRoofSnap: (() -> Unit)? = null,
     onDismiss: () -> Unit,
-    checkDuplicate: suspend (name: String) -> Boolean,
+    checkDuplicate: suspend (name: String, customerCode: String) -> Boolean,
     onConfirm: suspend (
         name: String,
         notes: String,
@@ -103,6 +103,7 @@ fun CustomerFormSheet(
     var photoPath by remember(initialPhotoPath) { mutableStateOf(initialPhotoPath) }
     var phoneError by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
+    var customerCodeError by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -131,8 +132,9 @@ fun CustomerFormSheet(
     }
 
     fun requestSave() {
-        if (name.trim().isEmpty()) {
-            nameError = true
+        val trimmedCustomerCode = customerCode.trim()
+        if (trimmedCustomerCode.isEmpty()) {
+            customerCodeError = true
             return
         }
         // Optional phone: blank is fine; non-blank must pass the same rules
@@ -143,10 +145,10 @@ fun CustomerFormSheet(
             return
         }
         phoneError = false
-        nameError = false
+        customerCodeError = false
         saveError = false
         scope.launch {
-            if (checkDuplicate(name.trim())) {
+            if (checkDuplicate(name.trim(), customerCode.trim())) {
                 showDuplicateDialog = true
             } else {
                 doSave()
@@ -217,6 +219,25 @@ fun CustomerFormSheet(
             }
 
             OutlinedTextField(
+                value = customerCode,
+                onValueChange = { customerCode = it },
+                label = { Text(strings.customerCodeLabel) },
+                placeholder = { Text(strings.customerCodeHint) },
+                singleLine = true,
+                isError = customerCodeError,
+                supportingText = {
+                    if (customerCodeError) {
+                        Text(
+                            strings.customerCodeRequiredError,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
                 value = name,
                 onValueChange = {
                     name = it
@@ -225,15 +246,6 @@ fun CustomerFormSheet(
                 label = { Text(strings.customerNameLabel) },
                 placeholder = { Text(strings.customerNameHint) },
                 singleLine = true,
-                isError = nameError,
-                supportingText = {
-                    if (nameError) {
-                        Text(
-                            strings.nameRequiredError,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
@@ -258,16 +270,6 @@ fun CustomerFormSheet(
                     }
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = customerCode,
-                onValueChange = { customerCode = it },
-                label = { Text(strings.customerCodeOptional) },
-                placeholder = { Text(strings.customerCodeHint) },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))

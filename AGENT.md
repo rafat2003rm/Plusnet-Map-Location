@@ -34,7 +34,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.0 (`versionCode 15`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.1 (`versionCode 16`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -66,7 +66,8 @@ YAML indentation fixed; v3.2.9 tag was pushed but CI failed before
 publishing and is never reused),
 15 = v3.3.0 (keyless Esri raster maps, indoor Wi-Fi/roof-snap precision,
 offline distance/Nearest sort, ISP identity fields + Room v3, private
-WebP gate/pole photos, and one-tap KML export).
+WebP gate/pole photos, and one-tap KML export),
+16 = v3.3.1 (PPPoE-first workflow, high-zoom map fix, background update notifications).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -80,6 +81,7 @@ keyless Esri raster Street/Satellite/Dark sources plus an OpenStreetMap Street
 fallback (no key, no billing), optional Google Maps Compose behind a
 non-committed build-time key, Android `PdfDocument` PDF, hand-rolled CSV
 writer, pure-Kotlin KML/MiniJson serializers, and JUnit 4 JVM tests.
+WorkManager (`androidx.work:work-runtime-ktx:2.9.0`) for background update checks.
 Toolchain: JDK 17, Android SDK 34, Gradle 8.2.1 wrapper, AGP 8.2.1.
 No new dependency without justification (bundle size on low-end phones is a
 feature); the update system deliberately adds **none** (HttpURLConnection +
@@ -410,7 +412,7 @@ exactly `Approve and publish version X.Y.Z`:
 5. Monitor the GitHub Actions `Release APK` run to green; verify the signed
    public APK asset + `SHA256.txt` on the GitHub Release.
 6. The workflow then updates `version.json` on `main` using
-   `release-policy.json` (v3.3.0: `forceUpdate=false`,
+   `release-policy.json` (v3.3.1: `forceUpdate=false`,
    `minimumSupportedVersionCode=12`; future mandatory releases change that
    policy deliberately), with the real APK URL + SHA-256 and the real
    changelog section, and verifies the raw manifest URL. Verify it again
@@ -457,11 +459,13 @@ blocker and stop at the safe point (`RELEASE_GUIDE.md` §One-time signing setup)
   migration, `RELEASE_GUIDE.md` §Signing migration); thereafter same-signer
   upgrades install in place, records intact.
 - **Update policy**: `release-policy.json` is the single source for the
-  live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.3.0 is
+   live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.3.1 is
+
   optional (`false` / `12`), so updates below 12 are skippable; a forced
   release below the minimum still uses the mandatory gate. The v3.2.9 tag
   was pushed but its CI failed before publishing, so it was never reused;
-  v3.2.10 is the clean retry and v3.3.0 is the current ISP field release.
+   v3.2.10 is the clean retry and v3.3.1 is the current ISP field release.
+
   The workflow fails if the generated `version.json` does not match the policy.
 - **Mandatory update**: when the committed policy is `forceUpdate=true`
   and an installed build is below `minimumSupportedVersionCode`, the

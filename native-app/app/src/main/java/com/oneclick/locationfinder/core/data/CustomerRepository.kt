@@ -255,9 +255,10 @@ class CustomerRepository(
         name: String,
         lat: Double,
         lng: Double,
+        customerCode: String = "",
         excludeId: String? = null,
     ): CustomerLocationEntity? =
-        Validation.findDuplicate(dao.getAllOnce(), name, lat, lng, excludeId)
+        Validation.findDuplicate(dao.getAllOnce(), name, lat, lng, customerCode, excludeId)
 
     /**
      * Merge imported records (native v3 backup or legacy v2 backup).
@@ -285,6 +286,7 @@ class CustomerRepository(
                 photoPath = "",
             )
         }
+        sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
         sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
 
         val existing = dao.getAllOnce()

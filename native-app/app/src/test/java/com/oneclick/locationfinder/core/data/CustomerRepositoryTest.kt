@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -169,10 +170,11 @@ class CustomerRepositoryTest {
         elapsedRealtimeNanos = 5_000_000_000L,
     )
 
-    private fun entity(id: String, name: String, lat: Double, lng: Double, createdAt: Long = 1_000L) =
+    private fun entity(id: String, name: String, lat: Double, lng: Double, createdAt: Long = 1_000L, customerCode: String = "") =
         CustomerLocationEntity(
             id = id, name = name, latitude = lat, longitude = lng, accuracyMeters = 10f,
             gpsSource = "gps", isDraft = name.isBlank(), createdAt = createdAt, updatedAt = createdAt,
+            customerCode = customerCode,
         )
 
     @Test
@@ -194,27 +196,28 @@ class CustomerRepositoryTest {
     }
 
     @Test
-    fun `dismissing the name sheet keeps the draft - blank name cannot complete it`() = runBlocking {
+    fun `blank name is allowed but blank customerCode is rejected`() = runBlocking {
         val dao = FakeDao()
         val repo = CustomerRepository(dao)
         val draft = repo.createDraft(fix(), nowMillis = 5_000L)
 
+        // Blank customerCode should be rejected
         try {
-            repo.completeDraft(draft.id, "   ", "", "")
-            fail("blank name must be rejected")
+            repo.completeDraft(draft.id, "Rahim Traders", "", "", customerCode = "   ")
+            fail("blank customerCode must be rejected")
         } catch (e: IllegalArgumentException) {
-            // expected — draft stays pending below
+            // expected
         }
         val still = dao.rows.single()
         assertTrue(still.isDraft)
         assertEquals("", still.name)
         assertEquals(23.810332, still.latitude, 0.0)
 
-        val named = repo.completeDraft(draft.id, "Rahim Traders", "Visit done", "Shop", nowMillis = 9_000L)
+        // Blank name with valid customerCode should succeed
+        val named = repo.completeDraft(draft.id, "   ", "Visit done", "Shop", customerCode = "rafat_net", nowMillis = 9_000L)
         assertFalse(named.isDraft)
-        assertEquals("Rahim Traders", named.name)
-        assertEquals("Visit done", named.notes)
-        assertEquals("Shop", named.category)
+        assertEquals("", named.name) // blank name allowed
+        assertEquals("rafat_net", named.customerCode)
         assertEquals(9_000L, named.updatedAt)
         // Coordinates untouched by naming.
         assertEquals(23.810332, dao.rows.single().latitude, 0.0)
@@ -237,9 +240,24 @@ class CustomerRepositoryTest {
         val dao = FakeDao()
         val repo = CustomerRepository(dao)
         val draft = repo.createDraft(fix(), nowMillis = 5_000L)
-        repo.completeDraft(draft.id, "Old Name", "", "", nowMillis = 6_000L)
+        repo.completeDraft(
+            draft.id,
+            "Old Name",
+            "",
+            "",
+            nowMillis = 6_000L,
+            customerCode = "rafat_net",
+        )
 
-        val updated = repo.updateDetails(draft.id, "New Name", "notes", "Office", "Dhaka", nowMillis = 7_000L)
+        val updated = repo.updateDetails(
+            draft.id,
+            "New Name",
+            "notes",
+            "Office",
+            "Dhaka",
+            nowMillis = 7_000L,
+            customerCode = "rafat_net",
+        )
         assertEquals("New Name", updated.name)
         assertEquals("Dhaka", updated.address)
         assertEquals(23.810332, updated.latitude, 0.0)
@@ -285,6 +303,77 @@ class CustomerRepositoryTest {
         assertEquals("ISP-1042", updated.customerCode)
         assertEquals("Left Window", updated.floorFlat)
         assertEquals("TJ-22", updated.boxInfo)
+    }
+
+    @Test
+    fun `pppoe only customer save with blank name succeeds`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+
+        val completed = repo.completeDraft(
+            id = draft.id,
+            name = "",
+            notes = "",
+            category = "",
+            customerCode = "rafat_net",
+            nowMillis = 6_000L,
+        )
+
+        assertFalse(completed.isDraft)
+        assertEquals("", completed.name)
+        assertEquals("rafat_net", completed.customerCode)
+        assertEquals(6_000L, completed.updatedAt)
+    }
+
+    @Test
+    fun `duplicate detection matches on customerCode case-insensitive`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+        repo.completeDraft(draft.id, "Existing", "", "", customerCode = "RAFAT_NET", nowMillis = 6_000L)
+
+        // Same customerCode different case should be detected as duplicate
+        val duplicate = repo.findDuplicate("New Name", 23.810332, 90.412518, "rafat_net", excludeId = null)
+        assertNotNull(duplicate)
+        assertEquals("RAFAT_NET", duplicate?.customerCode)
+
+        // Different customerCode should not be duplicate
+        val notDuplicate = repo.findDuplicate("New Name", 23.810332, 90.412518, "OTHER_CODE", excludeId = null)
+        assertNull(notDuplicate)
+    }
+
+    @Test
+    fun `legacy record without customerCode falls back to name matching`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        // Legacy record without customerCode
+        dao.rows += entity("legacy-1", "Legacy Customer", 23.810332, 90.412518, createdAt = 1_000L).copy(customerCode = "")
+
+        // Should match on name+coordinates when no customerCode provided
+        val duplicate = repo.findDuplicate("legacy customer", 23.810332, 90.412518, customerCode = "", excludeId = null)
+        assertNotNull(duplicate)
+        assertEquals("Legacy Customer", duplicate?.name)
+        assertEquals("", duplicate?.customerCode)
+
+        // Different name should not match
+        val notDuplicate = repo.findDuplicate("Other Name", 23.810332, 90.412518, customerCode = "", excludeId = null)
+        assertNull(notDuplicate)
+    }
+
+    @Test
+    fun `updateDetails requires customerCode`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+        repo.completeDraft(draft.id, "Old Name", "", "", customerCode = "OLD_CODE", nowMillis = 6_000L)
+
+        try {
+            repo.updateDetails(draft.id, "New Name", "", "", "Dhaka", customerCode = "   ", nowMillis = 7_000L)
+            fail("blank customerCode must be rejected")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
     }
 
     @Test
@@ -384,7 +473,14 @@ class CustomerRepositoryTest {
         assertEquals(14f, moved.accuracyMeters)
 
         // Once named (finalized), coordinates are immutable forever.
-        repo.completeDraft(draft.id, "Rahim Traders", "", "", nowMillis = 3_000L)
+        repo.completeDraft(
+            draft.id,
+            "Rahim Traders",
+            "",
+            "",
+            nowMillis = 3_000L,
+            customerCode = "rafat_net",
+        )
         assertTrue(!repo.adjustDraftPin(draft.id, 23.9000, 90.5000, nowMillis = 4_000L))
         val finalized = dao.getById(draft.id)!!
         assertEquals(23.8105, finalized.latitude, 0.0)

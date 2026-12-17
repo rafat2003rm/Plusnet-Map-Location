@@ -16,7 +16,7 @@ object Validation {
     const val MAX_CATEGORY_LENGTH = 60
     const val MAX_ADDRESS_LENGTH = 500
     const val MAX_PHONE_LENGTH = 32
-    const val MAX_CUSTOMER_CODE_LENGTH = 64
+    const val MAX_CUSTOMER_CODE_LENGTH = 60
     const val MAX_FLOOR_FLAT_LENGTH = 120
     const val MAX_BOX_INFO_LENGTH = 200
 
@@ -39,11 +39,19 @@ object Validation {
 
     fun validateName(name: String): String {
         val normalized = normalizeName(name)
-        require(normalized.isNotEmpty()) { "Customer name is required." }
         require(normalized.length <= MAX_NAME_LENGTH) {
             "Customer name must be $MAX_NAME_LENGTH characters or fewer."
         }
         return normalized
+    }
+
+    fun validateRequiredCustomerCode(value: String): String {
+        val trimmed = value.trim()
+        require(trimmed.isNotEmpty()) { "PPPoE / Customer ID is required." }
+        require(trimmed.length <= MAX_CUSTOMER_CODE_LENGTH) {
+            "PPPoE / Customer ID must be $MAX_CUSTOMER_CODE_LENGTH characters or fewer."
+        }
+        return trimmed
     }
 
     /** Notes/category/address are optional but length-capped. Returns the trimmed value. */
@@ -54,7 +62,7 @@ object Validation {
     }
 
     fun validateCustomerCode(value: String): String =
-        validateOptional(value, MAX_CUSTOMER_CODE_LENGTH, "Customer code")
+        validateRequiredCustomerCode(value)
 
     fun validateFloorFlat(value: String): String =
         validateOptional(value, MAX_FLOOR_FLAT_LENGTH, "Floor / flat")
@@ -171,23 +179,30 @@ object Validation {
         String.format(Locale.US, "%.6f,%.6f", lat, lng)
 
     /**
-     * Accidental-duplicate guard (same rule as v2): same coordinates at
-     * display precision AND same name ignoring case/whitespace. The same
-     * place under a genuinely different name stays allowed.
+     * Accidental-duplicate guard: primarily match on customerCode (case-insensitive)
+     * when present; fallback to name+coordinates for legacy records without customerCode.
      */
     fun findDuplicate(
         records: List<CustomerLocationEntity>,
         name: String,
         lat: Double,
         lng: Double,
+        customerCode: String = "",
         excludeId: String? = null,
     ): CustomerLocationEntity? {
         val key = coordinateKey(lat, lng)
-        val normalized = normalizeName(name).lowercase(Locale.ROOT)
+        val normalizedName = normalizeName(name).lowercase(Locale.ROOT)
+        val normalizedCode = customerCode.trim().lowercase(Locale.ROOT)
+
         return records.firstOrNull { record ->
             record.id != excludeId &&
-                coordinateKey(record.latitude, record.longitude) == key &&
-                normalizeName(record.name).lowercase(Locale.ROOT) == normalized
+            coordinateKey(record.latitude, record.longitude) == key &&
+            (if (normalizedCode.isNotBlank()) {
+                record.customerCode.trim().lowercase(Locale.ROOT) == normalizedCode
+            } else {
+                record.customerCode.isBlank() &&
+                    normalizeName(record.name).lowercase(Locale.ROOT) == normalizedName
+            })
         }
     }
 }

@@ -14,10 +14,11 @@ data class KmlCustomer(
     val address: String,
     val latitude: Double,
     val longitude: Double,
+    val secondaryName: String = "",
 )
 
 fun CustomerLocationEntity.toKmlCustomer(): KmlCustomer = KmlCustomer(
-    name = name,
+    name = primaryLabel,
     phone = phone,
     customerCode = customerCode,
     floorFlat = floorFlat,
@@ -26,6 +27,7 @@ fun CustomerLocationEntity.toKmlCustomer(): KmlCustomer = KmlCustomer(
     address = address,
     latitude = latitude,
     longitude = longitude,
+    secondaryName = secondaryLabel,
 )
 
 object KmlExporter {
@@ -40,6 +42,9 @@ object KmlExporter {
             append("<name>${escapeXml(customer.name.ifBlank { "Unnamed location" })}</name>")
             append("<description>${escapeXml(description(customer))}</description>")
             append("<ExtendedData>")
+            if (customer.secondaryName.isNotBlank()) {
+                append(dataElement("Customer Name", customer.secondaryName))
+            }
             append(dataElement("Phone", customer.phone))
             append(dataElement("PPPoE ID", customer.customerCode))
             append(dataElement("Floor / Flat", customer.floorFlat))
@@ -67,6 +72,7 @@ object KmlExporter {
         buildKml(customers).toByteArray(StandardCharsets.UTF_8)
 
     private fun description(customer: KmlCustomer): String = buildList {
+        if (customer.secondaryName.isNotBlank()) add("Customer Name: ${customer.secondaryName}")
         add("Phone: ${customer.phone}")
         add("PPPoE ID: ${customer.customerCode}")
         add("Floor / Flat: ${customer.floorFlat}")

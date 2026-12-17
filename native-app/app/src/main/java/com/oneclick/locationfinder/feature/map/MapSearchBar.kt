@@ -245,14 +245,17 @@ internal fun MapSearchOverlay(
                             contentType = { ITEM_TYPE_SUGGESTION },
                         ) { customer ->
                             val subtitle = remember(
-                                customer.latitude, customer.longitude, customer.address, customer.phone,
+                                customer.latitude, customer.longitude, customer.address, customer.phone, customer.customerCode,
                             ) {
                                 when {
                                     customer.phone.isNotBlank() -> customer.phone
                                     customer.address.isNotBlank() -> customer.address
+                                    customer.customerCode.isNotBlank() -> customer.customerCode
                                     else -> Format.coordinatePair(customer.latitude, customer.longitude)
                                 }
                             }
+                            val primaryLabel = customer.primaryLabel
+                            val secondaryLabel = customer.secondaryLabel
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -263,18 +266,28 @@ internal fun MapSearchOverlay(
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        text = customer.name.ifBlank { strings.unnamedLocation },
+                                        text = primaryLabel.ifBlank { strings.unnamedLocation },
                                         style = MaterialTheme.typography.titleSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    if (secondaryLabel.isNotBlank()) {
+                                        Text(
+                                            text = secondaryLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 if (customer.phone.isNotBlank()) {
                                     Icon(

@@ -7,7 +7,7 @@
 # secrets — never committed), verifies signature/package/checksum,
 # publishes a GitHub Release with the APK + SHA256.txt, and only then
 # updates version.json on main from release-policy.json
-# (v3.2.10: forceUpdate=false, minimumSupportedVersionCode=12). Any failed
+# (v3.3.1: forceUpdate=false, minimumSupportedVersionCode=12). Any failed
 # mandatory step stops publication.
 #
 # Third-party actions are pinned to immutable commit SHAs (version in

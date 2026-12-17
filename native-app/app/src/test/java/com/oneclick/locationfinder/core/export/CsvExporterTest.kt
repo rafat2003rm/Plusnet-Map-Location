@@ -43,9 +43,9 @@ class CsvExporterTest {
         assertEquals(
             listOf(
                 "SL",
+                "Customer / PPPoE ID",
                 "Customer Name",
                 "Phone Number",
-                "PPPoE ID",
                 "Floor / Flat",
                 "TJ Box / Splitter",
                 "Latitude",
@@ -66,7 +66,7 @@ class CsvExporterTest {
         // A leading '+' would open a spreadsheet formula: must be escaped.
         assertTrue(csv.contains("'+88017123456"))
         val plain = CsvExporter.buildCsv(listOf(record(phone = "01712-345678")))
-        assertTrue(plain.contains("Rahim Traders,01712-345678,,,,"))
+        assertTrue(plain.contains("Rahim Traders,,01712-345678,,,"))
         // No phone -> empty field, column count unchanged.
         val empty = CsvExporter.buildCsv(listOf(record()))
         assertTrue(empty.contains("Rahim Traders,,,,,23.810332"))
@@ -83,7 +83,7 @@ class CsvExporterTest {
                 ),
             ),
         )
-        assertTrue(csv.contains("rafat_net,2nd Floor,\"TJ-14, Port 3\""))
+        assertTrue(csv.contains("rafat_net,Rahim Traders,,2nd Floor,\"TJ-14, Port 3\""))
     }
 
     @Test

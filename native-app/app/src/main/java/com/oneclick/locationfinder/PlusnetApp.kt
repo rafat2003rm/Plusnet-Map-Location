@@ -7,6 +7,9 @@ import com.oneclick.locationfinder.core.location.DefaultLocationProvider
 import com.oneclick.locationfinder.core.location.LocationProvider
 import com.oneclick.locationfinder.core.photo.CustomerPhotoStore
 import com.oneclick.locationfinder.core.preferences.AppPreferences
+import com.oneclick.locationfinder.core.update.UpdateNotificationManager
+import com.oneclick.locationfinder.core.update.UpdateRepository
+import com.oneclick.locationfinder.ui.strings.stringsFor
 
 /**
  * Application-build singletons: Room database (source of truth), repository,
@@ -14,6 +17,14 @@ import com.oneclick.locationfinder.core.preferences.AppPreferences
  * background service — each installation belongs to its device owner.
  */
 class PlusnetApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        // Initialize notification channel and schedule periodic background update check
+        val strings = stringsFor(preferences.language)
+        UpdateNotificationManager(this, strings).createChannel()
+        UpdateRepository.schedulePeriodicUpdateCheck(this)
+    }
 
     val customerPhotoStore: CustomerPhotoStore by lazy { CustomerPhotoStore(this) }
 

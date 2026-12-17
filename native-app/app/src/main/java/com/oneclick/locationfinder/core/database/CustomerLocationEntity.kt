@@ -54,4 +54,12 @@ data class CustomerLocationEntity(
     val photoPath: String = "",
 ) {
     val isNamed: Boolean get() = !isDraft && name.isNotBlank()
+
+    /** Primary display label: PPPoE / Customer ID if present, otherwise name (or "Unnamed" for drafts). */
+    val primaryLabel: String
+        get() = if (customerCode.isNotBlank()) customerCode else name.ifBlank { "Unnamed" }
+
+    /** Secondary display label: name when customerCode is primary, otherwise empty. */
+    val secondaryLabel: String
+        get() = if (customerCode.isNotBlank()) name.ifBlank { "" } else ""
 }

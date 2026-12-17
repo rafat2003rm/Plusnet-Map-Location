@@ -263,5 +263,22 @@ class UpdateRepository(
                 connection.disconnect()
             }
         }
+
+        fun schedulePeriodicUpdateCheck(context: Context) {
+            val constraints = androidx.work.Constraints.Builder()
+                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                .build()
+            val request = androidx.work.PeriodicWorkRequestBuilder<UpdateCheckWorker>(
+                UpdateCheckWorker.INTERVAL_HOURS,
+                java.util.concurrent.TimeUnit.HOURS,
+            )
+                .setConstraints(constraints)
+                .build()
+            androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UpdateCheckWorker.WORK_NAME,
+                androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                request,
+            )
+        }
     }
 }

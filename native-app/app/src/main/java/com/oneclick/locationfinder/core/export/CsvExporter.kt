@@ -23,9 +23,9 @@ object CsvExporter {
 
     val HEADERS: List<String> = listOf(
         "SL",
+        "Customer / PPPoE ID",
         "Customer Name",
         "Phone Number",
-        "PPPoE ID",
         "Floor / Flat",
         "TJ Box / Splitter",
         "Latitude",
@@ -71,9 +71,9 @@ object CsvExporter {
 
     private fun rowForRecord(record: CustomerLocationEntity, serial: Int): List<String> = listOf(
         serial.toString(),
-        escapeText(record.name),
+        escapeText(record.primaryLabel),
+        escapeText(record.secondaryLabel),
         escapeText(record.phone),
-        escapeText(record.customerCode),
         escapeText(record.floorFlat),
         escapeText(record.boxInfo),
         escapeField(Format.coordinate(record.latitude)),

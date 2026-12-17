@@ -562,8 +562,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun countInRange(fromMillis: Long, toMillis: Long): Int =
         repository.countInRange(fromMillis, toMillis)
 
-    suspend fun findDuplicate(name: String, lat: Double, lng: Double, excludeId: String?): CustomerLocationEntity? =
-        repository.findDuplicate(name, lat, lng, excludeId)
+    suspend fun findDuplicate(name: String, lat: Double, lng: Double, customerCode: String = "", excludeId: String?): CustomerLocationEntity? =
+        repository.findDuplicate(name, lat, lng, customerCode, excludeId)
 
     /** Callers run this on an IO dispatcher (PBKDF2 is intentionally slow). */
     suspend fun buildBackupJsonAsync(password: String?): String {

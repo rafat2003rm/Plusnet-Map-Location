@@ -18,6 +18,7 @@
          Android 8+ the user must also allow installs from this app in
          system Settings; installs are never silent. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package visibility for external navigation via geo intents
          (Android 11+): lets the system chooser offer Google Maps,
