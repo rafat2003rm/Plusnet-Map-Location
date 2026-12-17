@@ -30,10 +30,13 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
   crash or a restart can never lose a capture. The Hybrid Precision engine
   uses free Google Play Services fused fixes when available and falls back
   to platform GPS, while C/N0-weighted averaging rejects reflected/multipath
-  signals. The streamlined 3-step capture uses an adaptive 2-tier fast-lock:
-  it locks in ~2–4 s on 2–3 converged sub-7.5 m fixes, and enforces a hard
-  6 s indoor cap that stops the radios and offers a 1-tap Satellite
-  Roof-Snap for weak fixes. Home/Saved/Export run ZERO continuous GPS/GNSS
+  signals. Since v3.3.5 the hardware GNSS radio runs alongside the fused
+  provider for the whole capture, and the satellite gate never blocks a
+  valid fused indoor fix, so a capture indoors locks in ~2–5 s instead of
+  sticking on "Satellites: 0 / 42". The streamlined 3-step capture uses an
+  adaptive 2-tier fast-lock: it locks on 2–3 converged fixes within 10 m and
+  6 m spread, and the manual "use current fix" escape appears after 8 s.
+  Home/Saved/Export run ZERO continuous GPS/GNSS
   (only a throttled last-known fix on resume); the Map tab runs a gentle
   low-power blue-dot listener only while visible, and the optional
   Pre-warm switch (default off) is Map-only.
@@ -45,15 +48,20 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
   field; newest/oldest/nearest sort, date filters, duplicate guard, and
   immutable coordinates remain intact. Offline Haversine badges show the
   distance from the latest foreground fix.
-- **Indoor precision** — a non-blocking Wi-Fi scan-availability hint links
-  to Android scan settings, while weak accuracy/C/N0 automatically offers a
-  one-tap Satellite Roof View crosshair for approximately 1–2 m placement.
+- **Indoor precision** — a non-blocking Wi-Fi hint links to Android scan
+  settings and appears only when Wi-Fi is genuinely switched off (Android's
+  scan-throttle flag is deliberately ignored, because it reads "limited" on
+  virtually every normal phone), while weak accuracy/C/N0 automatically
+  offers a one-tap Satellite Roof View crosshair for approximately 1–2 m
+  placement.
 - **Permanent embedded map** — every saved customer is a marker from the
   same database, with a high-contrast Street / Raster Street / Dark Street /
   Satellite Hybrid layer switcher, native clustering for hundreds of pins,
   "© Esri · © OpenStreetMap contributors" attribution, explicit raster
   `maxzoom` over-zoom without gray high-zoom tiles,
-  offline-degraded list fallback, and one-tap navigation into any installed
+  offline-degraded list fallback, the green my-location FAB (fused-first
+  single-shot lookup that works indoors), hidden osmdroid zoom buttons so
+  nothing overlaps the attribution pill, and one-tap navigation into any installed
   maps app (`geo:` intents). Optional explicit-tap address lookup
   (Nominatim, coordinates only). Home also shows a compact last-7-days
   capture activity chart.

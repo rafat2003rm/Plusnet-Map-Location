@@ -487,29 +487,6 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         var lastUsableFusedNanos: Long? = null
         val captureStartElapsedNanos = SystemClock.elapsedRealtimeNanos()
 
-        fun emitProgress() {
-            onProgress(
-                PrecisionProgress(
-                    bestAccuracyMeters = session.bestGpsFix?.accuracyMeters
-                        ?: session.networkFallbackFix?.accuracyMeters,
-                    satellitesUsed = satellitesUsed,
-                    satellitesVisible = satellitesVisible,
-                    acceptedSamples = session.burstCount,
-                    targetSamples = PrecisionFixAverager.BURST_MIN_SAMPLES,
-                    canUseNow = session.canUseNow,
-                ),
-            )
-        }
-
-        fun maybeEscape() {
-            if (escapeRequested() && session.canUseNow && !deferred.isCompleted) {
-                val fix = session.bestGpsFix
-                if (fix != null) {
-                    deferred.complete(PrecisionOutcome(fix, PrecisionOutcomeKind.SINGLE_GPS))
-                }
-            }
-        }
-
         /**
          * Switches the hardware GNSS radio on for the whole capture (v3.3.5).
          *
@@ -538,7 +515,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
 
         /**
          * Shuts every radio down immediately (also called from [finally] and
-         * the moment a fast-lock lands). Idempotent.
+         * the moment a fast-lock or a manual escape lands). Idempotent.
          */
         fun teardownRadios() {
             if (!radiosTornDown.compareAndSet(false, true)) return
@@ -572,6 +549,30 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             }
         }
 
+        fun emitProgress() {
+            onProgress(
+                PrecisionProgress(
+                    bestAccuracyMeters = session.bestGpsFix?.accuracyMeters
+                        ?: session.networkFallbackFix?.accuracyMeters,
+                    satellitesUsed = satellitesUsed,
+                    satellitesVisible = satellitesVisible,
+                    acceptedSamples = session.burstCount,
+                    targetSamples = PrecisionFixAverager.BURST_MIN_SAMPLES,
+                    canUseNow = session.canUseNow,
+                ),
+            )
+        }
+
+        fun maybeEscape() {
+            if (escapeRequested() && session.canUseNow && !deferred.isCompleted) {
+                val fix = session.bestGpsFix
+                if (fix != null) {
+                    // Radios off immediately, exactly like a fast-lock.
+                    teardownRadios()
+                    deferred.complete(PrecisionOutcome(fix, PrecisionOutcomeKind.SINGLE_GPS))
+                }
+            }
+        }
         fun processLocation(location: Location, source: String): LocationFix? {
             if (!captureActive.get()) return null
             if (source == PrecisionFixAverager.SOURCE_GPS && fusedCandidateSeen.get()) return null

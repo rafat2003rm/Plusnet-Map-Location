@@ -102,9 +102,12 @@ column/query reference.
   OpenStreetMap User-Agent, while the custom attribution pill reads
   `© Esri · © OpenStreetMap contributors` without the native attribution or
   logo peeking below it.
-- **Indoor precision:** capture checks `WifiManager.isWifiEnabled` and the
-  API-30 `isScanThrottleEnabled` contract. A non-blocking inline tip can
-  open Android Wi-Fi/location scanning settings. When the accepted fix is
+- **Indoor precision:** capture checks `WifiManager.isWifiEnabled`; a
+  non-blocking inline tip can open Android Wi-Fi/location scanning settings
+  (since v3.3.5 it is shown only when Wi-Fi is genuinely switched off — the
+  API-30 `isScanThrottleEnabled` flag is deliberately not consulted, because
+  it reads `true` on virtually every normal phone even with Wi-Fi scanning
+  enabled). When the accepted fix is
   weaker than 8 m or C/N0 is below 20 dB-Hz, the naming sheet opens with a
   prominent rooftop card; its action enters Satellite Hybrid crosshair mode
   without changing the user's persisted map preference.
@@ -434,6 +437,41 @@ records untouched and safe).
 - **Map engine:** MapLibre OpenGL and Google Maps Compose are removed. The map is osmdroid 6.1.20 (`org.osmdroid:osmdroid-android`), a pure 2D Canvas engine with 0% idle GPU heat and a built-in persistent SQLite tile cache configured in `PlusnetApp.onCreate()` (80 MB cap / 60 MB trim, 4 threads, 40 queue). Keyless sources use exact axis handling — OSM `{z}/{x}/{y}` (max 19), Esri Street/Imagery/Boundaries/Dark `{z}/{y}/{x}` (max 16/18/16/15) — via pure `OsmdroidTileSources` (unit-tested) and a pure `MarkerClusterer` (count badges below zoom 15.5, individual pins above). The same osmdroid `MapView` serves satellite roof-snap/pin-adjust with a crosshair. Markers are osmdroid `Marker`s that persist across layer switches; `MapView` composes only on the Map tab and detaches (`onPause`/`onDetach`) on exit, restoring persisted camera with zero flicker.
 - **GPS lifecycle:** Home/Saved/Export run zero continuous listeners (one throttled last-known fix on resume ≥60 s for distance badges). The Map tab runs only a `PRIORITY_BALANCED_POWER_ACCURACY` 5 s / 8 m blue-dot listener with no `GnssStatus.Callback`, stopped on tab switch or pause. High-accuracy GNSS + `GnssStatus` run only inside an active capture. `fastGpsPrewarm` defaults off (Map-only, honest copy).
 - **Capture:** adaptive 2-tier fast-lock — Tier-1 locks on 2–3 converged fixes (`<= 7.5 m`, spread `<= 5.0 m`, C/N0-weighted) in ~2–4 s; Tier-2 hard 6 s cap stops radios and finalizes the best fix (`<= 10 m` locks, `> 10 m` opens the naming sheet with a 1-tap Satellite Roof-Snap banner). "Use current fix" escape after 3.5 s when any fix `<= 15 m`. Stale `> 4 s` and `getLastKnownLocation()` rejected. `release-policy.json` remains `{ "forceUpdate": false, "minimumSupportedVersionCode": 12 }`.
+
+## v3.3.5 — indoor capture unblocked, my-location FAB, osmdroid zoom buttons
+
+- **Indoor capture:** the hardware GNSS radio runs for the whole capture
+  (`LocationManager.requestLocationUpdates(GPS_PROVIDER, 500L, 0f, …)`)
+  alongside `FusedLocationProviderClient`, and `usedInFix(i)` is read
+  directly from the `GnssStatus` object (API 24+ standard method). The
+  ≥5-satellite gate in `PrecisionSession` applies **only** to raw
+  `GPS_PROVIDER` fixes (`PrecisionFixAverager.isPlatformGpsFix`), never to a
+  `FusedLocationProvider` fix, so a valid fused indoor fix is no longer
+  blocked at `usedInFix` 0–4. Fused fixes stay eligible up to
+  `FUSED_CLEAN_ACCURACY_METERS` (12 m); a falling satellite count cannot
+  clear a fused burst; and `canFinalizePartial` lets a fused indoor burst be
+  finalized at the 18 s hard cap.
+- **Fast-Lock:** Tier-1 fast-lock ceilings are now ≤10 m accuracy and ≤6 m
+  pairwise spread (2–3 fresh converged Fused/GPS fixes), so an indoor
+  capture locks in 2–5 s. Every radio is shut down the instant a lock or a
+  manual escape lands (`teardownRadios()`, idempotent, also run from the
+  capture `finally`).
+- **Wi-Fi guidance:** `WifiScanStatusRule` is a pure, unit-tested decision
+  (manager missing → UNKNOWN, Wi-Fi off → WIFI_DISABLED, otherwise
+  AVAILABLE); `WifiScanChecker` only reads `isWifiEnabled`.
+- **My-location FAB:** `LocationProvider.singleShotFix()` asks the fused
+  provider first — `getCurrentLocation(PRIORITY_HIGH_ACCURACY,
+  CancellationTokenSource().token)` → `lastLocation` → `LocationManager`
+  caches — because the old raw-GPS-only wait always timed out indoors and
+  fell through to the generic error. `MainViewModel.publishCurrentFix()`
+  pushes the new fix into the shared blue dot/distance state, and the Map
+  status pill reports "GPS ready" only when a real fix exists (otherwise
+  "Searching for GPS…").
+- **osmdroid chrome:** both `OsmdroidMapView` and `PinAdjustMap` set
+  `zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)`,
+  so osmdroid's own white −/+ buttons never overlap the
+  `© Esri · © OpenStreetMap contributors` pill; pinch and double-tap zoom are
+  unchanged.
 
 ## Known limitations
 

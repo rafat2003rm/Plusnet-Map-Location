@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.3 (`versionCode 18`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.5 (`versionCode 20`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -70,7 +70,9 @@ offline distance/Nearest sort, ISP identity fields + Room v3, private
 WebP gate/pole photos, and one-tap KML export),
 16 = v3.3.1 (PPPoE-first workflow, high-zoom map fix, background update notifications),
 17 = v3.3.2 (PPPoE-only display fix, backup/export integrity, updater/photo/map/location stability audit),
-18 = v3.3.3 (thermal GPS lifecycle fix, osmdroid 2D map migration replacing MapLibre, cross-tab pin isolation, adaptive 2-tier fast-lock GPS).
+18 = v3.3.3 (thermal GPS lifecycle fix, osmdroid 2D map migration replacing MapLibre, cross-tab pin isolation, adaptive 2-tier fast-lock GPS),
+19 = v3.3.4 (blue-dot guard fix, my-location FAB restore, tile/pinch-zoom hardening, 18 s cold-start capture),
+20 = v3.3.5 (indoor capture unblocked with fused-first precision + always-on hardware GNSS, false Wi-Fi-throttle warning removed, fused-first my-location FAB, osmdroid zoom buttons hidden).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
