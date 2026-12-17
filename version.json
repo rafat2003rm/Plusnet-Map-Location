@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "applicationId": "com.oneclick.locationfinder",
-  "latestVersionName": "3.3.0",
-  "latestVersionCode": 15,
+  "latestVersionName": "3.3.1",
+  "latestVersionCode": 16,
   "minimumSupportedVersionCode": 12,
   "forceUpdate": false,
-  "releaseTag": "v3.3.0",
-  "releaseNotes": "- Replaced all CARTO map tiles with keyless Esri raster sources and an OpenStreetMap Street fallback. Every raster source declares an explicit `maxzoom`, so high zoom levels over-scale the last sharp tile without gray tiles or watermarks; the attribution pill now reads `© Esri · © OpenStreetMap contributors`.\n- Added an indoor Wi-Fi scanning availability hint with a one-tap Android scan-settings action, plus automatic rooftop drift detection that opens a prominent Satellite Roof View pin-adjustment card for weak accuracy or C/N0 fixes.\n- Added fully offline Haversine distance badges and a `Nearest` Saved-screen sort using the latest foreground location fix.\n- Added ISP field identity fields for Customer / PPPoE ID, Floor / Flat / Landmark, and TJ Box / Splitter / Pole across capture, edit, details, search, CSV, PDF, and backup/restore flows.\n- Upgraded Room losslessly from schema v2 to v3 with explicit `MIGRATION_2_3`, preserving every existing customer row and adding the four new fields with empty-string defaults.\n- Added optional private gate/pole photos captured through the system camera or photo picker, resized to 800 px and compressed to WebP on the IO dispatcher, with rounded thumbnails, full-screen preview, and file cleanup on replacement or deletion.\n- Added one-tap KML export for Google Earth Pro and fiber planning, including coordinates, accuracy, address, phone, PPPoE ID, floor/flat, and TJ box details.",
-  "apkUrl": "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/v3.3.0/Plusnet-Map-Location-v3.3.0.apk",
-  "sha256": "6f5a62cbad4186001e55edb34a72a429eb7e23423077d062a259b8616a3ba0dc",
-  "publishedAt": "2026-12-16T22:56:04Z"
+  "releaseTag": "v3.3.1",
+  "releaseNotes": "- Made **PPPoE / Customer ID** the primary required field in capture and edit forms; **Customer Name** is now optional. Added `primaryLabel`/`secondaryLabel` display hierarchy across CustomerCard, CustomerDetailSheet, MapScreen markers/search, and all exporters (CSV, PDF, KML) — PPPoE ID shown prominently at top, name as secondary. Duplicate detection now matches primarily on `customerCode` (case-insensitive), falling back to name for legacy records.\n- **Fixed high-zoom \"Map data not yet available\" gray tiles in Bangladesh**: Default Street layer now uses OpenStreetMap Standard (`maxzoom: 19`) with Esri Street as secondary clamped to `maxzoom: 16`. Satellite Hybrid: Esri Imagery `maxzoom: 18`, roads/labels `maxzoom: 16`. Dark Street: both sources `maxzoom: 15`. MapLibre over-zooms cleanly without fetching Esri watermark tiles.\n- Added **background update notifications** via WorkManager (6-hour periodic check, network-constrained) with `POST_NOTIFICATIONS` permission (Android 13+). Creates high-importance channel `plusweb_updates`, requests notification permission once on first launch, posts one notification per optional/mandatory release with tap-to-open update sheet, and deduplicates via `lastNotifiedVersionCode` in prefs. Settings shows permission status and an enable action.",
+  "apkUrl": "https://github.com/rafat2003rm/Plusnet-Map-Location/releases/download/v3.3.1/Plusnet-Map-Location-v3.3.1.apk",
+  "sha256": "072e5c7c04ec3ebad9b638b9b160250fda20ac14f89b8e5ec3d0794b257b613b",
+  "publishedAt": "2026-12-17T07:33:55Z"
 }
