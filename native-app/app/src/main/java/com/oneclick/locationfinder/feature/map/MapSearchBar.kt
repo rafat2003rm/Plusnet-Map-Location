@@ -73,6 +73,7 @@ internal fun MapSearchOverlay(
     searchMatches: List<CustomerLocationEntity>,
     hasPermission: Boolean,
     locationOn: Boolean,
+    hasLocationFix: Boolean = false,
     layerMode: MapLayerMode,
     onLayerModeChange: (MapLayerMode) -> Unit,
     onSelectCustomer: (CustomerLocationEntity) -> Unit,
@@ -314,7 +315,7 @@ internal fun MapSearchOverlay(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasPermission && locationOn) {
+                if (hasPermission && locationOn && hasLocationFix) {
                     Icon(
                         imageVector = Icons.Filled.Check,
                         contentDescription = null,
@@ -324,6 +325,20 @@ internal fun MapSearchOverlay(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = strings.gpsReady,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (hasPermission && locationOn) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.gpsSearching,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

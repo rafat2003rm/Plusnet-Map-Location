@@ -43,10 +43,29 @@ class GnssTelemetryStore(private val maxAgeMs: Long = 2_000L) {
 object PrecisionFixAverager {
     const val MAX_FIX_AGE_MS = 4_000L
     const val CLEAN_ACCURACY_METERS = 10f
+
+    /**
+     * Clean-accuracy ceiling for `FusedLocationProvider` fixes (v3.3.5).
+     *
+     * Indoors the fused provider fuses GPS + Wi-Fi + cell + sensors and can
+     * legitimately report 8-12 m while `usedInFix` is 0-4. Those fixes stay
+     * eligible up to this ceiling; raw platform GPS fixes still use
+     * [CLEAN_ACCURACY_METERS].
+     */
+    const val FUSED_CLEAN_ACCURACY_METERS = 12.0f
+
     const val FAST_LOCK_MIN_SAMPLES = 2
     const val FAST_LOCK_MAX_SAMPLES = 3
-    const val FAST_LOCK_MAX_ACCURACY_METERS = 8.0f
-    const val FAST_LOCK_MAX_SPREAD_METERS = 5.0
+
+    /**
+     * Tier-1 fast-lock ceiling (v3.3.5): 2-3 fresh converged fixes at or under
+     * 10 m, so an indoor capture locks in 2-5 seconds instead of waiting for
+     * the full 2 s stabilization burst.
+     */
+    const val FAST_LOCK_MAX_ACCURACY_METERS = 10.0f
+
+    /** Tier-1 fast-lock pairwise spread ceiling (v3.3.5). */
+    const val FAST_LOCK_MAX_SPREAD_METERS = 6.0
     /**
      * A coarse fix worse than this may not be auto-finalized before the
      * satellite-lock window below has elapsed — 20-30 m cold-start samples
@@ -92,6 +111,22 @@ object PrecisionFixAverager {
 
     fun isNetworkFix(fix: LocationFix): Boolean =
         fix.source.lowercase(Locale.US).contains("network")
+
+    /**
+     * True for `FusedLocationProviderClient` fixes (source label "fused" /
+     * "fused_averaged"). These combine GPS + Wi-Fi + cell + sensors and carry
+     * no satellite count of their own, so they are never satellite-gated.
+     */
+    fun isFusedFix(fix: LocationFix): Boolean =
+        fix.source.lowercase(Locale.US).contains("fused")
+
+    /**
+     * True for a raw platform `LocationManager.GPS_PROVIDER` fix (as opposed
+     * to a fused fix). Only these carry a meaningful `usedInFix` count, so
+     * only these are subject to the 5-satellite gate.
+     */
+    fun isPlatformGpsFix(fix: LocationFix): Boolean =
+        isCaptureSource(fix.source) && !isFusedFix(fix)
 
     fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double =
         GeoDistance.distanceMeters(lat1, lng1, lat2, lng2)
@@ -222,7 +257,7 @@ object PrecisionFixAverager {
 
     /**
      * Tier-1 fast-lock: returns the C/N0-weighted average when 2-3 fresh,
-     * converged fixes all meet <= 8.0m accuracy and pairwise spread <= 5.0m.
+     * converged fixes all meet <= 10.0m accuracy and pairwise spread <= 6.0m.
      * Otherwise null (caller falls through to the normal stabilization path).
      * Pure and unit-testable.
      */
@@ -322,13 +357,33 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         get() = satellitesUsedInFix != null &&
             satellitesUsedInFix!! >= PrecisionFixAverager.MIN_SATELLITES_USED
 
+    /**
+     * True when the burst collected so far may be finalized at the capture
+     * hard cap: a raw GPS burst past the satellite gate, or a fused indoor
+     * burst with at least [PrecisionFixAverager.BURST_MIN_SAMPLES] samples
+     * (which is never satellite-gated).
+     */
+    val canFinalizePartial: Boolean
+        get() = satelliteGatePassed ||
+            burst.count { PrecisionFixAverager.isFusedFix(it) } >=
+            PrecisionFixAverager.BURST_MIN_SAMPLES
+
     fun onGnssStatus(usedInFix: Int?, visible: Int?) {
         if (usedInFix != null) {
             satellitesUsedInFix = usedInFix
-            if (usedInFix < PrecisionFixAverager.MIN_SATELLITES_USED) resetCleanRun()
+            // A falling satellite count only invalidates a raw GPS run. A
+            // fused indoor burst (Wi-Fi + cell + sensors assisted) is never
+            // satellite-gated, so it survives `usedInFix` = 0.
+            if (usedInFix < PrecisionFixAverager.MIN_SATELLITES_USED && hasPlatformGpsSample) {
+                resetCleanRun()
+            }
         }
         if (visible != null) satellitesVisible = visible
     }
+
+    /** True when the open burst contains at least one raw GPS_PROVIDER fix. */
+    private val hasPlatformGpsSample: Boolean
+        get() = burst.any { PrecisionFixAverager.isPlatformGpsFix(it) }
 
     fun onFix(
         fix: LocationFix,
@@ -357,14 +412,21 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         newestElapsedNanos = maxOf(newestElapsedNanos, fix.elapsedRealtimeNanos)
         trackBest(fix)
 
+        // v3.3.5: fused indoor fixes are eligible up to 12 m and are never
+        // satellite-gated; raw platform GPS fixes keep the 10 m / 5-satellite
+        // rules below.
+        val fused = PrecisionFixAverager.isFusedFix(fix)
+        val cleanCeiling = if (fused) {
+            PrecisionFixAverager.FUSED_CLEAN_ACCURACY_METERS
+        } else {
+            PrecisionFixAverager.CLEAN_ACCURACY_METERS
+        }
         val accuracy = fix.accuracyMeters
-        if (accuracy == null || !accuracy.isFinite() ||
-            accuracy > PrecisionFixAverager.CLEAN_ACCURACY_METERS
-        ) {
+        if (accuracy == null || !accuracy.isFinite() || accuracy > cleanCeiling) {
             resetCleanRun()
             return PrecisionEvent.RejectedAccuracy
         }
-        if (!satelliteGatePassed) {
+        if (!fused && !satelliteGatePassed) {
             resetCleanRun()
             return PrecisionEvent.RejectedSatellites
         }
@@ -387,7 +449,7 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         lastCleanElapsedNanos = fix.elapsedRealtimeNanos
         burst += fix
 
-        // Tier-1 fast-lock: 2-3 fresh converged fixes (<=7.5m, spread <=5m) → lock immediately.
+        // Tier-1 fast-lock: 2-3 fresh converged fixes (<=10m, spread <=6m) → lock immediately.
         if (burst.size in PrecisionFixAverager.FAST_LOCK_MIN_SAMPLES..PrecisionFixAverager.FAST_LOCK_MAX_SAMPLES) {
             val fastLock = PrecisionFixAverager.fastLockConverged(burst.toList())
             if (fastLock != null) return PrecisionEvent.Ready(fastLock)

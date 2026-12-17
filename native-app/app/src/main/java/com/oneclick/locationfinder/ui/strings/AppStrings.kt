@@ -15,6 +15,7 @@ enum class MessageKey {
     IMPORT_DONE,
     ERROR_GENERIC,
     ERROR_INTENT_FAILED,
+    NO_FIX,
 }
 
 /**
@@ -280,6 +281,7 @@ data class AppStrings(
         MessageKey.IMPORT_DONE -> msgImportDone
         MessageKey.ERROR_GENERIC -> errorGeneric
         MessageKey.ERROR_INTENT_FAILED -> intentFailed
+        MessageKey.NO_FIX -> noFixMessage
     }
 
     fun updateNotificationTitle(versionName: String): String =
@@ -460,8 +462,10 @@ private val Bangla = AppStrings(
     networkFallbackWarning = "স্যাটেলাইট GPS পাওয়া যায়নি। নেটওয়ার্ক-ভিত্তিক আনুমানিক লোকেশন (নির্ভুলতা কম) ব্যবহার করা হবে।",
     saveApproximateAnyway = "আনুমানিক লোকেশন সংরক্ষণ করুন",
     adjustPinButton = "ম্যাপে পিন সমন্বয় করুন",
-    wifiScanLimitedTitle = "Wi-Fi স্ক্যানিং সীমিত",
-    wifiScanLimitedBody = "দ্রুত ইনডোর লোকেশনের জন্য ফোনের Wi-Fi স্ক্যানিং চালু বা সীমা-মুক্ত করুন।",
+    // v3.3.5: shown ONLY when Wi-Fi is genuinely switched OFF, so the copy
+    // asks the user to turn Wi-Fi on (never reports scan throttling).
+    wifiScanLimitedTitle = "Wi-Fi বন্ধ আছে",
+    wifiScanLimitedBody = "দ্রুত ইনডোর লোকেশনের জন্য ফোনের Wi-Fi চালু করুন।",
     openWifiScanSettings = "Wi-Fi / লোকেশন সেটিংস খুলুন",
     roofSnapTitle = "ইনডোর ড্রিফট শনাক্ত",
     roofSnapBody = "GPS ফিক্স দুর্বল। ছাদ বা গেটের সঠিক জায়গা স্যাটেলাইট ছবিতে চিহ্নিত করে প্রায় ১–২ মিটার নির্ভুলতা পান।",
@@ -708,8 +712,8 @@ private val English = AppStrings(
     networkFallbackWarning = "No satellite GPS lock. An approximate network-based location (low accuracy) will be used.",
     saveApproximateAnyway = "Save approximate location anyway",
     adjustPinButton = "Adjust pin on map",
-    wifiScanLimitedTitle = "Wi-Fi scanning is limited",
-    wifiScanLimitedBody = "Enable unrestricted Wi-Fi scanning on this phone for faster indoor positioning.",
+    wifiScanLimitedTitle = "Wi-Fi is off",
+    wifiScanLimitedBody = "Turn on Wi-Fi for faster indoor positioning.",
     openWifiScanSettings = "Open Wi-Fi / Location settings",
     roofSnapTitle = "Indoor drift detected",
     roofSnapBody = "The GPS fix is weak. Pinpoint the exact roof or gate on satellite imagery for roughly 1–2 m accuracy.",

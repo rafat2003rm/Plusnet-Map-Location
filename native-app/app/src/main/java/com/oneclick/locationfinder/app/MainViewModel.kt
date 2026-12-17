@@ -271,8 +271,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * One-shot "where am I now" for the Map my-location FAB.
+     *
+     * v3.3.5: fused-first (`getCurrentLocation(PRIORITY_HIGH_ACCURACY)` →
+     * `lastLocation` → platform `LocationManager` caches). The old
+     * implementation waited on the raw GPS provider alone, so indoors it
+     * always timed out and the FAB showed a generic "Something went wrong"
+     * snackbar instead of centering the map.
+     */
     suspend fun getCurrentLocation(): LocationFix? = withContext(Dispatchers.IO) {
-        locationProvider.currentFix(timeoutMs = 8_000L)
+        locationProvider.singleShotFix(timeoutMs = LocationProvider.SINGLE_SHOT_TIMEOUT_MS)
             ?: locationProvider.lastKnownFix()?.let { candidate ->
                 val age = BestFixSelector.ageMillis(
                     candidate,
@@ -280,6 +289,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 candidate.takeIf { age <= BestFixSelector.FAST_PATH_MAX_AGE_MS }
             }
+    }
+
+    /**
+     * Publishes a freshly located fix so the Map blue dot, distance badges
+     * and Saved-screen "Nearest" sort all follow the my-location FAB.
+     */
+    fun publishCurrentFix(fix: LocationFix) {
+        _currentFix.value = fix
     }
 
     fun onAppPaused() {

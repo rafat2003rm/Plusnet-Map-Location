@@ -131,8 +131,10 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     val captureState by viewModel.captureState.collectAsStateWithLifecycle()
     val wifiScanStatus by viewModel.wifiScanStatus.collectAsStateWithLifecycle()
-    val showWifiScanTip = wifiScanStatus == WifiScanStatus.WIFI_DISABLED ||
-        wifiScanStatus == WifiScanStatus.THROTTLED
+    // v3.3.5: the Wi-Fi tip appears ONLY when Wi-Fi is genuinely switched off.
+    // Wi-Fi scan throttling is not reported — Android 10+ reports it as
+    // enabled on virtually every normal phone even with Wi-Fi scanning on.
+    val showWifiScanTip = wifiScanStatus == WifiScanStatus.WIFI_DISABLED
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
 
     // Update checks: fresh on startup, throttled recheck on foreground.

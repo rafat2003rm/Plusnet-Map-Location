@@ -254,6 +254,9 @@ fun MapScreen(
             searchMatches = searchMatches,
             hasPermission = hasPermission,
             locationOn = locationOn,
+            // v3.3.5: the GPS pill only claims "GPS ready" when a real fix
+            // exists; otherwise it shows the honest "Searching for GPS…".
+            hasLocationFix = currentFix != null || myLocation != null,
             layerMode = layerMode,
             onLayerModeChange = viewModel::setMapLayerMode,
             onSelectCustomer = ::selectCustomer,
@@ -328,9 +331,15 @@ fun MapScreen(
                         return@launch
                     }
 
-                    // If a fresh location already exists, use it directly.
-                    val existing = myLocation
+                    // A valid current/blue-dot fix wins: animate straight to it
+                    // at zoom 18 (a new requestId each tap, so the camera
+                    // command always re-triggers). v3.3.5: the ViewModel's
+                    // currentFix is checked too, not just the local dot state.
+                    val existing = currentFix?.let { fix ->
+                        MapCoordinate(fix.latitude, fix.longitude)
+                    } ?: myLocation
                     if (existing != null) {
+                        myLocation = existing
                         cameraCommand = MapCameraCommand(
                             target = MapCameraTarget.Position(
                                 existing,
@@ -341,16 +350,21 @@ fun MapScreen(
                         return@launch
                     }
 
-                    // No location exists yet – fetch one once.
+                    // No fix yet – fetch exactly one, fused-first, so an indoor
+                    // tap resolves in well under a second instead of timing out
+                    // on the raw GPS provider and reporting a generic error.
                     val fix = withContext(Dispatchers.IO) {
                         viewModel.getCurrentLocation()
                     }
                     if (fix == null) {
-                        onMessage(MessageKey.ERROR_GENERIC)
+                        // Specific, actionable message — never the generic
+                        // "Something went wrong" fallback.
+                        onMessage(MessageKey.NO_FIX)
                         return@launch
                     }
                     val location = MapCoordinate(fix.latitude, fix.longitude)
                     myLocation = location
+                    viewModel.publishCurrentFix(fix)
                     cameraCommand = MapCameraCommand(
                         target = MapCameraTarget.Position(location, zoom = 18.0f),
                         animate = true,

@@ -207,6 +207,12 @@ internal fun OsmdroidMapView(
             setUseDataConnection(true)
             isTilesScaledToDpi = true
             setMultiTouchControls(true)
+            // v3.3.5: never show osmdroid's own white -/+ buttons — they used
+            // to overlap the "© Esri · © OpenStreetMap contributors" pill and
+            // the my-location FAB. Pinch + double-tap zoom remain.
+            zoomController.setVisibility(
+                org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER,
+            )
             // Initial tile source + zoom ceiling for the starting layer mode.
             applyTileSourceForMode(layerMode)
         }

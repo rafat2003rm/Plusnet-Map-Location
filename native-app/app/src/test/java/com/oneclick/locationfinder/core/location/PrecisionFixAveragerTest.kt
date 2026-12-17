@@ -125,14 +125,17 @@ class PrecisionFixAveragerTest {
     fun `three clean samples stabilize after two seconds`() {
         val session = PrecisionSession()
         session.onGnssStatus(usedInFix = 8, visible = 16)
-        // 9.5m stays under the 10m clean gate but over the 8m fast-lock
-        // ceiling, so the samples flow through the stabilization burst path
+        // 11.5m is over the 10m fast-lock ceiling but inside the 12m fused
+        // clean gate, so the samples flow through the stabilization burst path
         // instead of locking immediately.
-        assertTrue(session.onFix(fix(accuracy = 9.5f, atSec = 900)) is PrecisionEvent.Accepted)
-        assertTrue(session.onFix(fix(accuracy = 9.5f, atSec = 901)) is PrecisionEvent.Accepted)
-        val ready = session.onFix(fix(accuracy = 9.5f, atSec = 902))
+        assertTrue(session.onFix(fix(accuracy = 11.5f, source = "fused", atSec = 900)) is PrecisionEvent.Accepted)
+        assertTrue(session.onFix(fix(accuracy = 11.5f, source = "fused", atSec = 901)) is PrecisionEvent.Accepted)
+        val ready = session.onFix(fix(accuracy = 11.5f, source = "fused", atSec = 902))
         assertTrue(ready is PrecisionEvent.Ready)
-        assertEquals(PrecisionFixAverager.SOURCE_GPS_AVERAGED, (ready as PrecisionEvent.Ready).fix.source)
+        assertEquals(
+            PrecisionFixAverager.SOURCE_FUSED_AVERAGED,
+            (ready as PrecisionEvent.Ready).fix.source,
+        )
     }
 
     @Test
@@ -221,10 +224,10 @@ class PrecisionFixAveragerTest {
         }
     }
 
-    // ---- Tier-1 fast-lock (2-3 samples <=8.0m, pairwise spread <=5m) ----
+    // ---- Tier-1 fast-lock (2-3 samples <=10.0m, pairwise spread <=6.0m) ----
 
     @Test
-    fun `fast lock converges on two sub-7-5m fixes with small spread`() {
+    fun `fast lock converges on two sub-ten-meter fixes with small spread`() {
         val samples = listOf(
             fix(lat = 23.810332, lng = 90.412518, accuracy = 6f, atSec = 500),
             fix(lat = 23.810334, lng = 90.412520, accuracy = 5f, atSec = 501),
@@ -246,7 +249,7 @@ class PrecisionFixAveragerTest {
     }
 
     @Test
-    fun `fast lock rejects fixes with spread over five meters`() {
+    fun `fast lock rejects fixes with spread over six meters`() {
         val samples = listOf(
             fix(lat = 23.810332, lng = 90.412518, accuracy = 6f, atSec = 700),
             fix(lat = 23.810400, lng = 90.412518, accuracy = 6f, atSec = 701),
@@ -255,12 +258,21 @@ class PrecisionFixAveragerTest {
     }
 
     @Test
-    fun `fast lock rejects accuracy over eight meters`() {
+    fun `fast lock rejects accuracy over ten meters`() {
         val samples = listOf(
-            fix(lat = 23.810332, lng = 90.412518, accuracy = 10f, atSec = 800),
-            fix(lat = 23.810333, lng = 90.412519, accuracy = 9f, atSec = 801),
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 10.5f, atSec = 800),
+            fix(lat = 23.810333, lng = 90.412519, accuracy = 11f, atSec = 801),
         )
         assertNull(PrecisionFixAverager.fastLockConverged(samples))
+    }
+
+    @Test
+    fun `fast lock accepts accuracy at the ten meter ceiling`() {
+        val samples = listOf(
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 10f, atSec = 810),
+            fix(lat = 23.810334, lng = 90.412520, accuracy = 9.5f, atSec = 811),
+        )
+        assertNotNull(PrecisionFixAverager.fastLockConverged(samples))
     }
 
     @Test
@@ -302,6 +314,13 @@ class PrecisionFixAveragerTest {
     }
 
     @Test
+    fun `fused fast lock ceilings are ten meters and six meters`() {
+        assertEquals(10.0f, PrecisionFixAverager.FAST_LOCK_MAX_ACCURACY_METERS, 0.0f)
+        assertEquals(6.0, PrecisionFixAverager.FAST_LOCK_MAX_SPREAD_METERS, 0.0)
+        assertEquals(12.0f, PrecisionFixAverager.FUSED_CLEAN_ACCURACY_METERS, 0.0f)
+    }
+
+    @Test
     fun `escape stays blocked on cold start coarse fixes`() {
         val coarse = PrecisionSession()
         coarse.onGnssStatus(usedInFix = 3, visible = 7)
@@ -316,5 +335,88 @@ class PrecisionFixAveragerTest {
         usable.onGnssStatus(usedInFix = 3, visible = 7)
         usable.onFix(fix(accuracy = 19f, atSec = 1_400))
         assertTrue(usable.canUseNow)
+    }
+
+    // ---- v3.3.5: indoor fused capture is never satellite-gated ----
+
+    @Test
+    fun `fused indoor fix with zero used satellites locks cleanly`() {
+        val session = PrecisionSession()
+        // Real indoor telemetry from a device: 42 satellites visible, none
+        // used in a raw platform fix.
+        session.onGnssStatus(usedInFix = 0, visible = 42)
+        val first = session.onFix(
+            fix(accuracy = 8.5f, source = PrecisionFixAverager.SOURCE_FUSED, atSec = 1_500),
+        )
+        assertTrue(
+            "a fused indoor fix must not be blocked by the satellite gate",
+            first is PrecisionEvent.Accepted,
+        )
+        val second = session.onFix(
+            fix(accuracy = 8.5f, source = PrecisionFixAverager.SOURCE_FUSED, atSec = 1_501),
+        )
+        assertTrue(second is PrecisionEvent.Ready)
+        val locked = (second as PrecisionEvent.Ready).fix
+        assertEquals(PrecisionFixAverager.SOURCE_FUSED_AVERAGED, locked.source)
+        assertTrue(locked.accuracyMeters!! <= 10.0f)
+    }
+
+    @Test
+    fun `platform gps fix stays blocked until five satellites are used`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 3, visible = 42)
+        val event = session.onFix(fix(accuracy = 8.5f, atSec = 1_600))
+        assertTrue(event is PrecisionEvent.RejectedSatellites)
+    }
+
+    @Test
+    fun `fused fixes stay eligible up to twelve meters`() {
+        val fusedSession = PrecisionSession()
+        fusedSession.onGnssStatus(usedInFix = 0, visible = 42)
+        val fusedEvent = fusedSession.onFix(
+            fix(accuracy = 11.5f, source = PrecisionFixAverager.SOURCE_FUSED, atSec = 1_700),
+        )
+        assertTrue(fusedEvent is PrecisionEvent.Accepted)
+
+        val gpsSession = PrecisionSession()
+        gpsSession.onGnssStatus(usedInFix = 6, visible = 12)
+        val gpsEvent = gpsSession.onFix(fix(accuracy = 11.5f, atSec = 1_800))
+        assertTrue(gpsEvent is PrecisionEvent.RejectedAccuracy)
+    }
+
+    @Test
+    fun `a falling satellite count never clears a fused indoor burst`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 0, visible = 42)
+        session.onFix(fix(accuracy = 11.5f, source = "fused", atSec = 1_900))
+        session.onFix(fix(accuracy = 11.5f, source = "fused", atSec = 1_901))
+        // Satellite telemetry refreshed mid-capture while still at zero used.
+        session.onGnssStatus(usedInFix = 0, visible = 42)
+        assertEquals(2, session.burstCount)
+        val ready = session.onFix(fix(accuracy = 11.5f, source = "fused", atSec = 1_902))
+        assertTrue(ready is PrecisionEvent.Ready)
+    }
+
+    @Test
+    fun `fused indoor burst is finalized at the hard cap without the satellite gate`() {
+        val session = PrecisionSession()
+        session.onGnssStatus(usedInFix = 0, visible = 42)
+        repeat(3) { index ->
+            session.onFix(
+                fix(accuracy = 11.5f, source = "fused", atSec = 1_900L + index),
+            )
+        }
+        assertFalse(session.satelliteGatePassed)
+        assertTrue(session.canFinalizePartial)
+        assertNotNull(session.partialAverageOrNull())
+    }
+
+    @Test
+    fun `fused and platform gps sources are classified apart`() {
+        assertTrue(PrecisionFixAverager.isFusedFix(fix(source = "fused")))
+        assertTrue(PrecisionFixAverager.isFusedFix(fix(source = "fused_averaged")))
+        assertFalse(PrecisionFixAverager.isFusedFix(fix(source = "gps")))
+        assertTrue(PrecisionFixAverager.isPlatformGpsFix(fix(source = "gps")))
+        assertFalse(PrecisionFixAverager.isPlatformGpsFix(fix(source = "fused")))
     }
 }

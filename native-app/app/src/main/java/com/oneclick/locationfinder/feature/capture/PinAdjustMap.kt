@@ -371,6 +371,11 @@ private fun OsmdroidPinAdjustCanvas(
             minZoomLevel = 4.0
             maxZoomLevel = 21.0
             setMultiTouchControls(true)
+            // v3.3.5: hide osmdroid's own white -/+ buttons so they never
+            // overlap the attribution pill (same fix as the main map).
+            zoomController.setVisibility(
+                org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER,
+            )
         }
     }
 
