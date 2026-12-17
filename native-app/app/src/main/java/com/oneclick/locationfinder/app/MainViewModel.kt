@@ -23,7 +23,9 @@ import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.core.preferences.AppPreferences
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.core.preferences.ThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -209,7 +212,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPrewarmScreenActive(active: Boolean) {
         prewarmScreenActive = active
-        maybeStartPrewarm()
+        if (active) {
+            maybeStartPrewarm()
+        } else {
+            locationProvider.stopPrewarm()
+        }
     }
 
     fun setFastGpsPrewarm(enabled: Boolean) {
@@ -244,6 +251,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppPaused() {
         appResumed = false
         locationProvider.stopPrewarm()
+        if (_captureState.value is CaptureUiState.Locating) {
+            captureJob?.cancel()
+            captureJob = null
+            _captureState.value = CaptureUiState.Idle
+        }
     }
 
     private fun maybeStartPrewarm() {
@@ -262,6 +274,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startCapture() {
         if (_captureState.value is CaptureUiState.Locating) return
         captureJob?.cancel()
+        locationProvider.stopPrewarm()
         escapeRequested.set(false)
         captureJob = viewModelScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
@@ -333,6 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 else -> _captureState.value = CaptureUiState.LowAccuracy(fix)
             }
+            maybeStartPrewarm()
         }
     }
 
@@ -372,10 +386,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Re-open the naming sheet for an existing pending draft. */
     fun openDraftForNaming(draftId: String) {
         viewModelScope.launch {
+            val draft = repository.getById(draftId) ?: return@launch
+            if (!draft.isDraft) return@launch
             val showRoofSnapPrompt = roofSnapDrafts.contains(draftId) ||
-                repository.getById(draftId)?.let { draft ->
-                    IndoorPrecision.shouldOfferRoofSnap(draft.accuracyMeters, null)
-                } == true
+                IndoorPrecision.shouldOfferRoofSnap(draft.accuracyMeters, null)
             _captureState.value = CaptureUiState.AwaitingName(
                 draftId = draftId,
                 highlightPinAdjust = showRoofSnapPrompt,
@@ -441,7 +455,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         customerCode: String = "",
         floorFlat: String = "",
         boxInfo: String = "",
-        photoPath: String = "",
+        photoPath: String? = null,
     ): String? = try {
         repository.completeDraft(
             id = draftId,
@@ -475,7 +489,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         customerCode: String = "",
         floorFlat: String = "",
         boxInfo: String = "",
-        photoPath: String = "",
+        photoPath: String? = null,
     ): String? = try {
         repository.updateDetails(
             id = id,
@@ -509,19 +523,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun saveCustomerPhoto(id: String, source: android.net.Uri): String? = try {
-        val path = customerPhotoStore.store(source)
-        repository.updatePhoto(id, path)?.photoPath
+    suspend fun saveCustomerPhoto(id: String, source: android.net.Uri): String? {
+        var storedPath: String? = null
+        return try {
+            val path = customerPhotoStore.store(source)
+            storedPath = path
+            val updated = repository.updatePhoto(id, path)
+            if (updated == null) {
+                cleanupStoredPhoto(storedPath)
+                null
+            } else {
+                updated.photoPath
+            }
+        } catch (e: CancellationException) {
+            cleanupStoredPhoto(storedPath)
+            throw e
+        } catch (e: Exception) {
+            cleanupStoredPhoto(storedPath)
+            emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+            null
+        }
+    }
+
+    suspend fun stageCustomerPhoto(source: android.net.Uri): String? = try {
+        customerPhotoStore.store(source)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
         null
     }
 
+    fun discardStagedCustomerPhoto(path: String) {
+        if (path.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            customerPhotoStore.delete(path)
+        }
+    }
+
     suspend fun removeCustomerPhoto(id: String): Boolean = try {
         repository.updatePhoto(id, "") != null
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
         false
+    }
+
+    private suspend fun cleanupStoredPhoto(path: String?) {
+        if (path.isNullOrBlank()) return
+        withContext(NonCancellable) {
+            customerPhotoStore.delete(path)
+        }
     }
 
     // ---- Optional address lookup (never blocks GPS saving) ----
@@ -576,19 +629,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun previewImport(parsed: ParsedBackup): ImportPreview {
         val existing = repository.getAllOnce()
-        val existingIds = existing.map { it.id }.toSet()
-        val existingKeys = existing.map {
-            Validation.coordinateKey(it.latitude, it.longitude) to
-                Validation.normalizeName(it.name).lowercase()
-        }.toSet()
+        val existingIds = existing.map { it.id }.toMutableSet()
+        val existingKeys = existing.mapNotNull {
+            Validation.customerIdentityKey(it.latitude, it.longitude, it.customerCode, it.name)
+        }.toMutableSet()
         var willImport = 0
         var duplicates = 0
         for (raw in parsed.locations) {
-            val key = Validation.coordinateKey(raw.latitude, raw.longitude) to
-                Validation.normalizeName(raw.name).lowercase()
-            val duplicate = raw.id in existingIds ||
-                (raw.name.isNotBlank() && key in existingKeys)
-            if (duplicate) duplicates++ else willImport++
+            val key = Validation.customerIdentityKey(
+                raw.latitude,
+                raw.longitude,
+                raw.customerCode,
+                raw.name,
+            )
+            val duplicate = raw.id in existingIds || (key != null && key in existingKeys)
+            if (duplicate) {
+                duplicates++
+            } else {
+                willImport++
+                existingIds += raw.id
+                if (key != null) existingKeys += key
+            }
         }
         return ImportPreview(
             willImport = willImport,

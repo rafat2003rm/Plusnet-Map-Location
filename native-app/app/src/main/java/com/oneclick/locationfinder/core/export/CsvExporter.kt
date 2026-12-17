@@ -55,8 +55,13 @@ object CsvExporter {
             value
         }
 
-    /** Neutralise spreadsheet formulas in free text, then RFC-4180 escape. */
-    fun escapeText(value: String): String = escapeField(neutralizeFormula(value))
+    fun sanitizeText(value: String): String = value
+        .filter { character ->
+            character == '\t' || character == '\n' || character == '\r' ||
+                character.code in 0x20..0xD7FF || character.code in 0xE000..0x10FFFF
+        }
+
+    fun escapeText(value: String): String = escapeField(neutralizeFormula(sanitizeText(value)))
 
     fun buildCsv(records: List<CustomerLocationEntity>): String {
         val lines = mutableListOf(HEADERS.joinToString(","))
@@ -71,8 +76,8 @@ object CsvExporter {
 
     private fun rowForRecord(record: CustomerLocationEntity, serial: Int): List<String> = listOf(
         serial.toString(),
-        escapeText(record.primaryLabel),
-        escapeText(record.secondaryLabel),
+        escapeText(record.customerCode),
+        escapeText(record.name),
         escapeText(record.phone),
         escapeText(record.floorFlat),
         escapeText(record.boxInfo),

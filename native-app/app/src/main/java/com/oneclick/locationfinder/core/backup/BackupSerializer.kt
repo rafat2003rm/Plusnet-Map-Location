@@ -21,6 +21,7 @@ data class RawBackupLocation(
     val customerCode: String = "",
     val floorFlat: String = "",
     val boxInfo: String = "",
+    val isDraft: Boolean? = null,
 ) {
     fun toEntity(): CustomerLocationEntity = CustomerLocationEntity(
         id = id,
@@ -32,7 +33,7 @@ data class RawBackupLocation(
         address = address,
         notes = notes,
         category = category,
-        isDraft = name.isBlank(),
+        isDraft = isDraft ?: name.isBlank(),
         createdAt = createdAt,
         updatedAt = updatedAt,
         phone = phone,
@@ -250,6 +251,7 @@ object BackupSerializer {
                 .take(Validation.MAX_FLOOR_FLAT_LENGTH),
             boxInfo = ((map["boxInfo"] as? String) ?: "")
                 .take(Validation.MAX_BOX_INFO_LENGTH),
+            isDraft = map["isDraft"] as? Boolean,
         )
     }
 

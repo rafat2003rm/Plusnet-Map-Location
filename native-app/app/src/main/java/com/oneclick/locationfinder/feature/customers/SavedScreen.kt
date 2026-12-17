@@ -256,7 +256,11 @@ fun SavedScreen(
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
                         onEdit = { editingCustomer = customer },
                         onDelete = { customerToDelete = customer },
-                        onAddName = { viewModel.openDraftForNaming(customer.id) },
+                        onAddName = if (customer.isDraft) {
+                            { viewModel.openDraftForNaming(customer.id) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
                 }
@@ -273,8 +277,9 @@ fun SavedScreen(
             onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
             onOpenInMaps = { Intents.openInMaps(context, customer, viewModel::notifyMessage) },
             onCopyCoordinates = {
-                Intents.copyCoordinates(context, customer, viewModel::notifyMessage)
-                Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
+                if (Intents.copyCoordinates(context, customer, viewModel::notifyMessage)) {
+                    Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
+                }
             },
             onEdit = {
                 editingCustomer = customer
@@ -319,8 +324,8 @@ fun SavedScreen(
             initialFloorFlat = customer.floorFlat,
             initialBoxInfo = customer.boxInfo,
             initialPhotoPath = customer.photoPath,
-            onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
-            onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
+            onSavePhoto = { uri -> viewModel.stageCustomerPhoto(uri) },
+            onDiscardPhoto = viewModel::discardStagedCustomerPhoto,
             onDismiss = { editingCustomer = null },
             checkDuplicate = { name, customerCode ->
                 viewModel.findDuplicate(name, customer.latitude, customer.longitude, customerCode, customer.id) != null
@@ -349,7 +354,7 @@ fun SavedScreen(
             title = { Text(strings.deleteTitle) },
             text = {
                 Text(
-                    (if (customer.name.isBlank()) strings.unnamedLocation else customer.name) +
+                    customer.primaryLabel.ifBlank { strings.unnamedLocation } +
                         "\n" + strings.deleteMessage,
                 )
             },

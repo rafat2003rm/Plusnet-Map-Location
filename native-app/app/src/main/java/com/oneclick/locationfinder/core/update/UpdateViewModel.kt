@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import javax.net.ssl.SSLException
 
 data class UpdateUiState(
     val isChecking: Boolean = false,
@@ -96,8 +97,21 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         // First access to SharedPreferences loads the file from disk — do
         // it off the main thread, never during ViewModel construction.
         viewModelScope.launch(Dispatchers.IO) {
-            val skipped = updatePrefs.getInt(KEY_SKIPPED_OPTIONAL_VERSION_CODE, -1)
-            val lastNotified = updatePrefs.getInt(KEY_LAST_NOTIFIED_VERSION_CODE, -1)
+            val skipped = updatePrefs.getInt(
+                UpdateNotificationPolicy.KEY_SKIPPED_OPTIONAL_VERSION_CODE,
+                -1,
+            )
+            val lastNotified = maxOf(
+                updatePrefs.getInt(UpdateNotificationPolicy.KEY_LAST_NOTIFIED_VERSION_CODE, -1),
+                updatePrefs.getInt(
+                    UpdateNotificationPolicy.KEY_LAST_OPTIONAL_NOTIFIED_VERSION_CODE,
+                    -1,
+                ),
+                updatePrefs.getInt(
+                    UpdateNotificationPolicy.KEY_LAST_MANDATORY_NOTIFIED_VERSION_CODE,
+                    -1,
+                ),
+            )
             val lastChecked = repository.lastFetchedAtMs()
             _state.update {
                 it.copy(
@@ -145,6 +159,15 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     error = UpdateRepository.httpErrorForCode(e.statusCode),
                     errorDetail = "HTTP ${e.statusCode}",
                 )
+            } catch (e: SSLException) {
+                UpdateLog.e("Check failed during TLS handshake", e)
+                UpdateCheckResult(
+                    decision = _state.value.decision,
+                    manifest = _state.value.manifest,
+                    fromCache = true,
+                    error = UpdateError.TLS_ERROR,
+                    errorDetail = UpdateRepository.diagnosticText(e),
+                )
             } catch (e: IOException) {
                 UpdateLog.e("Check failed at the transport layer", e)
                 UpdateCheckResult(
@@ -184,7 +207,10 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         val manifest = _state.value.manifest ?: return
         if (_state.value.decision != UpdateDecision.OPTIONAL_UPDATE_AVAILABLE) return
         updatePrefs.edit()
-            .putInt(KEY_SKIPPED_OPTIONAL_VERSION_CODE, manifest.latestVersionCode)
+            .putInt(
+                UpdateNotificationPolicy.KEY_SKIPPED_OPTIONAL_VERSION_CODE,
+                manifest.latestVersionCode,
+            )
             .apply()
         _state.update { it.copy(skippedOptionalVersionCode = manifest.latestVersionCode) }
     }
@@ -340,10 +366,5 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearError() {
         _state.update { it.copy(error = null) }
-    }
-
-    companion object {
-        private const val KEY_SKIPPED_OPTIONAL_VERSION_CODE = "skipped_optional_version_code"
-        private const val KEY_LAST_NOTIFIED_VERSION_CODE = "last_notified_version_code"
     }
 }

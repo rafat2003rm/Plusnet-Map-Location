@@ -98,7 +98,7 @@ fun HomeScreen(
         viewModel.searchFlow(trimmedQuery, newestFirst = true, fromMillis = 0L, toMillis = Long.MAX_VALUE)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val recent = remember(customers) { customers.filter { it.isNamed }.take(5) }
+    val recent = remember(customers) { customers.filter { !it.isPending }.take(5) }
 
     fun startIfLocationOn() {
         viewModel.refreshLocationStatus()
@@ -326,8 +326,9 @@ fun HomeScreen(
             onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
             onOpenInMaps = { Intents.openInMaps(context, customer, viewModel::notifyMessage) },
             onCopyCoordinates = {
-                Intents.copyCoordinates(context, customer, viewModel::notifyMessage)
-                Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
+                if (Intents.copyCoordinates(context, customer, viewModel::notifyMessage)) {
+                    Toast.makeText(context, strings.message(MessageKey.COPIED), Toast.LENGTH_SHORT).show()
+                }
             },
             onEdit = {
                 editingCustomer = customer
@@ -372,8 +373,8 @@ fun HomeScreen(
             initialFloorFlat = customer.floorFlat,
             initialBoxInfo = customer.boxInfo,
             initialPhotoPath = customer.photoPath,
-            onSavePhoto = { uri -> viewModel.saveCustomerPhoto(customer.id, uri) },
-            onPhotoRemoved = { viewModel.removeCustomerPhoto(customer.id) },
+            onSavePhoto = { uri -> viewModel.stageCustomerPhoto(uri) },
+            onDiscardPhoto = viewModel::discardStagedCustomerPhoto,
             onDismiss = { editingCustomer = null },
             checkDuplicate = { name, customerCode ->
                 viewModel.findDuplicate(name, customer.latitude, customer.longitude, customerCode, customer.id) != null
@@ -402,7 +403,7 @@ fun HomeScreen(
             title = { Text(strings.deleteTitle) },
             text = {
                 Text(
-                    (if (customer.name.isBlank()) strings.unnamedLocation else customer.name) +
+                    customer.primaryLabel.ifBlank { strings.unnamedLocation } +
                         "\n" + strings.deleteMessage,
                 )
             },

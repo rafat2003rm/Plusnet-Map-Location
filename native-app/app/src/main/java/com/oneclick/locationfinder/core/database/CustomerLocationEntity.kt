@@ -53,13 +53,11 @@ data class CustomerLocationEntity(
     val boxInfo: String = "",
     val photoPath: String = "",
 ) {
-    val isNamed: Boolean get() = !isDraft && name.isNotBlank()
+    val displayState: CustomerDisplayState get() = toDisplayState()
 
-    /** Primary display label: PPPoE / Customer ID if present, otherwise name (or "Unnamed" for drafts). */
-    val primaryLabel: String
-        get() = if (customerCode.isNotBlank()) customerCode else name.ifBlank { "Unnamed" }
+    val isPending: Boolean get() = displayState.isPending
 
-    /** Secondary display label: name when customerCode is primary, otherwise empty. */
-    val secondaryLabel: String
-        get() = if (customerCode.isNotBlank()) name.ifBlank { "" } else ""
+    val primaryLabel: String get() = displayState.primaryLabel
+
+    val secondaryLabel: String? get() = displayState.secondaryLabel
 }

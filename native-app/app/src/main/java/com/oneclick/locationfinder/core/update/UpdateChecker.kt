@@ -33,7 +33,8 @@ class UpdateChecker(
 
     suspend fun checkOnForeground(): UpdateCheckResult {
         val last = repository.lastFetchedAtMs()
-        if (last > 0L && nowMs() - last < MIN_FOREGROUND_RECHECK_INTERVAL_MS) {
+        val elapsed = nowMs() - last
+        if (last > 0L && elapsed >= 0L && elapsed < MIN_FOREGROUND_RECHECK_INTERVAL_MS) {
             val cached = repository.cachedManifest()
             if (cached != null) return resultFor(cached, fromCache = true, error = null)
         }

@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.feature.map
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +51,7 @@ import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.BestFixSelector
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.map.MapEngineType
 import com.oneclick.locationfinder.core.map.MapProviderConfig
@@ -170,7 +172,10 @@ fun MapScreen(
         val fix = withContext(Dispatchers.IO) {
             viewModel.locationProvider.lastKnownFix()
         } ?: return@LaunchedEffect
-        myLocation = MapCoordinate(fix.latitude, fix.longitude)
+        val age = BestFixSelector.ageMillis(fix, SystemClock.elapsedRealtimeNanos())
+        if (age <= BestFixSelector.FAST_PATH_MAX_AGE_MS) {
+            myLocation = MapCoordinate(fix.latitude, fix.longitude)
+        }
     }
 
     val attributionText = when {
@@ -200,6 +205,8 @@ fun MapScreen(
             onRetry = {
                 engineError = false
                 engineReady = false
+                cameraInitialized = false
+                cameraCommand = null
                 retryKey++
             },
             onSelectCustomer = { selected = it },
@@ -326,9 +333,15 @@ fun MapScreen(
                         return@launch
                     }
                     val fix = withContext(Dispatchers.IO) {
-                        viewModel.locationProvider.lastKnownFix()
-                            ?: viewModel.locationProvider.currentFix(timeoutMs = 8_000L)
-                    } ?: viewModel.locationProvider.lastKnownFix()
+                        viewModel.locationProvider.currentFix(timeoutMs = 8_000L)
+                            ?: viewModel.locationProvider.lastKnownFix()?.let { candidate ->
+                                val age = BestFixSelector.ageMillis(
+                                    candidate,
+                                    SystemClock.elapsedRealtimeNanos(),
+                                )
+                                candidate.takeIf { age <= BestFixSelector.FAST_PATH_MAX_AGE_MS }
+                            }
+                    }
                     if (fix == null) {
                         onMessage(MessageKey.ERROR_GENERIC)
                         return@launch

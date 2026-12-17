@@ -16,7 +16,7 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 interface CustomerPhotoManager {
-    fun delete(path: String)
+    suspend fun delete(path: String)
 }
 
 class CustomerPhotoStore(
@@ -27,9 +27,9 @@ class CustomerPhotoStore(
     private val resolver = appContext.contentResolver
     private val photosDirectory = File(appContext.filesDir, "customer_photos")
 
-    fun createCaptureTarget(): File {
+    suspend fun createCaptureTarget(): File = withContext(ioDispatcher) {
         val directory = File(appContext.cacheDir, "camera_capture").apply { mkdirs() }
-        return File(directory, "${UUID.randomUUID()}.jpg")
+        File(directory, "${UUID.randomUUID()}.jpg")
     }
 
     fun captureUri(file: File): Uri = FileProvider.getUriForFile(
@@ -60,14 +60,15 @@ class CustomerPhotoStore(
             destination.absolutePath
         } catch (e: Exception) {
             temporary.delete()
+            destination.delete()
             throw e
         } finally {
             deleteTemporaryCapture(source)
         }
     }
 
-    override fun delete(path: String) {
-        if (path.isBlank()) return
+    override suspend fun delete(path: String) = withContext(ioDispatcher) {
+        if (path.isBlank()) return@withContext
         deleteManagedFile(path)
     }
 
@@ -110,6 +111,14 @@ class CustomerPhotoStore(
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
             ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
             else -> return bitmap
         }
         val rotated = Bitmap.createBitmap(

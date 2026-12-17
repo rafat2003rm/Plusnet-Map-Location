@@ -106,7 +106,7 @@ interface CustomerLocationDao {
         "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
             "phone = :phone, customerCode = :customerCode, floorFlat = :floorFlat, " +
             "boxInfo = :boxInfo, photoPath = :photoPath, isDraft = 0, " +
-            "updatedAt = :updatedAt WHERE id = :id"
+            "updatedAt = :updatedAt WHERE id = :id AND isDraft = 1"
     )
     suspend fun completeDraft(
         id: String,
@@ -119,7 +119,7 @@ interface CustomerLocationDao {
         boxInfo: String,
         photoPath: String,
         updatedAt: Long,
-    )
+    ): Int
 
     @Query(
         "UPDATE customers SET name = :name, notes = :notes, category = :category, " +
@@ -139,13 +139,13 @@ interface CustomerLocationDao {
         boxInfo: String,
         photoPath: String,
         updatedAt: Long,
-    )
+    ): Int
 
     @Query("UPDATE customers SET address = :address, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateAddress(id: String, address: String, updatedAt: Long)
 
     @Query("UPDATE customers SET photoPath = :photoPath, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updatePhotoPath(id: String, photoPath: String, updatedAt: Long)
+    suspend fun updatePhotoPath(id: String, photoPath: String, updatedAt: Long): Int
 
     /**
      * Satellite Pin-Adjust (v3.2.5): move ONLY a still-unnamed draft to the

@@ -45,6 +45,7 @@ data class ManifestFetchOutcome(
     val error: UpdateError?,
     /** Short non-sensitive diagnostic (e.g. "HTTP 503", "SSLException") shown subtly on error states. */
     val errorDetail: String? = null,
+    val httpStatusCode: Int? = null,
 )
 
 /**
@@ -88,7 +89,14 @@ class UpdateRepository(
     suspend fun cachedManifest(): UpdateManifest? = withContext(ioDispatcher) {
         val json = cache.loadJson() ?: return@withContext null
         try {
-            UpdateManifestParser.parse(json)
+            val manifest = UpdateManifestParser.parse(json)
+            if (!UpdateManifestParser.isPlaceholder(manifest) &&
+                UpdatePolicy.isExpiredOrFutureDated(manifest, nowMs())
+            ) {
+                null
+            } else {
+                manifest
+            }
         } catch (e: UpdateManifestException) {
             // Stale/corrupted cache entry: never crash the check because of
             // it — it is simply ignored and overwritten by the next
@@ -124,6 +132,7 @@ class UpdateRepository(
     suspend fun fetchLatest(): ManifestFetchOutcome = withContext(ioDispatcher) {
         val now = nowMs()
         var detail: String?
+        var httpStatusCode: Int? = null
         val freshError: UpdateError = try {
             val json = fetchManifestJson()
             val manifest = UpdateManifestParser.parse(json)
@@ -149,6 +158,7 @@ class UpdateRepository(
             )
         } catch (e: UpdateHttpException) {
             detail = "HTTP ${e.statusCode}"
+            httpStatusCode = e.statusCode
             UpdateLog.e("Manifest fetch failed with HTTP status ${e.statusCode}", e)
             httpErrorForCode(e.statusCode)
         } catch (e: UpdateManifestException) {
@@ -158,7 +168,7 @@ class UpdateRepository(
         } catch (e: SSLException) {
             detail = diagnosticText(e)
             UpdateLog.e("Manifest fetch failed during TLS handshake", e)
-            UpdateError.HTTP_ERROR
+            UpdateError.TLS_ERROR
         } catch (e: IOException) {
             detail = diagnosticText(e)
             UpdateLog.e("Manifest fetch failed at the transport layer", e)
@@ -183,6 +193,7 @@ class UpdateRepository(
                 fromCache = true,
                 error = freshError,
                 errorDetail = detail,
+                httpStatusCode = httpStatusCode,
             )
         }
         ManifestFetchOutcome(
@@ -190,6 +201,7 @@ class UpdateRepository(
             fromCache = false,
             error = freshError,
             errorDetail = detail,
+            httpStatusCode = httpStatusCode,
         )
     }
 

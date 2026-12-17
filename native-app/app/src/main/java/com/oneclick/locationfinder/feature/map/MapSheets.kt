@@ -110,7 +110,7 @@ internal fun CustomerMarkerSheet(
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = customer.name.ifBlank { strings.unnamedLocation },
+                        text = customer.primaryLabel.ifBlank { strings.unnamedLocation },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,

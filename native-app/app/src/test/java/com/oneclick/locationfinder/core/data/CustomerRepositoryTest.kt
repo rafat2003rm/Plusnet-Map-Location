@@ -21,7 +21,7 @@ import org.junit.Test
 private class RecordingPhotoManager : CustomerPhotoManager {
     val deletedPaths = mutableListOf<String>()
 
-    override fun delete(path: String) {
+    override suspend fun delete(path: String) {
         deletedPaths += path
     }
 }
@@ -88,9 +88,10 @@ private class FakeDao : CustomerLocationDao {
         boxInfo: String,
         photoPath: String,
         updatedAt: Long,
-    ) {
-        val i = rows.indexOfFirst { it.id == id }
-        if (i >= 0) rows[i] = rows[i].copy(
+    ): Int {
+        val i = rows.indexOfFirst { it.id == id && it.isDraft }
+        if (i < 0) return 0
+        rows[i] = rows[i].copy(
             name = name,
             notes = notes,
             category = category,
@@ -102,6 +103,7 @@ private class FakeDao : CustomerLocationDao {
             isDraft = false,
             updatedAt = updatedAt,
         )
+        return 1
     }
 
     override suspend fun updateDetails(
@@ -116,9 +118,10 @@ private class FakeDao : CustomerLocationDao {
         boxInfo: String,
         photoPath: String,
         updatedAt: Long,
-    ) {
+    ): Int {
         val i = rows.indexOfFirst { it.id == id }
-        if (i >= 0) rows[i] = rows[i].copy(
+        if (i < 0) return 0
+        rows[i] = rows[i].copy(
             name = name,
             notes = notes,
             category = category,
@@ -131,6 +134,7 @@ private class FakeDao : CustomerLocationDao {
             isDraft = false,
             updatedAt = updatedAt,
         )
+        return 1
     }
 
     override suspend fun updateAddress(id: String, address: String, updatedAt: Long) {
@@ -138,9 +142,11 @@ private class FakeDao : CustomerLocationDao {
         if (i >= 0) rows[i] = rows[i].copy(address = address, updatedAt = updatedAt)
     }
 
-    override suspend fun updatePhotoPath(id: String, photoPath: String, updatedAt: Long) {
+    override suspend fun updatePhotoPath(id: String, photoPath: String, updatedAt: Long): Int {
         val i = rows.indexOfFirst { it.id == id }
-        if (i >= 0) rows[i] = rows[i].copy(photoPath = photoPath, updatedAt = updatedAt)
+        if (i < 0) return 0
+        rows[i] = rows[i].copy(photoPath = photoPath, updatedAt = updatedAt)
+        return 1
     }
 
     override suspend fun updateDraftCoordinates(
@@ -170,12 +176,19 @@ class CustomerRepositoryTest {
         elapsedRealtimeNanos = 5_000_000_000L,
     )
 
-    private fun entity(id: String, name: String, lat: Double, lng: Double, createdAt: Long = 1_000L, customerCode: String = "") =
-        CustomerLocationEntity(
-            id = id, name = name, latitude = lat, longitude = lng, accuracyMeters = 10f,
-            gpsSource = "gps", isDraft = name.isBlank(), createdAt = createdAt, updatedAt = createdAt,
-            customerCode = customerCode,
-        )
+    private fun entity(
+        id: String,
+        name: String,
+        lat: Double,
+        lng: Double,
+        createdAt: Long = 1_000L,
+        customerCode: String = "",
+        isDraft: Boolean = false,
+    ) = CustomerLocationEntity(
+        id = id, name = name, latitude = lat, longitude = lng, accuracyMeters = 10f,
+        gpsSource = "gps", isDraft = isDraft, createdAt = createdAt, updatedAt = createdAt,
+        customerCode = customerCode,
+    )
 
     @Test
     fun `draft is persisted immediately before any name exists`() = runBlocking {
@@ -327,6 +340,41 @@ class CustomerRepositoryTest {
     }
 
     @Test
+    fun `finalized record cannot be finalized again or overwritten`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+        repo.completeDraft(
+            draft.id,
+            "",
+            "",
+            "",
+            customerCode = "PNCM001",
+            nowMillis = 6_000L,
+        )
+
+        try {
+            repo.completeDraft(
+                draft.id,
+                "Changed",
+                "",
+                "",
+                customerCode = "PNCM001",
+                nowMillis = 7_000L,
+            )
+            fail("finalized record must not be overwritten by completeDraft")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("already finalized"))
+        }
+
+        val stored = dao.rows.single()
+        assertFalse(stored.isDraft)
+        assertEquals("", stored.name)
+        assertEquals("PNCM001", stored.customerCode)
+        assertEquals(6_000L, stored.updatedAt)
+    }
+
+    @Test
     fun `duplicate detection matches on customerCode case-insensitive`() = runBlocking {
         val dao = FakeDao()
         val repo = CustomerRepository(dao)
@@ -416,7 +464,7 @@ class CustomerRepositoryTest {
             entity("keep-1", "Changed Name", 24.5, 91.5),            // id clash -> skip
             entity("new-2", "existing", 23.810332, 90.412518),       // coord+name clash -> skip
             entity("new-3", "Fresh Customer", 25.0, 92.0),           // import
-            entity("new-4", "", 26.0, 93.0),                         // unnamed draft imports
+            entity("new-4", "", 26.0, 93.0, isDraft = true),         // unnamed draft imports
         )
         val result = repo.importLocations(incoming)
 
@@ -425,6 +473,35 @@ class CustomerRepositoryTest {
         assertEquals("Existing", dao.rows.first { it.id == "keep-1" }.name)
         assertNotEquals(null, dao.rows.firstOrNull { it.id == "new-3" })
         assertNull(dao.rows.firstOrNull { it.id == "new-2" })
+    }
+
+    @Test
+    fun `import skips a different id with the same coordinates and customer code`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        dao.rows += entity(
+            "existing-code",
+            "",
+            23.810332,
+            90.412518,
+            customerCode = "PNCM001",
+        )
+
+        val result = repo.importLocations(
+            listOf(
+                entity(
+                    "incoming-code",
+                    "",
+                    23.810332,
+                    90.412518,
+                    customerCode = "pncm001",
+                ),
+            ),
+        )
+
+        assertEquals(0, result.imported)
+        assertEquals(1, result.skippedDuplicates)
+        assertNull(dao.rows.firstOrNull { it.id == "incoming-code" })
     }
 
     @Test

@@ -270,7 +270,7 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         } == true
 
     val satelliteGatePassed: Boolean
-        get() = satellitesUsedInFix == null ||
+        get() = satellitesUsedInFix != null &&
             satellitesUsedInFix!! >= PrecisionFixAverager.MIN_SATELLITES_USED
 
     fun onGnssStatus(usedInFix: Int?, visible: Int?) {

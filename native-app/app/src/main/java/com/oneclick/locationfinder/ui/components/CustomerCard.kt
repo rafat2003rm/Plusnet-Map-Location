@@ -78,13 +78,13 @@ fun CustomerCard(
     /** One-tap dialer (ACTION_DIAL, no permission). Shown only when a phone exists. */
     onCall: (() -> Unit)? = null,
 ) {
-    val isDraft = customer.isDraft || customer.name.isBlank()
-    val containerColor = if (isDraft) {
+    val isPending = customer.isPending
+    val containerColor = if (isPending) {
         MaterialTheme.colorScheme.tertiaryContainer
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val borderStroke = if (isDraft) {
+    val borderStroke = if (isPending) {
         BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary)
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -130,7 +130,7 @@ fun CustomerCard(
                         .size(42.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isDraft) {
+                            if (isPending) {
                                 MaterialTheme.colorScheme.tertiary
                             } else {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -138,7 +138,7 @@ fun CustomerCard(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (isDraft) {
+                    if (isPending) {
                         Icon(
                             imageVector = Icons.Filled.Place,
                             contentDescription = null,
@@ -146,7 +146,7 @@ fun CustomerCard(
                         )
                     } else {
                         Text(
-                            text = customer.name.trim().firstOrNull()?.toString() ?: "•",
+                            text = primaryLabel.trim().firstOrNull()?.toString() ?: "•",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -156,13 +156,13 @@ fun CustomerCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isDraft) strings.unnamedLocation else primaryLabel,
+                        text = if (isPending) strings.unnamedLocation else primaryLabel,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (secondaryLabel.isNotBlank() && !compact) {
+                    if (!secondaryLabel.isNullOrBlank() && !compact) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = secondaryLabel,
@@ -278,7 +278,7 @@ fun CustomerCard(
 
             // Full mode (Saved): hairline divider + single clean action bar.
             if (!compact) {
-                if (isDraft && onAddName != null) {
+                if (customer.isDraft && onAddName != null) {
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(Modifier.height(12.dp))

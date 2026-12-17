@@ -138,8 +138,9 @@ column/query reference.
   optional. `Validation.validateName` allows empty string; `validateCustomerCode`
   (now `validateRequiredCustomerCode`) enforces non-empty, trimmed, ≤60 chars.
   `CustomerLocationEntity` gains `primaryLabel`/`secondaryLabel` helpers:
-  `primaryLabel` = `customerCode` when present, else `name` (or "Unnamed");
-  `secondaryLabel` = `name` when `customerCode` is primary. Applied across
+  `primaryLabel` = `customerCode` when present, else `name` (blank for an
+  incomplete draft); `secondaryLabel` = `name` only when `customerCode` is
+  primary and the optional name is present. Applied across
   `CustomerCard`, `CustomerDetailSheet`, `CustomerFormSheet` (field reorder:
   customerCode first, name second), `CaptureNameSheet`, `MapMarkers` (GeoJSON
   includes `customerCode`), `MapSearchBar` (suggestions use labels), and all
@@ -154,7 +155,7 @@ column/query reference.
   clamped 16). **Satellite Hybrid** = Esri Imagery (18) + roads/labels (16).
   **Dark Street** = Esri Dark Base/Reference (15). MapLibre over-zooms the
   last sharp tile cleanly through z22 without ever requesting Esri z17+ tiles
-  that return "Map data not yet available" watermarks. Tests assert exact
+  that return provider watermark tiles. Tests assert exact
   `maxzoom` ceilings.
 - **Background update notifications:** Added `POST_NOTIFICATIONS` permission
   (Android 13+). `UpdateNotificationManager` creates high-importance channel
@@ -165,6 +166,43 @@ column/query reference.
   checks `lastNotifiedVersionCode` in `update_prefs` for deduplication.
   `UpdateViewModel` reads `lastNotifiedVersionCode` on init. Settings shows
   permission status and "Enable update notifications" action row.
+
+## v3.3.2 additions (PPPoE-only integrity and stability audit, versionCode 17)
+
+- **Single source of truth for lifecycle state:** `CustomerDisplayState` derives
+  pending state only from `isDraft` (plus the legacy both-identities-blank case).
+  A finalized PPPoE-only row has `isPending=false`, `primaryLabel=PNCM001`, and
+  no secondary label. `buildCustomerDetailRows(customer, strings)` is a pure
+  helper that emits PPPoE / Customer ID exactly once and omits a blank optional
+  Customer Name. Cards, details, maps, search, delete prompts, and export
+  previews use the same state instead of inferring pending state from a blank name.
+- **Draft, backup, and export integrity:** finalization updates only rows with
+  `isDraft=1` and fails when no row changed. Backup import preserves the exported
+  `isDraft` flag (legacy backups fall back to the old name rule). Duplicate
+  detection uses one code-first identity key across live capture, import preview,
+  and import. CSV and PDF project raw customer code/name columns; KML preserves
+  actual names and supplementary Unicode. Room schema v3 is unchanged.
+- **Transactional photos:** edit forms stage WebP paths locally and commit them
+  only with a successful Save; Cancel discards staged files without touching Room
+  or the previous photo. Failed/cancelled immediate photo updates clean up newly
+  created files, file work stays on IO, and camera targets survive configuration
+  recreation.
+- **Updater and notification hardening:** transient manifest failures return
+  `Result.retry()`, deterministic 404/invalid-manifest failures complete cleanly,
+  and the unique periodic work remains `ExistingPeriodicWorkPolicy.KEEP`.
+  Notification delivery checks permission, global state, and channel importance;
+  notification taps use `SINGLE_TOP`, consume `EXTRA_OPEN_UPDATE`, and work from
+  cold start as well as foreground/background. Optional and mandatory release
+  notification state is tracked separately so mandatory escalation is not lost.
+- **Map and location hardening:** direct Android GNSS APIs now report used/visible
+  satellites and C/N0 correctly; the satellite gate fails closed when telemetry is
+  unknown. Capture uses Android fix measurement time, rejects stale cached fixes,
+  stops listeners before teardown, cancels on Activity pause, and pauses prewarm
+  outside Home/Map. MapLibre lifecycle events are forwarded once in order,
+  destruction is ordered pause → stop → destroy, low-memory callbacks are
+  registered separately, cluster expansion avoids mutable-source native calls,
+  style generations are guarded, and repeated tile failures expose the offline
+  saved-location list.
 
 ## v3.2.7 notes (Offline Precision GNSS Engine + Satellite Pin-Adjust; first public production)
 

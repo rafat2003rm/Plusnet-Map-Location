@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +49,7 @@ import androidx.core.net.toUri
 import com.oneclick.locationfinder.core.photo.CustomerPhotoStore
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -54,37 +57,45 @@ import java.io.File
 fun CustomerPhotoEditor(
     strings: AppStrings,
     photoPath: String,
-    onPhotoPicked: (Uri) -> Unit,
+    onPhotoPicked: suspend (Uri) -> Unit,
     onRemovePhoto: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val photoStore = remember { CustomerPhotoStore(context) }
-    var captureTarget by remember { mutableStateOf<File?>(null) }
+    val scope = rememberCoroutineScope()
+    var captureTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showPreview by remember { mutableStateOf(false) }
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
     ) { success ->
-        val target = captureTarget
-        captureTarget = null
+        val target = captureTargetPath?.let(::File)
+        captureTargetPath = null
         if (success && target != null) {
-            onPhotoPicked(target.toUri())
-        } else {
-            target?.delete()
+            scope.launch {
+                onPhotoPicked(target.toUri())
+                withContext(Dispatchers.IO) { target.delete() }
+            }
+        } else if (target != null) {
+            scope.launch(Dispatchers.IO) { target.delete() }
         }
     }
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) onPhotoPicked(uri)
-    }
-    val thumbnail by produceState<android.graphics.Bitmap?>(null, photoPath) {
-        value = if (photoPath.isBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(photoPath) }
+        if (uri != null) {
+            scope.launch { onPhotoPicked(uri) }
         }
     }
+    val thumbnailResult by produceState<Pair<Boolean, android.graphics.Bitmap?>?>(null, photoPath) {
+        value = if (photoPath.isBlank()) {
+            Pair(true, null)
+        } else {
+            val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(photoPath) }
+            Pair(true, bitmap)
+        }
+    }
+    val thumbnail = thumbnailResult?.second
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -104,13 +115,20 @@ fun CustomerPhotoEditor(
         }
         if (thumbnail != null) {
             Image(
-                bitmap = thumbnail!!.asImageBitmap(),
+                bitmap = thumbnail.asImageBitmap(),
                 contentDescription = strings.photoDescription,
                 modifier = Modifier
                     .padding(top = 8.dp)
                     .size(112.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable { showPreview = true },
+            )
+        } else if (thumbnailResult?.first == true && photoPath.isNotBlank()) {
+            Text(
+                text = strings.photoMissing,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -121,13 +139,16 @@ fun CustomerPhotoEditor(
         ) {
             Button(
                 onClick = {
-                    val target = photoStore.createCaptureTarget()
-                    captureTarget = target
-                    runCatching {
-                        takePictureLauncher.launch(photoStore.captureUri(target))
-                    }.onFailure {
-                        captureTarget = null
-                        target.delete()
+                    scope.launch {
+                        val target = photoStore.createCaptureTarget()
+                        captureTargetPath = target.absolutePath
+                        val launched = runCatching {
+                            takePictureLauncher.launch(photoStore.captureUri(target))
+                        }.isSuccess
+                        if (!launched) {
+                            captureTargetPath = null
+                            withContext(Dispatchers.IO) { target.delete() }
+                        }
                     }
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -140,9 +161,11 @@ fun CustomerPhotoEditor(
             }
             OutlinedButton(
                 onClick = {
-                    galleryLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
+                    runCatching {
+                        galleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    }
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
@@ -165,7 +188,7 @@ fun CustomerPhotoEditor(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    bitmap = thumbnail!!.asImageBitmap(),
+                    bitmap = thumbnail.asImageBitmap(),
                     contentDescription = strings.photoDescription,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().clickable { showPreview = false },

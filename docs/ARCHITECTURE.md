@@ -110,16 +110,16 @@ installed < minimumSupportedVersionCode`; never downgrade) →
 (SHA-256, package id, versionCode, signer-vs-installed match) →
 `PackageInstaller` (system installer UI, user-approved). The live
 `forceUpdate`/`minimumSupportedVersionCode` come from the repo-root
-`release-policy.json` (v3.2.10: optional, `false` / `12`), and the workflow
+  `release-policy.json` (v3.3.2: optional, `false` / `12`), and the workflow
 fails if the generated `version.json` does not match that policy.
 Publishing side: `.github/workflows/release-apk.yml` (see
 `../RELEASE_GUIDE.md`).
 
 ## v3.2.10 additions (clean retry of v3.2.9 features)
 
-- `core/map/RasterMapConfig.kt` holds the pure CARTO Positron raster Street
-  and Esri/CARTO satellite hybrid JSON; `MapLayerMode.RASTER_STREET` is
-  selectable in the Layers switcher and Pin-Adjust, with attribution and
+- `core/map/RasterMapConfig.kt` holds the pure OpenStreetMap/Esri raster Street,
+  Satellite Hybrid, Dark, and OSM-only Street JSON; `MapLayerMode.RASTER_STREET`
+  is selectable in the Layers switcher and Pin-Adjust, with attribution and
   JVM tests (`RasterMapConfigTest`).
 - `res/drawable/ic_layers.xml` is a core-only 24dp Material Layers vector;
   the switcher/attribution use `painterResource(R.drawable.ic_layers)`

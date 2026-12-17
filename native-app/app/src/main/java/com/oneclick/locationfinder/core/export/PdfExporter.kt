@@ -123,21 +123,7 @@ class PdfExporter {
 
         val maxRowHeight = (usableLaterPages * 0.92f).coerceAtLeast(60f)
         val rowLayouts: List<RowLayout> = records.mapIndexed { index, record ->
-            val texts = listOf(
-                (index + 1).toString(),
-                record.primaryLabel.ifBlank { "—" },
-                record.secondaryLabel.ifBlank { "—" },
-                record.phone.ifBlank { "—" },
-                record.floorFlat.ifBlank { "—" },
-                record.boxInfo.ifBlank { "—" },
-                Format.coordinate(record.latitude),
-                Format.coordinate(record.longitude),
-                Format.accuracy(record.accuracyMeters, includeSign = false),
-                record.address,
-                record.notes,
-                Format.csvDate(record.createdAt),
-                Format.csvTime(record.createdAt),
-            )
+            val texts = buildPdfExportRow(record, index + 1)
             val layouts = texts.mapIndexed { col, text ->
                 layoutCell(text, columns[col].widthFraction, bodyPaint, maxRowHeight)
             }

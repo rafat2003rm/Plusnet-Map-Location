@@ -89,7 +89,7 @@ class MapProviderConfigTest {
     fun `user agent identifies the app for OpenStreetMap requests`() {
         assertTrue(MapProviderConfig.USER_AGENT.contains("PluswebLocation"))
         assertTrue(MapProviderConfig.USER_AGENT.contains("com.oneclick.locationfinder"))
-        assertTrue(MapProviderConfig.USER_AGENT.contains("3.3.1"))
+        assertTrue(MapProviderConfig.USER_AGENT.contains("3.3.2"))
     }
 
     @Test

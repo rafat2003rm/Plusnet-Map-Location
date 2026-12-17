@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.feature.capture
 
+import android.content.ComponentCallbacks2
 import android.os.Bundle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
@@ -118,33 +119,36 @@ fun PinAdjustMap(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (engineType == MapEngineType.GOOGLE) {
-            GooglePinAdjustCanvas(
-                cameraState = googleCameraState,
-                layerMode = layerMode,
-                onReady = { ready = true },
-                onError = { loadFailed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            MapLibrePinAdjustCanvas(
-                initialLatitude = initialLatitude,
-                initialLongitude = initialLongitude,
-                layerMode = layerMode,
-                onCoordinateChanged = { mapLibreCoordinate = it },
-                onReady = { ready = true },
-                onError = { loadFailed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
+        if (!loadFailed) {
+            if (engineType == MapEngineType.GOOGLE) {
+                GooglePinAdjustCanvas(
+                    cameraState = googleCameraState,
+                    layerMode = layerMode,
+                    onReady = { ready = true },
+                    onError = { loadFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                MapLibrePinAdjustCanvas(
+                    initialLatitude = initialLatitude,
+                    initialLongitude = initialLongitude,
+                    layerMode = layerMode,
+                    onCoordinateChanged = { mapLibreCoordinate = it },
+                    onReady = { ready = true },
+                    onError = { loadFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         val crosshairColor = MaterialTheme.colorScheme.primary
         val crosshairOnPrimary = MaterialTheme.colorScheme.onPrimary
-        Canvas(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(56.dp),
-        ) {
+        if (!loadFailed) {
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(56.dp),
+            ) {
             val center = Offset(size.width / 2f, size.height / 2f)
             drawCircle(color = crosshairColor, radius = size.minDimension / 2f, center = center)
             drawCircle(color = crosshairOnPrimary, radius = 5.dp.toPx(), center = center)
@@ -174,6 +178,7 @@ fun PinAdjustMap(
                 Offset(center.x, center.y + arm),
                 strokeWidth = 2.5.dp.toPx(),
             )
+            }
         }
 
         Column(
@@ -447,26 +452,62 @@ private fun MapLibrePinAdjustCanvas(
 
     DisposableEffect(lifecycleOwner, mapView) {
         mapView.onCreate(Bundle())
+        var started = false
+        var resumed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_START -> if (!started) {
+                    started = true
+                    mapView.onStart()
+                }
+                Lifecycle.Event.ON_RESUME -> if (!resumed) {
+                    resumed = true
+                    mapView.onResume()
+                }
+                Lifecycle.Event.ON_PAUSE -> if (resumed) {
+                    resumed = false
+                    mapView.onPause()
+                }
+                Lifecycle.Event.ON_STOP -> if (started) {
+                    started = false
+                    mapView.onStop()
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            mapView.onStart()
-            mapView.onResume()
-        }
         onDispose {
             disposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView.onLowMemory()
+            if (resumed) {
+                resumed = false
+                mapView.onPause()
+            }
+            if (started) {
+                started = false
+                mapView.onStop()
+            }
             mapView.onDestroy()
         }
+    }
+
+    DisposableEffect(context, mapView) {
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+
+            override fun onLowMemory() {
+                mapView.onLowMemory()
+            }
+
+            override fun onTrimMemory(level: Int) {
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                    mapView.onLowMemory()
+                }
+            }
+        }
+        val appContext = context.applicationContext
+        appContext.registerComponentCallbacks(callbacks)
+        onDispose { appContext.unregisterComponentCallbacks(callbacks) }
     }
 
     DisposableEffect(mapRef) {
@@ -509,6 +550,7 @@ private fun MapLibrePinAdjustCanvas(
         }
         map.setStyle(builder) {
             if (!disposed) {
+                MapNetwork.resetNetworkMonitor()
                 styleLoaded = true
                 onReady()
             }
@@ -519,6 +561,17 @@ private fun MapLibrePinAdjustCanvas(
         if (disposed || mapRef == null || styleLoaded) return@LaunchedEffect
         delay(PIN_STYLE_TIMEOUT_MS)
         if (!styleLoaded) onError()
+    }
+
+    LaunchedEffect(mapRef, styleLoaded) {
+        if (!styleLoaded) return@LaunchedEffect
+        while (!disposed) {
+            delay(2_000L)
+            if (MapNetwork.hasPersistentTileFailure()) {
+                onError()
+                break
+            }
+        }
     }
 
     LaunchedEffect(mapRef, styleLoaded) {

@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleUpdateIntent(intent)
     }
 
@@ -75,26 +76,32 @@ class MainActivity : ComponentActivity() {
                     this@MainActivity,
                     Manifest.permission.POST_NOTIFICATIONS,
                 ) == PackageManager.PERMISSION_GRANTED
-                if (!requested && !granted) {
-                    prefs.edit()
-                        .putBoolean(
-                            UpdateNotificationPolicy.KEY_NOTIFICATION_PERMISSION_REQUESTED,
-                            true,
-                        )
-                        .apply()
-                    true
-                } else {
-                    false
-                }
+                if (!requested && !granted) true else false
             }
             if (shouldRequest) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                val launched = runCatching {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }.isSuccess
+                if (launched) {
+                    withContext(Dispatchers.IO) {
+                        getSharedPreferences(
+                            UpdateNotificationPolicy.PREFS_NAME,
+                            MODE_PRIVATE,
+                        ).edit()
+                            .putBoolean(
+                                UpdateNotificationPolicy.KEY_NOTIFICATION_PERMISSION_REQUESTED,
+                                true,
+                            )
+                            .apply()
+                    }
+                }
             }
         }
     }
 
     private fun handleUpdateIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(UpdateNotificationManager.EXTRA_OPEN_UPDATE, false) == true) {
+            intent.removeExtra(UpdateNotificationManager.EXTRA_OPEN_UPDATE)
             updateViewModel.checkManually()
         }
     }

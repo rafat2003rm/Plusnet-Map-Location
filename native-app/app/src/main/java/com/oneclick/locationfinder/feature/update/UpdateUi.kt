@@ -31,6 +31,7 @@ fun updateErrorText(strings: AppStrings, error: UpdateError, mandatory: Boolean)
             strings.updateErrorNetwork
         }
         UpdateError.HTTP_ERROR -> strings.updateErrorHttp
+        UpdateError.TLS_ERROR -> strings.updateErrorTls
         UpdateError.MANIFEST_NOT_AVAILABLE -> strings.updateErrorManifestNotAvailable
         UpdateError.INVALID_MANIFEST -> strings.updateErrorInvalidManifest
         UpdateError.DOWNLOAD_FAILED -> strings.updateErrorDownload

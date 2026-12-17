@@ -178,6 +178,19 @@ object Validation {
     fun coordinateKey(lat: Double, lng: Double): String =
         String.format(Locale.US, "%.6f,%.6f", lat, lng)
 
+    fun customerIdentityKey(
+        latitude: Double,
+        longitude: Double,
+        customerCode: String,
+        customerName: String,
+    ): String? {
+        val coordinate = coordinateKey(latitude, longitude)
+        val code = customerCode.trim().lowercase(Locale.ROOT)
+        if (code.isNotBlank()) return "$coordinate|code:$code"
+        val normalizedName = normalizeName(customerName).lowercase(Locale.ROOT)
+        return if (normalizedName.isNotBlank()) "$coordinate|name:$normalizedName" else null
+    }
+
     /**
      * Accidental-duplicate guard: primarily match on customerCode (case-insensitive)
      * when present; fallback to name+coordinates for legacy records without customerCode.
@@ -190,19 +203,16 @@ object Validation {
         customerCode: String = "",
         excludeId: String? = null,
     ): CustomerLocationEntity? {
-        val key = coordinateKey(lat, lng)
-        val normalizedName = normalizeName(name).lowercase(Locale.ROOT)
-        val normalizedCode = customerCode.trim().lowercase(Locale.ROOT)
+        val key = customerIdentityKey(lat, lng, customerCode, name) ?: return null
 
         return records.firstOrNull { record ->
             record.id != excludeId &&
-            coordinateKey(record.latitude, record.longitude) == key &&
-            (if (normalizedCode.isNotBlank()) {
-                record.customerCode.trim().lowercase(Locale.ROOT) == normalizedCode
-            } else {
-                record.customerCode.isBlank() &&
-                    normalizeName(record.name).lowercase(Locale.ROOT) == normalizedName
-            })
+                customerIdentityKey(
+                    record.latitude,
+                    record.longitude,
+                    record.customerCode,
+                    record.name,
+                ) == key
         }
     }
 }

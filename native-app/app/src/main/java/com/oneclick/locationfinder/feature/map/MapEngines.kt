@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.feature.map
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.RectF
 import android.os.Bundle
@@ -8,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -103,13 +105,13 @@ internal fun MapLibreMapCanvas(
 
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleLoaded by remember { mutableStateOf(false) }
+    var styleGeneration by remember { mutableIntStateOf(0) }
     var disposed by remember { mutableStateOf(false) }
     var namedSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var draftSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var selectedSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var myLocationSource by remember { mutableStateOf<GeoJsonSource?>(null) }
     var appliedCameraCommand by remember { mutableStateOf<MapCameraCommand?>(null) }
-    val namedSourceState by rememberUpdatedState(namedSource)
     val mapState by rememberUpdatedState(mapRef)
 
     val mapOptions = remember(context) {
@@ -122,11 +124,23 @@ internal fun MapLibreMapCanvas(
 
     DisposableEffect(lifecycleOwner, mapView) {
         mapView.onCreate(Bundle())
+        var started = false
+        var resumed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_START -> if (!started) {
+                    started = true
+                    mapView.onStart()
+                }
+                Lifecycle.Event.ON_RESUME -> if (!resumed) {
+                    resumed = true
+                    mapView.onResume()
+                }
                 Lifecycle.Event.ON_PAUSE -> {
+                    if (resumed) {
+                        resumed = false
+                        mapView.onPause()
+                    }
                     mapState?.cameraPosition?.target?.let { target ->
                         onSaveCameraState(
                             target.latitude,
@@ -134,17 +148,15 @@ internal fun MapLibreMapCanvas(
                             mapState?.cameraPosition?.zoom?.toFloat() ?: 0f,
                         )
                     }
-                    mapView.onPause()
                 }
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_STOP -> if (started) {
+                    started = false
+                    mapView.onStop()
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            mapView.onStart()
-            mapView.onResume()
-        }
         onDispose {
             disposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -155,9 +167,35 @@ internal fun MapLibreMapCanvas(
                     mapState?.cameraPosition?.zoom?.toFloat() ?: 0f,
                 )
             }
-            mapView.onLowMemory()
+            if (resumed) {
+                resumed = false
+                mapView.onPause()
+            }
+            if (started) {
+                started = false
+                mapView.onStop()
+            }
             mapView.onDestroy()
         }
+    }
+
+    DisposableEffect(context, mapView) {
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+
+            override fun onLowMemory() {
+                mapView.onLowMemory()
+            }
+
+            override fun onTrimMemory(level: Int) {
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                    mapView.onLowMemory()
+                }
+            }
+        }
+        val appContext = context.applicationContext
+        appContext.registerComponentCallbacks(callbacks)
+        onDispose { appContext.unregisterComponentCallbacks(callbacks) }
     }
 
     DisposableEffect(mapRef) {
@@ -179,9 +217,7 @@ internal fun MapLibreMapCanvas(
                 }.getOrDefault(emptyList())
                 val cluster = clusterFeatures.firstOrNull { it.hasProperty("point_count") }
                 if (cluster != null) {
-                    val zoom = runCatching {
-                        namedSourceState?.getClusterExpansionZoom(cluster)?.toDouble()
-                    }.getOrNull() ?: (map.cameraPosition.zoom + 2.0)
+                    val zoom = map.cameraPosition.zoom + 2.0
                     map.animateCamera(
                         CameraUpdateFactory.newCameraPosition(
                             CameraPosition.Builder()
@@ -220,6 +256,12 @@ internal fun MapLibreMapCanvas(
         if (disposed) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
         styleLoaded = false
+        val generation = styleGeneration + 1
+        styleGeneration = generation
+        namedSource = null
+        draftSource = null
+        selectedSource = null
+        myLocationSource = null
         val builder = when (layerMode) {
             MapLayerMode.STREET -> Style.Builder().fromJson(MapProviderConfig.streetStyleJson())
             MapLayerMode.SATELLITE -> Style.Builder().fromJson(MapProviderConfig.satelliteStyleJson())
@@ -227,7 +269,8 @@ internal fun MapLibreMapCanvas(
             MapLayerMode.DARK -> Style.Builder().fromJson(MapProviderConfig.darkStyleJson())
         }
         map.setStyle(builder) { style ->
-            if (!disposed) {
+            if (!disposed && generation == styleGeneration) {
+                MapNetwork.resetNetworkMonitor()
                 val sources = installMapStyleLayers(style)
                 namedSource = sources.named
                 draftSource = sources.drafts
@@ -245,17 +288,29 @@ internal fun MapLibreMapCanvas(
         if (!styleLoaded) onError()
     }
 
+    LaunchedEffect(mapRef, styleLoaded) {
+        if (!styleLoaded) return@LaunchedEffect
+        while (!disposed) {
+            delay(2_000L)
+            if (MapNetwork.hasPersistentTileFailure()) {
+                onError()
+                break
+            }
+        }
+    }
+
     LaunchedEffect(styleLoaded, customers) {
+        if (!styleLoaded) return@LaunchedEffect
         val named = namedSource ?: return@LaunchedEffect
         val drafts = draftSource ?: return@LaunchedEffect
         named.setGeoJson(
             FeatureCollection.fromFeatures(
-                customers.filter { !it.isDraft && it.name.isNotBlank() }.map(::customerFeature),
+                customers.filter { !it.isPending }.map(::customerFeature),
             ),
         )
         drafts.setGeoJson(
             FeatureCollection.fromFeatures(
-                customers.filter { it.isDraft || it.name.isBlank() }.map(::customerFeature),
+                customers.filter { it.isPending }.map(::customerFeature),
             ),
         )
     }
@@ -501,9 +556,9 @@ private fun GoogleCustomerMarker(
     Marker(
         state = markerState,
         icon = icon,
-        title = customer.name.ifBlank { null },
+        title = customer.primaryLabel.ifBlank { null },
         snippet = customer.address.ifBlank { null },
-        contentDescription = customer.name.ifBlank { null },
+        contentDescription = customer.primaryLabel.ifBlank { null },
         zIndex = if (selected) 2f else 1f,
         onClick = {
             onClick()

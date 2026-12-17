@@ -13,7 +13,7 @@ This is the canonical release-engineering guide for the native app in
 | Signed with | Android **Debug** cert | Stable **production release key** (GitHub secrets) | Same production key |
 | Distributed via | `Testing-APK/` folder, sideload | GitHub Release asset | In-app gate → system installer |
 | Upgrades test builds? | Yes (same debug signer) | **No — see Signing migration** | n/a (same-signer production→production only) |
-| `version.json` touched? | Never | Yes, after publish (policy-driven; v3.3.1: `forceUpdate=false`, min 12) | This *is* the forcing mechanism |
+| `version.json` touched? | Never | Yes, after publish (policy-driven; v3.3.2: `forceUpdate=false`, min 12) | This *is* the forcing mechanism |
 
 A request for a "new version" (see `AGENT.md` §Two-Stage Approval-Gated
 Release Protocol) means **Stage 1 only** until the owner approves. Never
@@ -44,7 +44,7 @@ signing secrets only in GitHub repository secrets).
 - `versionName` (semver `MAJOR.MINOR.PATCH`) lives in
   `native-app/app/build.gradle.kts` and must equal the Git tag minus `v`.
 - `versionCode` is a monotonically increasing integer, **never reused**:
-  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0, 16 = v3.3.1.
+  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0, 16 = v3.3.1, 17 = v3.3.2.
 - Tags are strict `vMAJOR.MINOR.PATCH` (`v3.2.0`, `v3.2.1`, `v4.0.0`).
   The workflow rejects anything else (leading zeros, suffixes, `v3.2`…).
 - The workflow also rejects a tag whose `versionCode` does not exceed the
@@ -67,8 +67,8 @@ The live update policy is a small JSON file at the repository root:
 - `forceUpdate: true`: any installed build below
   `minimumSupportedVersionCode` gets the non-dismissable mandatory gate;
   builds at/above the minimum still see an optional update.
-- v3.3.1 is the current optional release (`false` / `12`), so v3.2.8
-  devices keep using the app while v3.3.1 is offered normally. The
+- v3.3.2 is the current optional release (`false` / `12`), so v3.2.8
+  devices keep using the app while v3.3.2 is offered normally. The
   v3.2.9 tag was pushed but its CI failed before publishing on an invalid
   workflow YAML; it is not live and was never reused. A future mandatory
   release changes this policy deliberately and commits it with the release.

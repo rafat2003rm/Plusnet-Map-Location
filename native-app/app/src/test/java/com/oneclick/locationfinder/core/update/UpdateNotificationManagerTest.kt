@@ -25,4 +25,30 @@ class UpdateNotificationManagerTest {
     fun `older release should not notify`() {
         assertFalse(UpdateNotificationPolicy.shouldNotify(15, 16))
     }
+
+    @Test
+    fun `mandatory escalation notifies even after an optional notification`() {
+        assertTrue(
+            UpdateNotificationPolicy.shouldNotify(
+                latestVersionCode = 17,
+                isMandatory = true,
+                lastOptionalNotifiedVersionCode = 17,
+                lastMandatoryNotifiedVersionCode = -1,
+                skippedOptionalVersionCode = 17,
+            ),
+        )
+    }
+
+    @Test
+    fun `skipped optional release is not notified`() {
+        assertFalse(
+            UpdateNotificationPolicy.shouldNotify(
+                latestVersionCode = 17,
+                isMandatory = false,
+                lastOptionalNotifiedVersionCode = -1,
+                lastMandatoryNotifiedVersionCode = -1,
+                skippedOptionalVersionCode = 17,
+            ),
+        )
+    }
 }

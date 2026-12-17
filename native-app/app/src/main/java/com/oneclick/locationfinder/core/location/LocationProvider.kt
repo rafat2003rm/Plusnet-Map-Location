@@ -134,39 +134,13 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         val observedAt = SystemClock.elapsedRealtimeNanos()
         return try {
             val usedCn0 = mutableListOf<Float>()
-            var visible: Int
+            val visible = status.satelliteCount
             var used = 0
-            val satelliteList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                runCatching {
-                    status.javaClass.getMethod("getSatellites").invoke(status) as? List<*>
-                }.getOrNull()
-            } else {
-                null
-            }
-            if (satelliteList != null) {
-                visible = satelliteList.size
-                for (satellite in satelliteList) {
-                    if (satellite == null) continue
-                    val inFix = satellite.javaClass.getMethod("usedInFix").invoke(satellite) as? Boolean
-                    if (inFix != true) continue
-                    used++
-                    val cn0 = satellite.javaClass.getMethod("getCn0DbHz").invoke(satellite) as? Float
-                    if (cn0 != null && cn0.isFinite() && cn0 >= 0f) usedCn0 += cn0
-                }
-            } else {
-                val total = status.javaClass.getMethod("getSatelliteCount").invoke(status) as Int
-                visible = total
-                for (index in 0 until total) {
-                    val satellite = status.javaClass.getMethod(
-                        "getSatellite",
-                        Int::class.javaPrimitiveType,
-                    ).invoke(status, index) ?: continue
-                    val inFix = satellite.javaClass.getMethod("usedInFix").invoke(satellite) as? Boolean
-                    if (inFix != true) continue
-                    used++
-                    val cn0 = satellite.javaClass.getMethod("getCn0DbHz").invoke(satellite) as? Float
-                    if (cn0 != null && cn0.isFinite() && cn0 >= 0f) usedCn0 += cn0
-                }
+            for (index in 0 until visible) {
+                if (!status.usedInFix(index)) continue
+                used++
+                val cn0 = status.getCn0DbHz(index)
+                if (cn0.isFinite() && cn0 >= 0f) usedCn0 += cn0
             }
             val medianCn0 = if (usedCn0.isEmpty()) {
                 null
@@ -200,10 +174,12 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             }
         }
 
-    private fun registerGnss(manager: LocationManager, callback: GnssStatus.Callback) {
-        try {
+    private fun registerGnss(manager: LocationManager, callback: GnssStatus.Callback): Boolean {
+        return try {
             manager.registerGnssStatusCallback(callback, Handler(Looper.getMainLooper()))
+            true
         } catch (e: Exception) {
+            false
         }
     }
 
@@ -273,9 +249,11 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                 override fun onLocationResult(result: LocationResult) {
                     if (!prewarmActive) return
                     for (location in result.locations) {
+                        val measuredAt = location.elapsedRealtimeNanos.takeIf { it > 0L }
+                            ?: SystemClock.elapsedRealtimeNanos()
                         val fix = location.toFix(
                             sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
-                            observedElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
+                            observedElapsedRealtimeNanos = measuredAt,
                             associateTelemetry = true,
                         ) ?: continue
                         if (PrecisionFixAverager.isCaptureSource(fix.source)) {
@@ -345,6 +323,12 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         }
     }
 
+    private suspend fun lastKnownFixWithin(maxAgeMs: Long): LocationFix? {
+        val fix = lastKnownFix() ?: return null
+        val age = BestFixSelector.ageMillis(fix, SystemClock.elapsedRealtimeNanos())
+        return if (age <= maxAgeMs) fix else null
+    }
+
     override suspend fun currentFix(
         timeoutMs: Long,
         onBestUpdate: (LocationFix) -> Unit,
@@ -355,7 +339,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         } catch (e: Exception) {
             false
         }
-        if (!gpsEnabled) return lastKnownFix()
+        if (!gpsEnabled) return lastKnownFixWithin(BestFixSelector.FAST_PATH_MAX_AGE_MS)
         val deferred = CompletableDeferred<LocationFix?>()
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
@@ -382,11 +366,11 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             } catch (e: TimeoutCancellationException) {
                 null
             }
-            return streamed ?: lastKnownFix()
+            return streamed ?: lastKnownFixWithin(BestFixSelector.FAST_PATH_MAX_AGE_MS)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return lastKnownFix()
+            return lastKnownFixWithin(BestFixSelector.FAST_PATH_MAX_AGE_MS)
         } finally {
             try {
                 manager.removeUpdates(listener)
@@ -401,8 +385,14 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         onProgress: (PrecisionProgress) -> Unit,
     ): PrecisionOutcome {
         val manager = locationManager
-        val session = PrecisionSession(warmedUp = gnssSnapshot().warmedUp)
-        session.onGnssStatus(satellitesUsed, satellitesVisible)
+        val warmedUp = gnssSnapshot().warmedUp
+        val session = PrecisionSession(warmedUp = warmedUp)
+        if (warmedUp) {
+            session.onGnssStatus(satellitesUsed, satellitesVisible)
+        } else {
+            satellitesUsed = null
+            satellitesVisible = null
+        }
         val deferred = CompletableDeferred<PrecisionOutcome>()
         val handler = Handler(Looper.getMainLooper())
         val captureActive = AtomicBoolean(true)
@@ -438,10 +428,10 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             if (!captureActive.get()) return null
             if (source == PrecisionFixAverager.SOURCE_GPS && fusedCandidateSeen.get()) return null
             val observedAt = SystemClock.elapsedRealtimeNanos()
+            val measuredAt = location.elapsedRealtimeNanos.takeIf { it > 0L } ?: observedAt
             val fix = location.toFix(
                 sourceOverride = source,
-                            observedElapsedRealtimeNanos = observedAt,
-
+                observedElapsedRealtimeNanos = measuredAt,
                 associateTelemetry = true,
             ) ?: return null
             if (!PrecisionFixAverager.isFresh(fix, observedAt)) return null
@@ -458,7 +448,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
 
         lateinit var gpsListener: LocationListener
         fun activateGpsFallback() {
-            if (gpsFallbackActive) return
+            if (!captureActive.get() || deferred.isCompleted || gpsFallbackActive) return
             gpsFallbackActive = true
             val currentManager = manager ?: return
             try {
@@ -518,7 +508,11 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         emitProgress()
         try {
             if (manager != null) {
-                registerGnss(manager, gnssCallback)
+                if (!registerGnss(manager, gnssCallback)) {
+                    satellitesUsed = 0
+                    satellitesVisible = 0
+                    session.onGnssStatus(0, 0)
+                }
                 try {
                     manager.requestLocationUpdates(
                         LocationManager.NETWORK_PROVIDER,
@@ -581,6 +575,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         } catch (e: CancellationException) {
             throw e
         } finally {
+            captureActive.set(false)
             handler.removeCallbacks(fusedWatchdog)
             val callback = fusedCallback
             if (callback != null) {

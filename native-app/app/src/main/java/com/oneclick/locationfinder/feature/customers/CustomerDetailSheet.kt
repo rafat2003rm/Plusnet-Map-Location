@@ -99,7 +99,7 @@ fun CustomerDetailSheet(
     onPhotoRemoved: (suspend () -> Boolean)? = null,
     onError: (MessageKey) -> Unit = {},
 ) {
-    val isDraft = customer.isDraft || customer.name.isBlank()
+    val isPending = customer.isPending
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var photoPath by remember(customer.photoPath) { mutableStateOf(customer.photoPath) }
@@ -112,6 +112,7 @@ fun CustomerDetailSheet(
     val sourceLabel = remember(customer.gpsSource, strings) { strings.gpsSourceLabel(customer.gpsSource) }
     val primaryLabel = customer.primaryLabel
     val secondaryLabel = customer.secondaryLabel
+    val detailRows = remember(customer, strings) { buildCustomerDetailRows(customer, strings) }
 
     // Long-press-to-copy plumbing (v3.2.4): every metadata row copies its clean
     // value to the clipboard with a haptic tick + bilingual confirmation toast.
@@ -143,7 +144,7 @@ fun CustomerDetailSheet(
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isDraft) {
+                            if (isPending) {
                                 MaterialTheme.colorScheme.tertiaryContainer
                             } else {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -151,7 +152,7 @@ fun CustomerDetailSheet(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (isDraft) {
+                    if (isPending) {
                         Icon(
                             imageVector = Icons.Filled.Place,
                             contentDescription = null,
@@ -169,13 +170,13 @@ fun CustomerDetailSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (isDraft) strings.unnamedLocation else primaryLabel,
+                        text = if (isPending) strings.unnamedLocation else primaryLabel,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (secondaryLabel.isNotBlank()) {
+                    if (!secondaryLabel.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = secondaryLabel,
@@ -194,17 +195,17 @@ fun CustomerDetailSheet(
                 }
             }
 
-            if (isDraft || customer.category.isNotBlank()) {
+            if (isPending || customer.category.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isDraft) {
+                    if (isPending) {
                         StatusPill(
                             text = strings.pendingNames,
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         )
                     }
-                    if (isDraft && customer.category.isNotBlank()) {
+                    if (isPending && customer.category.isNotBlank()) {
                         Spacer(Modifier.width(8.dp))
                     }
                     if (customer.category.isNotBlank()) {
@@ -228,79 +229,50 @@ fun CustomerDetailSheet(
 
             // ---- Structured metadata card (every row: long-press to copy) ----
             AppCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                val nameValue = if (isDraft) strings.unnamedLocation else customer.name
-                MetadataRow(
-                    icon = Icons.Filled.Info,
-                    label = strings.customerNameLabel,
-                    value = nameValue,
-                    onLongPress = { copyField(strings.customerNameLabel, nameValue) },
-                )
-                if (customer.customerCode.isNotBlank()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                detailRows.forEachIndexed { index, row ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    val icon = when (row.type) {
+                        CustomerDetailRowType.CUSTOMER_CODE -> Icons.Filled.Info
+                        CustomerDetailRowType.CUSTOMER_NAME -> Icons.Filled.Info
+                        CustomerDetailRowType.PHONE -> Icons.Filled.Call
+                        CustomerDetailRowType.FLOOR_FLAT -> Icons.Filled.LocationOn
+                        CustomerDetailRowType.BOX_INFO -> Icons.Filled.Place
+                    }
+                    val isPhone = row.type == CustomerDetailRowType.PHONE
                     MetadataRow(
-                        icon = Icons.Filled.Info,
-                        label = strings.customerCodeOptional,
-                        value = customer.customerCode,
-                        onLongPress = { copyField(strings.customerCodeOptional, customer.customerCode) },
-                    )
-                }
-                if (customer.phone.isNotBlank()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MetadataRow(
-                        icon = Icons.Filled.Call,
-                        label = strings.phoneLabel,
-                        value = customer.phone,
-                        mono = true,
-                        onTap = { Intents.dial(context, customer.phone, onError) },
-                        onLongPress = { copyField(strings.phoneLabel, customer.phone) },
-                        trailing = {
-                            IconButton(
-                                onClick = { Intents.dial(context, customer.phone, onError) },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Call,
-                                    contentDescription = strings.callAction,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
+                        icon = icon,
+                        label = row.label,
+                        value = row.value,
+                        mono = isPhone,
+                        onTap = if (isPhone) {
+                            { Intents.dial(context, row.value, onError) }
+                        } else {
+                            {}
+                        },
+                        onLongPress = { copyField(row.label, row.value) },
+                        trailing = if (isPhone) {
+                            {
+                                IconButton(
+                                    onClick = { Intents.dial(context, row.value, onError) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Call,
+                                        contentDescription = strings.callAction,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
+                        } else {
+                            null
                         },
                     )
                 }
-                if (customer.customerCode.isNotBlank()) {
+                if (detailRows.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MetadataRow(
-                        icon = Icons.Filled.Info,
-                        label = strings.customerCodeOptional,
-                        value = customer.customerCode,
-                        onLongPress = {
-                            copyField(strings.customerCodeOptional, customer.customerCode)
-                        },
-                    )
                 }
-                if (customer.floorFlat.isNotBlank()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MetadataRow(
-                        icon = Icons.Filled.LocationOn,
-                        label = strings.floorFlatOptional,
-                        value = customer.floorFlat,
-                        onLongPress = {
-                            copyField(strings.floorFlatOptional, customer.floorFlat)
-                        },
-                    )
-                }
-                if (customer.boxInfo.isNotBlank()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MetadataRow(
-                        icon = Icons.Filled.Place,
-                        label = strings.boxInfoOptional,
-                        value = customer.boxInfo,
-                        onLongPress = {
-                            copyField(strings.boxInfoOptional, customer.boxInfo)
-                        },
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 MetadataRow(
                     icon = Icons.Filled.LocationOn,
                     label = strings.coordsLabel,
@@ -359,9 +331,7 @@ fun CustomerDetailSheet(
                     strings = strings,
                     photoPath = photoPath,
                     onPhotoPicked = { uri ->
-                        scope.launch {
-                            onSavePhoto?.invoke(uri)?.let { savedPath -> photoPath = savedPath }
-                        }
+                        onSavePhoto?.invoke(uri)?.let { savedPath -> photoPath = savedPath }
                     },
                     onRemovePhoto = {
                         scope.launch {
@@ -374,7 +344,7 @@ fun CustomerDetailSheet(
             Spacer(Modifier.height(16.dp))
 
             // ---- Primary & optional actions ----
-            if (isDraft && onAddName != null) {
+            if (customer.isDraft && onAddName != null) {
                 Button(
                     onClick = onAddName,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

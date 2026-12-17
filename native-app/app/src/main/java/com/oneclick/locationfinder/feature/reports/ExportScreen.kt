@@ -135,7 +135,7 @@ fun ExportScreen(
         previewNames = viewModel.recordsInRange(fromMillis, toMillis)
             .take(4)
             .map { record ->
-                val displayName = record.name.ifBlank { strings.unnamedLocation }
+                val displayName = record.primaryLabel.ifBlank { strings.unnamedLocation }
                 "$displayName · ${Format.dateTime(record.createdAt, locale)}"
             }
     }

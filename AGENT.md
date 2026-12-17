@@ -12,7 +12,8 @@
 **Plusweb Solution Ltd.** (Founder: **Rafat**) is an
 offline-first native Android app for one-tap customer GPS capture. A field
 worker taps **Capture Location**, the GPS coordinate is saved instantly
-(draft-first, before any name is typed), the worker adds the customer name,
+(draft-first, before identity details are typed), the worker adds the required
+**PPPoE / Customer ID** and an optional customer name,
 and at day's end everything exports to professional **PDF/CSV/KML** or an
 optional encrypted **backup**. The default embedded map uses keyless Esri
 raster tiles with an OpenStreetMap fallback (MapLibre, no API key); an
@@ -34,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.1 (`versionCode 16`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.2 (`versionCode 17`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -67,7 +68,8 @@ publishing and is never reused),
 15 = v3.3.0 (keyless Esri raster maps, indoor Wi-Fi/roof-snap precision,
 offline distance/Nearest sort, ISP identity fields + Room v3, private
 WebP gate/pole photos, and one-tap KML export),
-16 = v3.3.1 (PPPoE-first workflow, high-zoom map fix, background update notifications).
+16 = v3.3.1 (PPPoE-first workflow, high-zoom map fix, background update notifications),
+17 = v3.3.2 (PPPoE-only display fix, backup/export integrity, updater/photo/map/location stability audit).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.

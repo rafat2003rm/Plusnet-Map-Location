@@ -27,7 +27,7 @@ fun CustomerLocationEntity.toKmlCustomer(): KmlCustomer = KmlCustomer(
     address = address,
     latitude = latitude,
     longitude = longitude,
-    secondaryName = secondaryLabel,
+    secondaryName = name,
 )
 
 object KmlExporter {
@@ -90,16 +90,26 @@ object KmlExporter {
     private fun dataElement(name: String, value: String): String =
         "<Data name=\"${escapeXml(name)}\"><value>${escapeXml(value)}</value></Data>"
 
-    private fun escapeXml(value: String): String = value
-        .filter { character ->
-            character == '\t' || character == '\n' || character == '\r' ||
-                character.code in 0x20..0xD7FF || character.code in 0xE000..0xFFFD
+    private fun escapeXml(value: String): String {
+        val filtered = StringBuilder()
+        var offset = 0
+        while (offset < value.length) {
+            val codePoint = value.codePointAt(offset)
+            if (codePoint == '\t'.code || codePoint == '\n'.code || codePoint == '\r'.code ||
+                codePoint in 0x20..0xD7FF || codePoint in 0xE000..0xFFFD ||
+                codePoint in 0x10000..0x10FFFF
+            ) {
+                filtered.appendCodePoint(codePoint)
+            }
+            offset += Character.charCount(codePoint)
         }
-        .replace("&", xmlEntity("amp;"))
-        .replace("<", xmlEntity("lt;"))
-        .replace(">", xmlEntity("gt;"))
-        .replace("\"", xmlEntity("quot;"))
-        .replace("'", xmlEntity("apos;"))
+        return filtered.toString()
+            .replace("&", xmlEntity("amp;"))
+            .replace("<", xmlEntity("lt;"))
+            .replace(">", xmlEntity("gt;"))
+            .replace("\"", xmlEntity("quot;"))
+            .replace("'", xmlEntity("apos;"))
+    }
 
     private fun xmlEntity(name: String): String = 38.toChar().toString() + name
 }

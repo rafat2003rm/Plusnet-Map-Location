@@ -24,7 +24,7 @@ fun CaptureNameSheet(
     showRoofSnapPrompt: Boolean = false,
     onRoofSnap: (() -> Unit)? = null,
     onSavePhoto: (suspend (android.net.Uri) -> String?)? = null,
-    onPhotoRemoved: (suspend () -> Boolean)? = null,
+    onDiscardPhoto: (String) -> Unit = {},
     checkDuplicate: suspend (name: String, customerCode: String) -> Boolean,
     onSave: suspend (
         name: String,
@@ -62,7 +62,7 @@ fun CaptureNameSheet(
         showRoofSnapPrompt = showRoofSnapPrompt,
         onRoofSnap = onRoofSnap,
         onSavePhoto = onSavePhoto,
-        onPhotoRemoved = onPhotoRemoved,
+        onDiscardPhoto = onDiscardPhoto,
         onDismiss = onDismiss,
         checkDuplicate = checkDuplicate,
         onConfirm = { name, notes, category, _, phone, customerCode, floorFlat, boxInfo, photoPath ->

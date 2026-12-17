@@ -271,7 +271,7 @@ internal fun MapSearchOverlay(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (secondaryLabel.isNotBlank()) {
+                                    if (!secondaryLabel.isNullOrBlank()) {
                                         Text(
                                             text = secondaryLabel,
                                             style = MaterialTheme.typography.bodySmall,

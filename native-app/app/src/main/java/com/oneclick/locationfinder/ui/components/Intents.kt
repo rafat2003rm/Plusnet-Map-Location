@@ -11,6 +11,8 @@ import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.ui.strings.MessageKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -26,16 +28,18 @@ import java.util.Locale
  */
 object Intents {
 
+    private fun tryStartActivity(context: Context, intent: Intent): Boolean = runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
     private fun startActivitySafely(
         context: Context,
         intent: Intent,
         onError: (MessageKey) -> Unit,
-    ): Boolean = runCatching {
-        context.startActivity(intent)
-        true
-    }.onFailure {
-        onError(MessageKey.ERROR_INTENT_FAILED)
-    }.getOrDefault(false)
+    ): Boolean = tryStartActivity(context, intent).also { started ->
+        if (!started) onError(MessageKey.ERROR_INTENT_FAILED)
+    }
 
     /** Show the saved point in any installed maps app (geo VIEW + chooser). */
     fun openInMaps(
@@ -45,14 +49,16 @@ object Intents {
     ) {
         val lat = Format.coordinate(record.latitude)
         val lng = Format.coordinate(record.longitude)
-        val label = record.name.ifBlank { "Customer location" }
+        val label = record.primaryLabel.ifBlank { "Customer location" }
         val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})")
         val geoIntent = Intent(Intent.ACTION_VIEW, geoUri)
-        if (startActivitySafely(context, Intent.createChooser(geoIntent, label), onError)) return
+        if (tryStartActivity(context, Intent.createChooser(geoIntent, label))) return
         val osmUri = Uri.parse("https://www.openstreetmap.org/search?query=$lat%2C$lng")
-        if (startActivitySafely(context, Intent(Intent.ACTION_VIEW, osmUri), onError)) return
+        if (tryStartActivity(context, Intent(Intent.ACTION_VIEW, osmUri))) return
         val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
-        startActivitySafely(context, Intent(Intent.ACTION_VIEW, webUri), onError)
+        if (!tryStartActivity(context, Intent(Intent.ACTION_VIEW, webUri))) {
+            onError(MessageKey.ERROR_INTENT_FAILED)
+        }
     }
 
     /**
@@ -72,7 +78,7 @@ object Intents {
         val resolves = runCatching {
             context.packageManager.resolveActivity(navIntent, 0) != null
         }.getOrDefault(false)
-        if (resolves && startActivitySafely(context, navIntent, onError)) return
+        if (resolves && tryStartActivity(context, navIntent)) return
         openInMaps(context, record, onError)
     }
 
@@ -88,9 +94,9 @@ object Intents {
         val googleMapsIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
             setPackage("com.google.android.apps.maps")
         }
-        if (startActivitySafely(context, googleMapsIntent, onError)) return
+        if (tryStartActivity(context, googleMapsIntent)) return
         val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
-        if (!startActivitySafely(context, Intent(Intent.ACTION_VIEW, webUri), onError)) {
+        if (!tryStartActivity(context, Intent(Intent.ACTION_VIEW, webUri))) {
             onError(MessageKey.ERROR_INTENT_FAILED)
         }
     }
@@ -127,18 +133,19 @@ object Intents {
         context: Context,
         record: CustomerLocationEntity,
         onError: (MessageKey) -> Unit = {},
-    ) {
+    ): Boolean {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard == null) {
             onError(MessageKey.ERROR_INTENT_FAILED)
-            return
+            return false
         }
         val text = Format.coordinatePair(record.latitude, record.longitude)
-        runCatching {
+        return runCatching {
             clipboard.setPrimaryClip(ClipData.newPlainText("coordinates", text))
+            true
         }.onFailure {
             onError(MessageKey.ERROR_INTENT_FAILED)
-        }
+        }.getOrDefault(false)
     }
 
     fun openAppSettings(
@@ -158,7 +165,7 @@ object Intents {
     ) {
         val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (startActivitySafely(context, intent, onError)) return
+        if (tryStartActivity(context, intent)) return
         openAppSettings(context, onError)
     }
 
@@ -183,25 +190,27 @@ object Intents {
     }
 
     /** Write [bytes] under cache/exports and return a shareable content URI. */
-    fun shareFile(
+    suspend fun shareFile(
         context: Context,
         fileName: String,
         bytes: ByteArray,
         mimeType: String,
         onError: (MessageKey) -> Unit = {},
-    ): Intent? = runCatching {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, fileName)
-        file.writeBytes(bytes)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }.onFailure {
-        onError(MessageKey.ERROR_INTENT_FAILED)
-    }.getOrNull()
+    ): Intent? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(dir, fileName)
+            file.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }.onFailure {
+            onError(MessageKey.ERROR_INTENT_FAILED)
+        }.getOrNull()
+    }
 
     fun localeFor(languageCode: String): Locale =
         if (languageCode == "en") Locale.US else Locale("bn", "BD")

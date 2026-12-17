@@ -95,8 +95,8 @@ class CustomerRepository(
     }
 
     /**
-     * Complete a draft (or rename a record): sets the required customer name
-     * plus optional notes/category. Coordinates are never changed here.
+     * Complete a draft with a required customer code and optional name/details.
+     * Coordinates are never changed here.
      */
     suspend fun completeDraft(
         id: String,
@@ -108,10 +108,13 @@ class CustomerRepository(
         customerCode: String = "",
         floorFlat: String = "",
         boxInfo: String = "",
-        photoPath: String = "",
+        photoPath: String? = null,
     ): CustomerLocationEntity {
         val existing = dao.getById(id)
             ?: throw IllegalArgumentException("Record not found: $id")
+        if (!existing.isDraft) {
+            throw IllegalStateException("Draft is missing or already finalized: $id")
+        }
         val validName = Validation.validateName(name)
         val validNotes = Validation.validateOptional(notes, Validation.MAX_NOTES_LENGTH, "Notes")
         val validCategory =
@@ -120,8 +123,8 @@ class CustomerRepository(
         val validCustomerCode = Validation.validateCustomerCode(customerCode)
         val validFloorFlat = Validation.validateFloorFlat(floorFlat)
         val validBoxInfo = Validation.validateBoxInfo(boxInfo)
-        val validPhotoPath = photoPath.trim()
-        dao.completeDraft(
+        val validPhotoPath = photoPath?.trim() ?: existing.photoPath
+        val updatedRows = dao.completeDraft(
             id = id,
             name = validName,
             notes = validNotes,
@@ -133,6 +136,9 @@ class CustomerRepository(
             photoPath = validPhotoPath,
             updatedAt = nowMillis,
         )
+        if (updatedRows != 1) {
+            throw IllegalStateException("Draft is missing or already finalized: $id")
+        }
         if (validPhotoPath != existing.photoPath && existing.photoPath.isNotBlank()) {
             photoManager?.delete(existing.photoPath)
         }
@@ -162,7 +168,7 @@ class CustomerRepository(
         customerCode: String = "",
         floorFlat: String = "",
         boxInfo: String = "",
-        photoPath: String = "",
+        photoPath: String? = null,
     ): CustomerLocationEntity {
         val existing = dao.getById(id)
             ?: throw IllegalArgumentException("Record not found: $id")
@@ -176,8 +182,8 @@ class CustomerRepository(
         val validCustomerCode = Validation.validateCustomerCode(customerCode)
         val validFloorFlat = Validation.validateFloorFlat(floorFlat)
         val validBoxInfo = Validation.validateBoxInfo(boxInfo)
-        val validPhotoPath = photoPath.trim()
-        dao.updateDetails(
+        val validPhotoPath = photoPath?.trim() ?: existing.photoPath
+        val updatedRows = dao.updateDetails(
             id = id,
             name = validName,
             notes = validNotes,
@@ -190,6 +196,9 @@ class CustomerRepository(
             photoPath = validPhotoPath,
             updatedAt = nowMillis,
         )
+        if (updatedRows != 1) {
+            throw IllegalStateException("Record could not be updated: $id")
+        }
         if (validPhotoPath != existing.photoPath && existing.photoPath.isNotBlank()) {
             photoManager?.delete(existing.photoPath)
         }
@@ -221,7 +230,9 @@ class CustomerRepository(
     ): CustomerLocationEntity? {
         val existing = dao.getById(id) ?: return null
         val validPath = photoPath.trim()
-        dao.updatePhotoPath(id, validPath, nowMillis)
+        if (dao.updatePhotoPath(id, validPath, nowMillis) != 1) {
+            throw IllegalStateException("Record could not be updated: $id")
+        }
         if (validPath != existing.photoPath && existing.photoPath.isNotBlank()) {
             photoManager?.delete(existing.photoPath)
         }
@@ -291,19 +302,22 @@ class CustomerRepository(
 
         val existing = dao.getAllOnce()
         val existingIds = existing.map { it.id }.toMutableSet()
-        val existingKeys = existing.map {
-            Validation.coordinateKey(it.latitude, it.longitude) to
-                Validation.normalizeName(it.name).lowercase()
+        val existingKeys = existing.mapNotNull {
+            Validation.customerIdentityKey(it.latitude, it.longitude, it.customerCode, it.name)
         }.toMutableSet()
 
         var imported = 0
         var skipped = 0
         val toInsert = mutableListOf<CustomerLocationEntity>()
         for (record in sanitized) {
-            val key = Validation.coordinateKey(record.latitude, record.longitude) to
-                Validation.normalizeName(record.name).lowercase()
+            val key = Validation.customerIdentityKey(
+                record.latitude,
+                record.longitude,
+                record.customerCode,
+                record.name,
+            )
             val idClash = record.id in existingIds
-            val keyClash = key in existingKeys && record.name.isNotBlank()
+            val keyClash = key != null && key in existingKeys
             when {
                 keyClash -> skipped++
                 idClash && !regenerateIdsOnDuplicate -> skipped++
@@ -311,8 +325,7 @@ class CustomerRepository(
                     val row = if (idClash) record.copy(id = Validation.newId()) else record
                     toInsert += row
                     existingIds += row.id
-                    existingKeys += Validation.coordinateKey(row.latitude, row.longitude) to
-                        Validation.normalizeName(row.name).lowercase()
+                    if (key != null) existingKeys += key
                     imported++
                 }
             }

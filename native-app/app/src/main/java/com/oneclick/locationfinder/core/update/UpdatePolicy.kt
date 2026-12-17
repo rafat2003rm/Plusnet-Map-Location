@@ -30,6 +30,9 @@ enum class UpdateError {
     /** Server answered with a non-success HTTP status (403, 429, 5xx, …). */
     HTTP_ERROR,
 
+    /** TLS handshake or certificate validation failed before an HTTP response. */
+    TLS_ERROR,
+
     /** Server answered 404/410: no update manifest is published (yet). */
     MANIFEST_NOT_AVAILABLE,
 
@@ -105,8 +108,38 @@ object UpdatePolicy {
 object UpdateNotificationPolicy {
     const val PREFS_NAME = "update_prefs"
     const val KEY_LAST_NOTIFIED_VERSION_CODE = "last_notified_version_code"
+    const val KEY_LAST_OPTIONAL_NOTIFIED_VERSION_CODE = "last_optional_notified_version_code"
+    const val KEY_LAST_MANDATORY_NOTIFIED_VERSION_CODE = "last_mandatory_notified_version_code"
+    const val KEY_SKIPPED_OPTIONAL_VERSION_CODE = "skipped_optional_version_code"
     const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
 
     fun shouldNotify(latestVersionCode: Int, lastNotifiedVersionCode: Int): Boolean =
         latestVersionCode > lastNotifiedVersionCode
+
+    fun shouldNotify(
+        latestVersionCode: Int,
+        isMandatory: Boolean,
+        lastOptionalNotifiedVersionCode: Int,
+        lastMandatoryNotifiedVersionCode: Int,
+        skippedOptionalVersionCode: Int,
+    ): Boolean = if (isMandatory) {
+        latestVersionCode > lastMandatoryNotifiedVersionCode
+    } else {
+        latestVersionCode > lastOptionalNotifiedVersionCode &&
+            latestVersionCode > lastMandatoryNotifiedVersionCode &&
+            latestVersionCode != skippedOptionalVersionCode
+    }
+}
+
+object UpdateWorkPolicy {
+    fun shouldRetry(error: UpdateError?, httpStatusCode: Int?): Boolean = when (error) {
+        null -> false
+        UpdateError.NETWORK_OFFLINE,
+        UpdateError.TLS_ERROR,
+        UpdateError.UNKNOWN -> true
+        UpdateError.HTTP_ERROR -> httpStatusCode == 408 ||
+            httpStatusCode == 429 ||
+            (httpStatusCode != null && httpStatusCode in 500..599)
+        else -> false
+    }
 }

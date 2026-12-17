@@ -1,4 +1,4 @@
-# Plusweb Location v3.3.1 — native Android
+# Plusweb Location v3.3.2 — native Android
 
 Genuine native app (Kotlin + Jetpack Compose + Material 3 + Room) for
 one-tap customer GPS capture. No WebView, backend or accounts — everything
@@ -27,12 +27,12 @@ over HTTPS; mandatory releases gate normal use until the verified signed
 update is installed via Android's official installer. Public releases are
 built by `../.github/workflows/release-apk.yml` from semver tags.
 
-v3.3.1 (versionCode 16) makes PPPoE / Customer ID the required primary field
-while customer name becomes optional, fixes high-zoom Bangladesh map tiles
-with OSM Street at z19 and clamped Esri overlays, and adds 6-hour
-WorkManager update checks with Android 13+ system notifications. It ships
-with `forceUpdate=false` and `minimumSupportedVersionCode=12`; Room schema v3
-and the permanent production signer remain unchanged, so records and photos
+v3.3.2 (versionCode 17) fixes finalized PPPoE-only display and export state,
+preserves draft state through backup import, hardens update/notification and
+photo workflows, and corrects GNSS telemetry, stale-location, capture cleanup,
+prewarm scope, and MapLibre lifecycle stability. It ships with
+`forceUpdate=false` and `minimumSupportedVersionCode=12`; Room schema v3 and
+the permanent production signer remain unchanged, so records and photos
 upgrade in place.
 
 ## Build (this PC)

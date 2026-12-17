@@ -2,6 +2,7 @@ package com.oneclick.locationfinder.core.backup
 
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -17,6 +18,7 @@ class BackupSerializerTest {
         customerCode: String = "",
         floorFlat: String = "",
         boxInfo: String = "",
+        isDraft: Boolean = false,
     ) = CustomerLocationEntity(
         id = id,
         name = name,
@@ -27,7 +29,7 @@ class BackupSerializerTest {
         address = "Mirpur, Dhaka",
         notes = "সকালে ফোন করবেন \"urgent\"",
         category = "Shop",
-        isDraft = false,
+        isDraft = isDraft,
         createdAt = 1_700_000_000_000L,
         updatedAt = 1_700_000_100_000L,
         phone = phone,
@@ -188,6 +190,41 @@ class BackupSerializerTest {
         val parsed = BackupSerializer.parse(legacyJson)
         assertEquals("", parsed.locations.single().phone)
         assertEquals("", parsed.locations.single().toEntity().phone)
+    }
+
+    @Test
+    fun `finalized pppoe only record keeps isDraft false through plain and encrypted backups`() {
+        val original = entity(name = "", customerCode = "PNCM001", isDraft = false)
+
+        val plain = BackupSerializer.parse(
+            BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1L),
+        ).locations.single()
+        val encrypted = BackupSerializer.parse(
+            BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1L, password = "pw-12345"),
+            password = "pw-12345",
+        ).locations.single()
+
+        assertFalse(plain.toEntity().isDraft)
+        assertFalse(encrypted.toEntity().isDraft)
+        assertEquals("PNCM001", plain.toEntity().customerCode)
+    }
+
+    @Test
+    fun `explicit draft state survives even with a nonblank name`() {
+        val original = entity(name = "Draft label", isDraft = true)
+        val parsed = BackupSerializer.parse(
+            BackupSerializer.buildBackupJson(listOf(original), exportedAt = 1L),
+        ).locations.single()
+
+        assertTrue(parsed.toEntity().isDraft)
+    }
+
+    @Test
+    fun `legacy backup without isDraft uses the name based fallback`() {
+        val legacy = """{"app":"plusnet-map-location","version":3,"exportedAt":1,"kind":"backup","encrypted":false,"locations":[{"id":"legacy","name":"","latitude":23.8,"longitude":90.4,"accuracyMeters":10,"gpsSource":"gps","address":"","notes":"","category":"","createdAt":1,"updatedAt":1}]}"""
+        val parsed = BackupSerializer.parse(legacy).locations.single()
+
+        assertTrue(parsed.toEntity().isDraft)
     }
 
     @Test

@@ -34,10 +34,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.oneclick.locationfinder.core.common.Validation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +72,7 @@ fun CustomerFormSheet(
     initialBoxInfo: String = "",
     initialPhotoPath: String = "",
     onSavePhoto: (suspend (Uri) -> String?)? = null,
-    onPhotoRemoved: (suspend () -> Boolean)? = null,
+    onDiscardPhoto: (String) -> Unit = {},
     onAdjustPin: (() -> Unit)? = null,
     highlightAdjustPin: Boolean = false,
     showRoofSnapPrompt: Boolean = false,
@@ -101,6 +103,18 @@ fun CustomerFormSheet(
     var floorFlat by remember(initialFloorFlat) { mutableStateOf(initialFloorFlat) }
     var boxInfo by remember(initialBoxInfo) { mutableStateOf(initialBoxInfo) }
     var photoPath by remember(initialPhotoPath) { mutableStateOf(initialPhotoPath) }
+    var stagedPhotoPath by remember { mutableStateOf("") }
+    var photoCommitted by remember { mutableStateOf(false) }
+    val currentStagedPhotoPath by rememberUpdatedState(stagedPhotoPath)
+    val currentPhotoCommitted by rememberUpdatedState(photoCommitted)
+    val currentDiscardPhoto by rememberUpdatedState(onDiscardPhoto)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!currentPhotoCommitted && currentStagedPhotoPath.isNotBlank()) {
+                currentDiscardPhoto(currentStagedPhotoPath)
+            }
+        }
+    }
     var phoneError by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
     var customerCodeError by remember { mutableStateOf(false) }
@@ -125,6 +139,7 @@ fun CustomerFormSheet(
         )
         saving = false
         if (ok) {
+            photoCommitted = true
             onDismiss()
         } else {
             saveError = true
@@ -294,19 +309,27 @@ fun CustomerFormSheet(
             )
             Spacer(Modifier.height(10.dp))
 
-            if (onSavePhoto != null || onPhotoRemoved != null) {
+            if (onSavePhoto != null) {
                 CustomerPhotoEditor(
                     strings = strings,
                     photoPath = photoPath,
                     onPhotoPicked = { uri ->
-                        scope.launch {
-                            onSavePhoto?.invoke(uri)?.let { savedPath -> photoPath = savedPath }
+                        onSavePhoto.invoke(uri)?.let { savedPath ->
+                            if (stagedPhotoPath.isNotBlank()) {
+                                onDiscardPhoto(stagedPhotoPath)
+                            }
+                            stagedPhotoPath = savedPath
+                            photoPath = savedPath
+                            photoCommitted = false
                         }
                     },
                     onRemovePhoto = {
-                        scope.launch {
-                            if (onPhotoRemoved?.invoke() == true) photoPath = ""
+                        if (stagedPhotoPath.isNotBlank()) {
+                            onDiscardPhoto(stagedPhotoPath)
+                            stagedPhotoPath = ""
                         }
+                        photoPath = ""
+                        photoCommitted = false
                     },
                 )
                 Spacer(Modifier.height(10.dp))

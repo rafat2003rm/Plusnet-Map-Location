@@ -18,7 +18,7 @@ object MapProviderConfig {
     const val GOOGLE_ATTRIBUTION_URL: String = "https://www.google.com/maps/about/terms/"
 
     const val USER_AGENT: String =
-        "PluswebLocation/3.3.1 (com.oneclick.locationfinder; +https://github.com/rafat2003rm/Plusnet-Map-Location)"
+        "PluswebLocation/3.3.2 (com.oneclick.locationfinder; +https://github.com/rafat2003rm/Plusnet-Map-Location)"
 
     const val NOMINATIM_REVERSE_URL: String =
         "https://nominatim.openstreetmap.org/reverse"

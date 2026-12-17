@@ -488,8 +488,8 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                         pinAdjustLayer = MapLayerMode.SATELLITE
                         pinAdjustDraft = draft
                     },
-                    onSavePhoto = { uri -> viewModel.saveCustomerPhoto(draft.id, uri) },
-                    onPhotoRemoved = { viewModel.removeCustomerPhoto(draft.id) },
+                    onSavePhoto = { uri -> viewModel.stageCustomerPhoto(uri) },
+                    onDiscardPhoto = viewModel::discardStagedCustomerPhoto,
                     checkDuplicate = { name, customerCode ->
                         viewModel.findDuplicate(name, draft.latitude, draft.longitude, customerCode, draft.id) != null
                     },
