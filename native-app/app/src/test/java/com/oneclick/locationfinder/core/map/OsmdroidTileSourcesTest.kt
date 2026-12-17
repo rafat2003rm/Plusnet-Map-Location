@@ -1,0 +1,114 @@
+package com.oneclick.locationfinder.core.map
+
+import com.oneclick.locationfinder.core.preferences.MapLayerMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pure JVM tests for the osmdroid tile-source URL formatter and zoom ceilings.
+ * No Android classes are instantiated: only the pure [TileSourceSpec] data
+ * and [OsmdroidTileSources.tileUrl] formatter are exercised.
+ */
+class OsmdroidTileSourcesTest {
+
+    @Test
+    fun `osm street uses z x y axis order`() {
+        val url = OsmdroidTileSources.tileUrl(OsmdroidTileSources.OSM_STREET, zoom = 12, x = 3456, y = 2345)
+        assertEquals(
+            "https://tile.openstreetmap.org/12/3456/2345.png",
+            url,
+        )
+    }
+
+    @Test
+    fun `esri street uses z y x axis order`() {
+        val url = OsmdroidTileSources.tileUrl(OsmdroidTileSources.ESRI_STREET, zoom = 12, x = 3456, y = 2345)
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/12/2345/3456",
+            url,
+        )
+    }
+
+    @Test
+    fun `esri imagery uses z y x axis order`() {
+        val url = OsmdroidTileSources.tileUrl(OsmdroidTileSources.ESRI_IMAGERY, zoom = 10, x = 111, y = 222)
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/10/222/111",
+            url,
+        )
+    }
+
+    @Test
+    fun `esri boundaries and places uses z y x axis order`() {
+        val url = OsmdroidTileSources.tileUrl(OsmdroidTileSources.ESRI_BOUNDARIES_PLACES, zoom = 8, x = 77, y = 88)
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/8/88/77",
+            url,
+        )
+    }
+
+    @Test
+    fun `esri dark gray base uses z y x axis order`() {
+        val url = OsmdroidTileSources.tileUrl(OsmdroidTileSources.ESRI_DARK_GRAY_BASE, zoom = 6, x = 66, y = 55)
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/6/55/66",
+            url,
+        )
+    }
+
+    @Test
+    fun `max zoom ceilings are correct`() {
+        assertEquals(19, OsmdroidTileSources.OSM_STREET.maxZoom)
+        assertEquals(16, OsmdroidTileSources.ESRI_STREET.maxZoom)
+        assertEquals(18, OsmdroidTileSources.ESRI_IMAGERY.maxZoom)
+        assertEquals(16, OsmdroidTileSources.ESRI_BOUNDARIES_PLACES.maxZoom)
+        assertEquals(15, OsmdroidTileSources.ESRI_DARK_GRAY_BASE.maxZoom)
+    }
+
+    @Test
+    fun `min zoom is zero for every source`() {
+        listOf(
+            OsmdroidTileSources.OSM_STREET,
+            OsmdroidTileSources.ESRI_STREET,
+            OsmdroidTileSources.ESRI_IMAGERY,
+            OsmdroidTileSources.ESRI_BOUNDARIES_PLACES,
+            OsmdroidTileSources.ESRI_DARK_GRAY_BASE,
+        ).forEach { assertTrue(it.name, it.minZoom == 0) }
+    }
+
+    @Test
+    fun `street and raster street modes resolve to the osm base source`() {
+        assertEquals(
+            OsmdroidTileSources.OSM_STREET,
+            OsmdroidTileSources.baseSourceForMode(MapLayerMode.STREET),
+        )
+        assertEquals(
+            OsmdroidTileSources.OSM_STREET,
+            OsmdroidTileSources.baseSourceForMode(MapLayerMode.RASTER_STREET),
+        )
+    }
+
+    @Test
+    fun `satellite mode resolves imagery base with label overlay`() {
+        val sources = OsmdroidTileSources.sourcesForMode(MapLayerMode.SATELLITE)
+        assertEquals(2, sources.size)
+        assertEquals(OsmdroidTileSources.ESRI_IMAGERY, sources.first())
+        assertEquals(OsmdroidTileSources.ESRI_BOUNDARIES_PLACES, sources.last())
+    }
+
+    @Test
+    fun `dark mode resolves to the dark gray base`() {
+        assertEquals(
+            OsmdroidTileSources.ESRI_DARK_GRAY_BASE,
+            OsmdroidTileSources.baseSourceForMode(MapLayerMode.DARK),
+        )
+    }
+
+    @Test
+    fun `satellite overlay is transparent png`() {
+        val overlay = OsmdroidTileSources.ESRI_BOUNDARIES_PLACES
+        assertTrue(overlay.imageExtension == "png")
+        assertTrue(overlay.urlTemplate.endsWith("/tile/{z}/{y}/{x}"))
+    }
+}

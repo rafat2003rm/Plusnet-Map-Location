@@ -429,9 +429,15 @@ records untouched and safe).
 - Update check is one small HTTPS GET (throttled to 6 h in foreground);
   the ~35 MB APK downloads only on explicit user action.
 
+## v3.3.3 — thermal GPS lifecycle, osmdroid 2D map, adaptive fast-lock
+
+- **Map engine:** MapLibre OpenGL and Google Maps Compose are removed. The map is osmdroid 6.1.20 (`org.osmdroid:osmdroid-android`), a pure 2D Canvas engine with 0% idle GPU heat and a built-in persistent SQLite tile cache configured in `PlusnetApp.onCreate()` (80 MB cap / 60 MB trim, 4 threads, 40 queue). Keyless sources use exact axis handling — OSM `{z}/{x}/{y}` (max 19), Esri Street/Imagery/Boundaries/Dark `{z}/{y}/{x}` (max 16/18/16/15) — via pure `OsmdroidTileSources` (unit-tested) and a pure `MarkerClusterer` (count badges below zoom 15.5, individual pins above). The same osmdroid `MapView` serves satellite roof-snap/pin-adjust with a crosshair. Markers are osmdroid `Marker`s that persist across layer switches; `MapView` composes only on the Map tab and detaches (`onPause`/`onDetach`) on exit, restoring persisted camera with zero flicker.
+- **GPS lifecycle:** Home/Saved/Export run zero continuous listeners (one throttled last-known fix on resume ≥60 s for distance badges). The Map tab runs only a `PRIORITY_BALANCED_POWER_ACCURACY` 5 s / 8 m blue-dot listener with no `GnssStatus.Callback`, stopped on tab switch or pause. High-accuracy GNSS + `GnssStatus` run only inside an active capture. `fastGpsPrewarm` defaults off (Map-only, honest copy).
+- **Capture:** adaptive 2-tier fast-lock — Tier-1 locks on 2–3 converged fixes (`<= 7.5 m`, spread `<= 5.0 m`, C/N0-weighted) in ~2–4 s; Tier-2 hard 6 s cap stops radios and finalizes the best fix (`<= 10 m` locks, `> 10 m` opens the naming sheet with a 1-tap Satellite Roof-Snap banner). "Use current fix" escape after 3.5 s when any fix `<= 15 m`. Stale `> 4 s` and `getLastKnownLocation()` rejected. `release-policy.json` remains `{ "forceUpdate": false, "minimumSupportedVersionCode": 12 }`.
+
 ## Known limitations
 
-- ARM APKs only (`arm64-v8a`/`armeabi-v7a`, due to the MapLibre native lib).
+- ARM APKs only (`arm64-v8a`/`armeabi-v7a`) for minimum APK size; osmdroid itself is pure Java with no native library, so an x86 variant is feasible if ever needed.
 - Esri/OSM raster tiles need internet and carry no SLA; there are no offline
   tile downloads. Tiles failing never affects records/capture/exports.
 - Room data can be lost by uninstall/clear-data — backups are the

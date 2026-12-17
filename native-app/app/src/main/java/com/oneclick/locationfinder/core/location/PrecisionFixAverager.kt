@@ -43,6 +43,10 @@ class GnssTelemetryStore(private val maxAgeMs: Long = 2_000L) {
 object PrecisionFixAverager {
     const val MAX_FIX_AGE_MS = 4_000L
     const val CLEAN_ACCURACY_METERS = 10f
+    const val FAST_LOCK_MIN_SAMPLES = 2
+    const val FAST_LOCK_MAX_SAMPLES = 3
+    const val FAST_LOCK_MAX_ACCURACY_METERS = 7.5f
+    const val FAST_LOCK_MAX_SPREAD_METERS = 5.0
     const val BURST_START_ACCURACY_METERS = CLEAN_ACCURACY_METERS
     const val BURST_MIN_SAMPLES = 3
     const val STABILIZATION_MIN_MS = 2_000L
@@ -201,6 +205,31 @@ object PrecisionFixAverager {
         )
     }
 
+    /**
+     * Tier-1 fast-lock: returns the C/N0-weighted average when 2-3 fresh,
+     * converged fixes all meet <= 7.5m accuracy and pairwise spread <= 5.0m.
+     * Otherwise null (caller falls through to the normal stabilization path).
+     * Pure and unit-testable.
+     */
+    fun fastLockConverged(samples: List<LocationFix>): LocationFix? {
+        val reference = samples.maxOfOrNull { it.elapsedRealtimeNanos } ?: return null
+        val eligible = filterFreshValid(samples, reference).take(FAST_LOCK_MAX_SAMPLES)
+        if (eligible.size < FAST_LOCK_MIN_SAMPLES || eligible.size > FAST_LOCK_MAX_SAMPLES) {
+            return null
+        }
+        if (eligible.any { fix -> (fix.accuracyMeters ?: Float.POSITIVE_INFINITY) > FAST_LOCK_MAX_ACCURACY_METERS }) {
+            return null
+        }
+        var maxSpread = 0.0
+        for (i in eligible.indices) {
+            for (j in i + 1 until eligible.size) {
+                maxSpread = max(maxSpread, distanceMeters(eligible[i], eligible[j]))
+            }
+        }
+        if (maxSpread > FAST_LOCK_MAX_SPREAD_METERS) return null
+        return average(eligible)
+    }
+
     fun averageCleaned(samples: List<LocationFix>): LocationFix? {
         val eligible = samples.filter { isCaptureSource(it.source) }
         val reference = eligible.maxOfOrNull { it.elapsedRealtimeNanos } ?: return null
@@ -337,6 +366,12 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
         cleanRunStartedNanos = runStart
         lastCleanElapsedNanos = fix.elapsedRealtimeNanos
         burst += fix
+
+        // Tier-1 fast-lock: 2-3 fresh converged fixes (<=7.5m, spread <=5m) → lock immediately.
+        if (burst.size in PrecisionFixAverager.FAST_LOCK_MIN_SAMPLES..PrecisionFixAverager.FAST_LOCK_MAX_SAMPLES) {
+            val fastLock = PrecisionFixAverager.fastLockConverged(burst.toList())
+            if (fastLock != null) return PrecisionEvent.Ready(fastLock)
+        }
 
         val stabilizationMs =
             (fix.elapsedRealtimeNanos - runStart) / 1_000_000L

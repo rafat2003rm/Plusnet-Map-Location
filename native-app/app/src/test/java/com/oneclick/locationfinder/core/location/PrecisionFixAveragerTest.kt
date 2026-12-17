@@ -217,4 +217,65 @@ class PrecisionFixAveragerTest {
             assertTrue(en.gpsSourceLabel(raw) != "Unknown")
         }
     }
+
+    // ---- Tier-1 fast-lock (2-3 samples <=7.5m, pairwise spread <=5m) ----
+
+    @Test
+    fun `fast lock converges on two sub-7-5m fixes with small spread`() {
+        val samples = listOf(
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 6f, atSec = 500),
+            fix(lat = 23.810334, lng = 90.412520, accuracy = 5f, atSec = 501),
+        )
+        val averaged = PrecisionFixAverager.fastLockConverged(samples)
+        assertNotNull(averaged)
+        assertTrue(averaged!!.accuracyMeters!! <= 7.5f)
+        assertTrue(kotlin.math.abs(averaged.latitude - 23.810333) < 0.0001)
+    }
+
+    @Test
+    fun `fast lock accepts three converged fixes`() {
+        val samples = listOf(
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 7f, atSec = 600),
+            fix(lat = 23.810333, lng = 90.412519, accuracy = 6f, atSec = 601),
+            fix(lat = 23.810331, lng = 90.412517, accuracy = 7f, atSec = 602),
+        )
+        assertNotNull(PrecisionFixAverager.fastLockConverged(samples))
+    }
+
+    @Test
+    fun `fast lock rejects fixes with spread over five meters`() {
+        val samples = listOf(
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 6f, atSec = 700),
+            fix(lat = 23.810400, lng = 90.412518, accuracy = 6f, atSec = 701),
+        )
+        assertNull(PrecisionFixAverager.fastLockConverged(samples))
+    }
+
+    @Test
+    fun `fast lock rejects accuracy over seven and a half meters`() {
+        val samples = listOf(
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 9f, atSec = 800),
+            fix(lat = 23.810333, lng = 90.412519, accuracy = 8f, atSec = 801),
+        )
+        assertNull(PrecisionFixAverager.fastLockConverged(samples))
+    }
+
+    @Test
+    fun `fast lock needs at least two samples`() {
+        assertNull(
+            PrecisionFixAverager.fastLockConverged(
+                listOf(fix(lat = 23.810332, accuracy = 5f, atSec = 900)),
+            ),
+        )
+        assertNull(PrecisionFixAverager.fastLockConverged(emptyList()))
+    }
+
+    @Test
+    fun `fast lock requires a capture source not a network fix`() {
+        val samples = listOf(
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 6f, source = "network", atSec = 1000),
+            fix(lat = 23.810334, lng = 90.412520, accuracy = 5f, source = "network", atSec = 1001),
+        )
+        assertNull(PrecisionFixAverager.fastLockConverged(samples))
+    }
 }

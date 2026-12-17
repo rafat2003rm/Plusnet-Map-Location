@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
@@ -46,15 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.BestFixSelector
 import com.oneclick.locationfinder.core.location.LocationFix
-import com.oneclick.locationfinder.core.map.MapEngineType
-import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.permissions.PermissionUtils
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.ui.components.AppCard
@@ -81,18 +79,15 @@ fun MapScreen(
     onMessage: (MessageKey) -> Unit,
     darkMode: Boolean,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val engineType = remember {
-        MapProviderConfig.engineForApiKey(BuildConfig.GOOGLE_MAPS_API_KEY)
-    }
     val hasPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
     val locationOn by viewModel.isLocationEnabled.collectAsStateWithLifecycle()
     val currentFix by viewModel.currentFix.collectAsStateWithLifecycle()
     val layerMode by viewModel.mapLayerMode.collectAsStateWithLifecycle()
 
-    var engineReady by remember { mutableStateOf(false) }
     var engineError by remember { mutableStateOf(false) }
+    var styleReady by remember { mutableStateOf(false) }
     var retryKey by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<CustomerLocationEntity?>(null) }
     var cameraCommand by remember { mutableStateOf<MapCameraCommand?>(null) }
@@ -133,9 +128,8 @@ fun MapScreen(
         )
     }
 
-    LaunchedEffect(engineReady, customers) {
-        if (!engineReady || cameraInitialized) return@LaunchedEffect
-        cameraInitialized = true
+    LaunchedEffect(customers, cameraInitialized) {
+        if (cameraInitialized) return@LaunchedEffect
         val saved = viewModel.savedMapCamera()
         val target = when {
             saved != null -> MapCameraTarget.Position(
@@ -160,6 +154,7 @@ fun MapScreen(
             )
         }
         cameraCommand = MapCameraCommand(target, animate = false)
+        cameraInitialized = true
     }
 
     LaunchedEffect(customers, selected) {
@@ -167,8 +162,9 @@ fun MapScreen(
         if (customers.none { it.id == current.id }) selected = null
     }
 
-    LaunchedEffect(engineReady, hasPermission) {
-        if (!engineReady || !hasPermission) return@LaunchedEffect
+    // One-shot last-known fix for blue dot on resume (throttled in ViewModel).
+    LaunchedEffect(hasPermission) {
+        if (!hasPermission) return@LaunchedEffect
         val fix = withContext(Dispatchers.IO) {
             viewModel.locationProvider.lastKnownFix()
         } ?: return@LaunchedEffect
@@ -178,18 +174,25 @@ fun MapScreen(
         }
     }
 
-    val attributionText = when {
-        engineType == MapEngineType.GOOGLE -> MapProviderConfig.GOOGLE_ATTRIBUTION_TEXT
-        layerMode == MapLayerMode.SATELLITE -> MapProviderConfig.SATELLITE_ATTRIBUTION_TEXT
-        layerMode == MapLayerMode.RASTER_STREET -> MapProviderConfig.RASTER_STREET_ATTRIBUTION_TEXT
-        layerMode == MapLayerMode.DARK -> MapProviderConfig.DARK_ATTRIBUTION_TEXT
-        else -> MapProviderConfig.STREET_ATTRIBUTION_TEXT
+    // "Show on map" handoff: center on the customer (zoom 18.5) + select once,
+    // then consume so the selection does not stick across future tab switches.
+    val pendingCustomer by viewModel.pendingMapCustomer.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingCustomer) {
+        val customer = pendingCustomer ?: return@LaunchedEffect
+        val toSelect = customers.firstOrNull { c -> c.id == customer.id } ?: customer
+        selected = toSelect
+        cameraCommand = MapCameraCommand(
+            target = MapCameraTarget.Position(
+                coordinate = MapCoordinate(toSelect.latitude, toSelect.longitude),
+                zoom = 18.5f,
+            ),
+            animate = true,
+        )
+        viewModel.consumePendingMapCustomer()
     }
-    val attributionUrl = if (engineType == MapEngineType.GOOGLE) {
-        MapProviderConfig.GOOGLE_ATTRIBUTION_URL
-    } else {
-        MapProviderConfig.ATTRIBUTION_URL
-    }
+
+    val attributionText = OsmdroidTileSources.ATTRIBUTION_TEXT
+    val attributionUrl = OsmdroidTileSources.ATTRIBUTION_URL
 
     if (engineError) {
         MapOfflineList(
@@ -204,7 +207,6 @@ fun MapScreen(
             onAttributionClick = { Intents.openUrl(context, attributionUrl, onMessage) },
             onRetry = {
                 engineError = false
-                engineReady = false
                 cameraInitialized = false
                 cameraCommand = null
                 retryKey++
@@ -224,34 +226,17 @@ fun MapScreen(
                 bottom = contentPadding.calculateBottomPadding(),
             ),
     ) {
-        when (engineType) {
-            MapEngineType.GOOGLE -> GoogleMapCanvas(
-                customers = customers,
-                selected = selected,
-                layerMode = layerMode,
-                cameraCommand = cameraCommand,
-                myLocation = myLocation,
-                retryKey = retryKey,
-                onCustomerSelected = { selected = it },
-                onReady = { engineReady = true },
-                onError = { engineError = true },
-                onSaveCamera = viewModel::saveMapCamera,
-                modifier = Modifier.fillMaxSize(),
-            )
-            MapEngineType.MAPLIBRE -> MapLibreMapCanvas(
-                customers = customers,
-                selected = selected,
-                layerMode = layerMode,
-                cameraCommand = cameraCommand,
-                myLocation = myLocation,
-                retryKey = retryKey,
-                onCustomerSelected = { selected = it },
-                onReady = { engineReady = true },
-                onError = { engineError = true },
-                onSaveCamera = viewModel::saveMapCamera,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        OsmdroidMapView(
+            customers = customers,
+            selected = selected,
+            layerMode = layerMode,
+            cameraCommand = cameraCommand,
+            myLocation = myLocation,
+            onCustomerSelected = { selected = it },
+            onSaveCamera = viewModel::saveMapCamera,
+            onReady = { styleReady = true; engineError = false },
+            modifier = Modifier.fillMaxSize(),
+        )
 
         MapSearchOverlay(
             strings = strings,
@@ -276,7 +261,7 @@ fun MapScreen(
                 .imePadding(),
         )
 
-        if (!engineReady) {
+        if (!styleReady) {
             Card(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -297,7 +282,7 @@ fun MapScreen(
             }
         }
 
-        if (customers.isEmpty() && engineReady) {
+        if (customers.isEmpty() && styleReady) {
             Card(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

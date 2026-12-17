@@ -1,7 +1,7 @@
 package com.oneclick.locationfinder.core.address
 
+import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.core.backup.MiniJson
-import com.oneclick.locationfinder.core.map.MapProviderConfig
 import com.oneclick.locationfinder.core.common.Validation
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,7 +14,7 @@ import java.util.Locale
  * Policy compliance (https://operations.osmfoundation.org/policies/nominatim/):
  * - Coordinates only — customer names/notes are NEVER sent.
  * - At most one request per second across the app ([RequestThrottle]).
- * - Identifying [MapProviderConfig.USER_AGENT] on every request.
+ * - Identifying the app User-Agent on every request.
  * - Local result cache keyed by rounded coordinates.
  * - No autocomplete, no bulk lookups: one call = one explicit tap.
  *
@@ -48,7 +48,7 @@ class AddressLookup(
                 requestMethod = "GET"
                 connectTimeout = 8_000
                 readTimeout = 8_000
-                setRequestProperty("User-Agent", MapProviderConfig.USER_AGENT)
+                setRequestProperty("User-Agent", "PluswebLocation/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
                 setRequestProperty("Accept", "application/json")
             }
             try {
@@ -84,7 +84,7 @@ object Nominatim {
     fun buildUrl(latitude: Double, longitude: Double): String {
         val lat = String.format(Locale.US, "%.6f", latitude)
         val lng = String.format(Locale.US, "%.6f", longitude)
-        return "${MapProviderConfig.NOMINATIM_REVERSE_URL}" +
+        return "https://nominatim.openstreetmap.org/reverse" +
             "?format=jsonv2&lat=$lat&lon=$lng&zoom=18&addressdetails=1"
     }
 

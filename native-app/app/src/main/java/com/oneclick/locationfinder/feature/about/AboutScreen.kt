@@ -35,7 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.R
-import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
@@ -142,13 +142,13 @@ fun AboutScreen(
         }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(
-            onClick = { Intents.openUrl(context, MapProviderConfig.ATTRIBUTION_URL) },
+            onClick = { Intents.openUrl(context, OsmdroidTileSources.ATTRIBUTION_URL) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) {
             Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(MapProviderConfig.ATTRIBUTION_TEXT)
+            Text(OsmdroidTileSources.ATTRIBUTION_TEXT)
         }
     }
 }

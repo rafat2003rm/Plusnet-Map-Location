@@ -59,6 +59,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.R
 import com.oneclick.locationfinder.app.CaptureFailure
 import com.oneclick.locationfinder.app.CaptureUiState
@@ -171,7 +172,9 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
     val isDetailRoute = currentRoute in DETAIL_ROUTES
     LaunchedEffect(currentRoute) {
-        viewModel.setPrewarmScreenActive(currentRoute == Routes.HOME || currentRoute == Routes.MAP)
+        // Map-tab-only low-power GPS dot (v3.3.3 thermal fix): Home/Saved/Export
+        // run ZERO continuous GPS/GNSS listeners.
+        viewModel.setMapTabActive(currentRoute == Routes.MAP)
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
@@ -271,8 +274,15 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        NavHost(
-            navController = navController,
+    // "Show on map": switch to the Map tab and center/select the customer once
+    // (MapScreen consumes the pending handoff so it does not stick).
+    val showOnMap: (CustomerLocationEntity) -> Unit = { customer ->
+        viewModel.setPendingMapCustomer(customer)
+        navController.navigate(Routes.MAP) { launchSingleTop = true }
+    }
+
+    NavHost(
+        navController = navController,
             startDestination = Routes.HOME,
             // NOTE: no Modifier.padding(padding) here — each destination
             // consumes the Scaffold padding itself (v3.2.1 clipping fix:
@@ -295,6 +305,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     todayCount = todayCount,
                     captureState = captureState,
                     contentPadding = padding,
+                    onShowOnMap = showOnMap,
                 )
             }
             composable(Routes.MAP) {
@@ -316,6 +327,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     locale = locale,
                     viewModel = viewModel,
                     contentPadding = padding,
+                    onShowOnMap = showOnMap,
                 )
             }
             composable(Routes.EXPORT) {

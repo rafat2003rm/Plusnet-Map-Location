@@ -1,9 +1,7 @@
 package com.oneclick.locationfinder.feature.capture
 
-import android.content.ComponentCallbacks2
-import android.os.Bundle
+import android.content.Context
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,8 +40,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Offset as ComposeOffset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,37 +50,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.gms.maps.model.CameraPosition as GoogleCameraPosition
-import com.google.android.gms.maps.model.LatLng as GoogleLatLng
-import com.google.maps.android.compose.CameraPositionState
-import com.google.maps.android.compose.ComposeMapColorScheme
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapType
-import com.google.maps.android.compose.MapUiSettings
-import com.oneclick.locationfinder.BuildConfig
-import com.oneclick.locationfinder.core.map.MapEngineType
-import com.oneclick.locationfinder.core.map.MapNetwork
-import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.core.map.OsmdroidTileSources
+import com.oneclick.locationfinder.core.map.tileSourceFor
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
-import com.oneclick.locationfinder.feature.map.AttributionNotice
 import com.oneclick.locationfinder.feature.map.MapCoordinate
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
 import kotlinx.coroutines.delay
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapLibreMapOptions
-import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
+import org.osmdroid.api.IMapController
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.Projection
+import org.osmdroid.tileprovider.tilesource.ITileSource
 
-private const val PIN_STYLE_TIMEOUT_MS = 15_000L
-private const val PIN_ZOOM = 17f
+private const val PIN_ADJUST_ZOOM = 17f
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -94,51 +79,29 @@ fun PinAdjustMap(
     onError: (MessageKey) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val engineType = remember {
-        MapProviderConfig.engineForApiKey(BuildConfig.GOOGLE_MAPS_API_KEY)
-    }
+    val onConfirmState by rememberUpdatedState(onConfirm)
+    val onErrorState by rememberUpdatedState(onError)
+
     var layerMode by remember(preferredLayer) { mutableStateOf(preferredLayer) }
     var ready by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
-    var mapLibreCoordinate by remember {
+    var pinAdjustCoordinate by remember {
         mutableStateOf(MapCoordinate(initialLatitude, initialLongitude))
     }
-    val googleCameraState = remember {
-        CameraPositionState(
-            GoogleCameraPosition.fromLatLngZoom(
-                GoogleLatLng(initialLatitude, initialLongitude),
-                PIN_ZOOM,
-            ),
-        )
-    }
-    val currentCoordinate = if (engineType == MapEngineType.GOOGLE) {
-        val target = googleCameraState.position.target
-        MapCoordinate(target.latitude, target.longitude)
-    } else {
-        mapLibreCoordinate
-    }
+    val currentCoordinate = pinAdjustCoordinate
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (!loadFailed) {
-            if (engineType == MapEngineType.GOOGLE) {
-                GooglePinAdjustCanvas(
-                    cameraState = googleCameraState,
-                    layerMode = layerMode,
-                    onReady = { ready = true },
-                    onError = { loadFailed = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                MapLibrePinAdjustCanvas(
-                    initialLatitude = initialLatitude,
-                    initialLongitude = initialLongitude,
-                    layerMode = layerMode,
-                    onCoordinateChanged = { mapLibreCoordinate = it },
-                    onReady = { ready = true },
-                    onError = { loadFailed = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            OsmdroidPinAdjustCanvas(
+                context = context,
+                layerMode = layerMode,
+                initialLatitude = initialLatitude,
+                initialLongitude = initialLongitude,
+                onCoordinateChanged = { pinAdjustCoordinate = it },
+                onReady = { ready = true },
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         val crosshairColor = MaterialTheme.colorScheme.primary
@@ -149,35 +112,35 @@ fun PinAdjustMap(
                     .align(Alignment.Center)
                     .size(56.dp),
             ) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(color = crosshairColor, radius = size.minDimension / 2f, center = center)
-            drawCircle(color = crosshairOnPrimary, radius = 5.dp.toPx(), center = center)
-            val arm = size.minDimension / 2f
-            val gap = 9.dp.toPx()
-            drawLine(
-                crosshairColor,
-                Offset(center.x - arm, center.y),
-                Offset(center.x - gap, center.y),
-                strokeWidth = 2.5.dp.toPx(),
-            )
-            drawLine(
-                crosshairColor,
-                Offset(center.x + gap, center.y),
-                Offset(center.x + arm, center.y),
-                strokeWidth = 2.5.dp.toPx(),
-            )
-            drawLine(
-                crosshairColor,
-                Offset(center.x, center.y - arm),
-                Offset(center.x, center.y - gap),
-                strokeWidth = 2.5.dp.toPx(),
-            )
-            drawLine(
-                crosshairColor,
-                Offset(center.x, center.y + gap),
-                Offset(center.x, center.y + arm),
-                strokeWidth = 2.5.dp.toPx(),
-            )
+                val center = ComposeOffset(size.width / 2f, size.height / 2f)
+                drawCircle(color = crosshairColor, radius = size.minDimension / 2f, center = center)
+                drawCircle(color = crosshairOnPrimary, radius = 5.dp.toPx(), center = center)
+                val arm = size.minDimension / 2f
+                val gap = 9.dp.toPx()
+                drawLine(
+                    crosshairColor,
+                    ComposeOffset(center.x - arm, center.y),
+                    ComposeOffset(center.x - gap, center.y),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
+                drawLine(
+                    crosshairColor,
+                    ComposeOffset(center.x + gap, center.y),
+                    ComposeOffset(center.x + arm, center.y),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
+                drawLine(
+                    crosshairColor,
+                    ComposeOffset(center.x, center.y - arm),
+                    ComposeOffset(center.x, center.y - gap),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
+                drawLine(
+                    crosshairColor,
+                    ComposeOffset(center.x, center.y + gap),
+                    ComposeOffset(center.x, center.y + arm),
+                    strokeWidth = 2.5.dp.toPx(),
+                )
             }
         }
 
@@ -247,16 +210,14 @@ fun PinAdjustMap(
                     }
                 }
             }
-            if (engineType == MapEngineType.MAPLIBRE) {
-                Spacer(Modifier.height(8.dp))
-                AttributionNotice(
-                    text = MapProviderConfig.ATTRIBUTION_TEXT,
-                    onClick = {
-                        Intents.openUrl(context, MapProviderConfig.ATTRIBUTION_URL, onError)
-                    },
-                    modifier = Modifier.align(Alignment.Start),
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            AttributionNoticePinAdjust(
+                text = OsmdroidTileSources.ATTRIBUTION_TEXT,
+                onClick = {
+                    Intents.openUrl(context, OsmdroidTileSources.ATTRIBUTION_URL, onErrorState)
+                },
+                modifier = Modifier.align(Alignment.Start),
+            )
         }
 
         if (!ready && !loadFailed) {
@@ -307,7 +268,7 @@ fun PinAdjustMap(
                         context,
                         currentCoordinate.latitude,
                         currentCoordinate.longitude,
-                        onError,
+                        onErrorState,
                     )
                 },
                 enabled = ready && !loadFailed,
@@ -339,7 +300,7 @@ fun PinAdjustMap(
                 Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = {
-                        onConfirm(
+                        onConfirmState(
                             currentCoordinate.latitude,
                             currentCoordinate.longitude,
                         )
@@ -363,69 +324,30 @@ fun PinAdjustMap(
 }
 
 @Composable
-private fun GooglePinAdjustCanvas(
-    cameraState: CameraPositionState,
-    layerMode: MapLayerMode,
-    onReady: () -> Unit,
-    onError: () -> Unit,
+private fun AttributionNoticePinAdjust(
     modifier: Modifier = Modifier,
+    text: String,
+    onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val googlePlayServicesAvailable = remember(context) {
-        isGooglePlayServicesAvailable(context)
-    }
-    var loaded by remember { mutableStateOf(false) }
-
-    if (!googlePlayServicesAvailable) {
-        LaunchedEffect(Unit) { onError() }
-        return
-    }
-
-    LaunchedEffect(Unit) {
-        if (loaded) return@LaunchedEffect
-        delay(PIN_STYLE_TIMEOUT_MS)
-        if (!loaded) onError()
-    }
-
-    val mapType = when (layerMode) {
-        MapLayerMode.STREET, MapLayerMode.DARK, MapLayerMode.RASTER_STREET -> MapType.NORMAL
-        MapLayerMode.SATELLITE -> MapType.HYBRID
-    }
-    val mapProperties = remember(layerMode) {
-        MapProperties(
-            isBuildingEnabled = true,
-            mapType = mapType,
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
-    val mapUiSettings = remember {
-        MapUiSettings(
-            compassEnabled = false,
-            mapToolbarEnabled = false,
-            myLocationButtonEnabled = false,
-            zoomControlsEnabled = false,
-        )
-    }
-
-    GoogleMap(
-        modifier = modifier,
-        cameraPositionState = cameraState,
-        properties = mapProperties,
-        uiSettings = mapUiSettings,
-        mapColorScheme = if (layerMode == MapLayerMode.DARK) {
-            ComposeMapColorScheme.DARK
-        } else {
-            null
-        },
-        onMapLoaded = {
-            loaded = true
-            onReady()
-        },
-    )
 }
 
-@Suppress("DEPRECATION")
 @Composable
-private fun MapLibrePinAdjustCanvas(
+@Suppress("UNUSED_PARAMETER")
+private fun OsmdroidPinAdjustCanvas(
+    context: Context,
     initialLatitude: Double,
     initialLongitude: Double,
     layerMode: MapLayerMode,
@@ -434,43 +356,41 @@ private fun MapLibrePinAdjustCanvas(
     onError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val onCoordinateChangedState by rememberUpdatedState(onCoordinateChanged)
-    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
-    var styleLoaded by remember { mutableStateOf(false) }
-    var cameraInitialized by remember { mutableStateOf(false) }
+    var mapView by remember { mutableStateOf<MapView?>(null) }
+    var controller by remember { mutableStateOf<IMapController?>(null) }
     var disposed by remember { mutableStateOf(false) }
+    var styleReady by remember { mutableStateOf(false) }
+    var cameraInitialized by remember { mutableStateOf(false) }
 
-    val mapOptions = remember(context) {
-        MapLibreMapOptions().textureMode(true)
-    }
-    val mapView = remember(context, mapOptions) {
-        MapNetwork.initialize(context)
-        MapView(context, mapOptions)
+    val mapViewRef = remember(context) {
+        MapView(context).apply {
+            setTileSource(tileSourceFor(OsmdroidTileSources.baseSourceForMode(layerMode)))
+            isTilesScaledToDpi = true
+            minZoomLevel = 4.0
+            maxZoomLevel = 21.0
+            setMultiTouchControls(true)
+        }
     }
 
-    DisposableEffect(lifecycleOwner, mapView) {
-        mapView.onCreate(Bundle())
-        var started = false
+    DisposableEffect(lifecycleOwner, mapViewRef) {
+        mapView = mapViewRef
+        controller = mapViewRef.controller
         var resumed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> if (!started) {
-                    started = true
-                    mapView.onStart()
-                }
                 Lifecycle.Event.ON_RESUME -> if (!resumed) {
                     resumed = true
-                    mapView.onResume()
+                    mapViewRef.onResume()
+                    styleReady = true
+                    onReady()
                 }
-                Lifecycle.Event.ON_PAUSE -> if (resumed) {
-                    resumed = false
-                    mapView.onPause()
-                }
-                Lifecycle.Event.ON_STOP -> if (started) {
-                    started = false
-                    mapView.onStop()
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (resumed) {
+                        resumed = false
+                        mapViewRef.onPause()
+                    }
                 }
                 else -> Unit
             }
@@ -481,118 +401,46 @@ private fun MapLibrePinAdjustCanvas(
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (resumed) {
                 resumed = false
-                mapView.onPause()
+                mapViewRef.onPause()
             }
-            if (started) {
-                started = false
-                mapView.onStop()
-            }
-            mapView.onDestroy()
+            mapView = null
+            controller = null
         }
     }
 
-    DisposableEffect(context, mapView) {
-        val callbacks = object : ComponentCallbacks2 {
-            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
-
-            override fun onLowMemory() {
-                mapView.onLowMemory()
-            }
-
-            override fun onTrimMemory(level: Int) {
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-                    mapView.onLowMemory()
-                }
-            }
-        }
-        val appContext = context.applicationContext
-        appContext.registerComponentCallbacks(callbacks)
-        onDispose { appContext.unregisterComponentCallbacks(callbacks) }
+    LaunchedEffect(mapViewRef, layerMode) {
+        mapViewRef.setTileSource(tileSourceFor(OsmdroidTileSources.baseSourceForMode(layerMode)))
     }
 
-    DisposableEffect(mapRef) {
-        val map = mapRef
-        if (map == null) {
-            onDispose {}
-        } else {
-            val listener = MapLibreMap.OnCameraIdleListener {
-                map.cameraPosition.target?.let { target ->
-                    onCoordinateChangedState(MapCoordinate(target.latitude, target.longitude))
-                }
-            }
-            map.addOnCameraIdleListener(listener)
-            onDispose { map.removeOnCameraIdleListener(listener) }
-        }
-    }
-
-    LaunchedEffect(mapView) {
-        mapView.getMapAsync { map ->
-            if (disposed) return@getMapAsync
-            mapRef = map
-            map.uiSettings.apply {
-                isCompassEnabled = false
-                isRotateGesturesEnabled = true
-                isAttributionEnabled = false
-                isLogoEnabled = false
-            }
-        }
-    }
-
-    LaunchedEffect(mapRef, layerMode) {
-        if (disposed) return@LaunchedEffect
-        val map = mapRef ?: return@LaunchedEffect
-        styleLoaded = false
-        val builder = when (layerMode) {
-            MapLayerMode.STREET -> Style.Builder().fromJson(MapProviderConfig.streetStyleJson())
-            MapLayerMode.SATELLITE -> Style.Builder().fromJson(MapProviderConfig.satelliteStyleJson())
-            MapLayerMode.RASTER_STREET -> Style.Builder().fromJson(MapProviderConfig.rasterStreetStyleJson())
-            MapLayerMode.DARK -> Style.Builder().fromJson(MapProviderConfig.darkStyleJson())
-        }
-        map.setStyle(builder) {
-            if (!disposed) {
-                MapNetwork.resetNetworkMonitor()
-                styleLoaded = true
-                onReady()
-            }
-        }
-    }
-
-    LaunchedEffect(mapRef, layerMode, styleLoaded) {
-        if (disposed || mapRef == null || styleLoaded) return@LaunchedEffect
-        delay(PIN_STYLE_TIMEOUT_MS)
-        if (!styleLoaded) onError()
-    }
-
-    LaunchedEffect(mapRef, styleLoaded) {
-        if (!styleLoaded) return@LaunchedEffect
-        while (!disposed) {
-            delay(2_000L)
-            if (MapNetwork.hasPersistentTileFailure()) {
-                onError()
-                break
-            }
-        }
-    }
-
-    LaunchedEffect(mapRef, styleLoaded) {
-        if (disposed) return@LaunchedEffect
-        val map = mapRef ?: return@LaunchedEffect
-        if (!styleLoaded || cameraInitialized) return@LaunchedEffect
+    LaunchedEffect(mapViewRef, controller, styleReady) {
+        val ctrl = controller ?: return@LaunchedEffect
+        if (!styleReady || cameraInitialized) return@LaunchedEffect
         cameraInitialized = true
-        map.moveCamera(
-            CameraUpdateFactory.newCameraPosition(
-                CameraPosition.Builder()
-                    .target(LatLng(initialLatitude, initialLongitude))
-                    .zoom(PIN_ZOOM.toDouble())
-                    .build(),
-            ),
-        )
+        ctrl.setCenter(GeoPoint(initialLatitude, initialLongitude))
+        ctrl.zoomTo(PIN_ADJUST_ZOOM.toDouble())
         onCoordinateChangedState(MapCoordinate(initialLatitude, initialLongitude))
     }
 
-    AndroidView(factory = { mapView }, modifier = modifier)
-}
+    // Poll the map center so the pin coordinate follows the user's pan.
+    LaunchedEffect(mapViewRef, controller, styleReady) {
+        val mv = mapViewRef
+        if (!styleReady) return@LaunchedEffect
+        var lastLat = initialLatitude
+        var lastLng = initialLongitude
+        while (true) {
+            delay(300L)
+            if (disposed) return@LaunchedEffect
+            val projection: Projection = mv.projection
+            val center = projection.fromPixels(mv.width / 2, mv.height / 2)
+            if (Math.abs(center.latitude - lastLat) > 0.00005 ||
+                Math.abs(center.longitude - lastLng) > 0.00005
+            ) {
+                lastLat = center.latitude
+                lastLng = center.longitude
+                onCoordinateChangedState(MapCoordinate(center.latitude, center.longitude))
+            }
+        }
+    }
 
-private fun isGooglePlayServicesAvailable(context: android.content.Context): Boolean = runCatching {
-    GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-}.getOrDefault(false)
+    AndroidView(factory = { mapViewRef }, modifier = modifier)
+}

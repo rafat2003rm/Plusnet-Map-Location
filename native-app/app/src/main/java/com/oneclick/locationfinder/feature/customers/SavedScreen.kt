@@ -78,6 +78,7 @@ fun SavedScreen(
     locale: Locale,
     viewModel: MainViewModel,
     contentPadding: PaddingValues,
+    onShowOnMap: (CustomerLocationEntity) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -254,6 +255,7 @@ fun SavedScreen(
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
+                        onShowOnMap = onShowOnMap,
                         onEdit = { editingCustomer = customer },
                         onDelete = { customerToDelete = customer },
                         onAddName = if (customer.isDraft) {

@@ -77,6 +77,8 @@ fun CustomerCard(
     onAddName: (() -> Unit)? = null,
     /** One-tap dialer (ACTION_DIAL, no permission). Shown only when a phone exists. */
     onCall: (() -> Unit)? = null,
+    /** "Show on map": switches to the Map tab and centers/selects this pin once. */
+    onShowOnMap: (CustomerLocationEntity) -> Unit = {},
 ) {
     val isPending = customer.isPending
     val containerColor = if (isPending) {
@@ -255,6 +257,22 @@ fun CustomerCard(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { onShowOnMap(customer) },
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Place,
+                                contentDescription = strings.showOnMap,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                     Spacer(Modifier.width(8.dp))

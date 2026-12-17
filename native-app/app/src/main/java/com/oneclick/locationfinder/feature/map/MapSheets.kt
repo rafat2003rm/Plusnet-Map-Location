@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import androidx.compose.ui.platform.LocalContext
-import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
@@ -57,7 +57,7 @@ import java.util.Locale
 @Composable
 internal fun AttributionNotice(
     modifier: Modifier = Modifier,
-    text: String = MapProviderConfig.ATTRIBUTION_TEXT,
+    text: String = OsmdroidTileSources.ATTRIBUTION_TEXT,
     onClick: () -> Unit,
 ) {
     Card(

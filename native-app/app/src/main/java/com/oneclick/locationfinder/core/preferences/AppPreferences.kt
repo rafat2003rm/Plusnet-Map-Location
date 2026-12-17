@@ -43,12 +43,14 @@ class AppPreferences(context: Context) {
         }
 
     /**
-     * Foreground-only GNSS pre-warm (v3.2.5, default ON). When enabled the
-     * provider keeps satellite lock warm while the app is open/resumed;
-     * it NEVER runs in the background (no service, lifecycle-bound).
+     * Optional Fast GPS Pre-warm (default OFF, v3.3.3 thermal fix).
+     * When enabled it keeps satellite lock warm only on the Map tab while
+     * the app is resumed — it NEVER runs in the background (no service,
+     * lifecycle-bound). Uses more battery; off by default so the phone
+     * stays cool on Home/Saved/Export.
      */
     var fastGpsPrewarm: Boolean
-        get() = prefs.getBoolean(KEY_FAST_GPS_PREWARM, true)
+        get() = prefs.getBoolean(KEY_FAST_GPS_PREWARM, false)
         set(value) {
             prefs.edit().putBoolean(KEY_FAST_GPS_PREWARM, value).apply()
         }

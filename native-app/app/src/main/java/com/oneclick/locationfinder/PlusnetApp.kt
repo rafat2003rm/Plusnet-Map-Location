@@ -1,6 +1,7 @@
 package com.oneclick.locationfinder
 
 import android.app.Application
+import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.core.data.CustomerRepository
 import com.oneclick.locationfinder.core.database.AppDatabase
 import com.oneclick.locationfinder.core.location.DefaultLocationProvider
@@ -10,6 +11,8 @@ import com.oneclick.locationfinder.core.preferences.AppPreferences
 import com.oneclick.locationfinder.core.update.UpdateNotificationManager
 import com.oneclick.locationfinder.core.update.UpdateRepository
 import com.oneclick.locationfinder.ui.strings.stringsFor
+import org.osmdroid.config.Configuration
+import java.io.File
 
 /**
  * Application-build singletons: Room database (source of truth), repository,
@@ -20,6 +23,18 @@ class PlusnetApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // osmdroid app-private persistent SQLite tile cache (80 MB) — zero
+        // storage permissions, tiles survive tab switches and app restarts.
+        // Must be configured before any MapView is created.
+        val config = Configuration.getInstance()
+        config.userAgentValue = "PluswebLocation/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
+        config.osmdroidBasePath = File(cacheDir, "osmdroid")
+        config.osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
+        config.tileFileSystemCacheMaxBytes = 80L * 1024L * 1024L
+        config.tileFileSystemCacheTrimBytes = 60L * 1024L * 1024L
+        config.tileDownloadThreads = 4
+        config.tileDownloadMaxQueueSize = 40
+
         // Initialize notification channel and schedule periodic background update check
         val strings = stringsFor(preferences.language)
         UpdateNotificationManager(this, strings).createChannel()

@@ -75,6 +75,7 @@ fun HomeScreen(
     todayCount: Int,
     captureState: CaptureUiState,
     contentPadding: PaddingValues,
+    onShowOnMap: (CustomerLocationEntity) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -223,6 +224,7 @@ fun HomeScreen(
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
+                        onShowOnMap = onShowOnMap,
                         onAddName = if (customer.isDraft) {
                             { viewModel.openDraftForNaming(customer.id) }
                         } else {
@@ -258,6 +260,7 @@ fun HomeScreen(
                         onClick = { selectedCustomer = draft },
                         onNavigate = { Intents.navigate(context, draft, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, draft.phone, viewModel::notifyMessage) },
+                        onShowOnMap = onShowOnMap,
                         onAddName = { viewModel.openDraftForNaming(draft.id) },
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
@@ -310,6 +313,7 @@ fun HomeScreen(
                         onClick = { selectedCustomer = customer },
                         onNavigate = { Intents.navigate(context, customer, viewModel::notifyMessage) },
                         onCall = { Intents.dial(context, customer.phone, viewModel::notifyMessage) },
+                        onShowOnMap = onShowOnMap,
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
                 }

@@ -60,15 +60,16 @@ android {
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
         // 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8,
-        // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1.
+        // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
+        // 17 = v3.3.2, 18 = v3.3.3.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 17
-        versionName = "3.3.2"
+        versionCode = 18
+        versionName = "3.3.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))
@@ -76,12 +77,8 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        // MapLibre ships a large native library per ABI. Field phones in
-        // the target market are ARM; restricting to the two ARM ABIs
-        // keeps the test APK lean (x86 emulators can use an x86 build).
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-        }
+        // osmdroid is a pure Java 2D map engine with no native library, so no
+        // ABI restriction is needed (keeps x86 emulators working and APK lean).
     }
 
     signingConfigs {
@@ -155,6 +152,9 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.9.0")
+    // Explicit fragment version so registerForActivityResult passes lint
+    // (requires Fragment >= 1.3.0; pinned to 1.8.2).
+    implementation("androidx.fragment:fragment:1.8.2")
 
     // Jetpack Compose + Material 3 (native UI — no WebView anywhere).
     implementation("androidx.compose.ui:ui")
@@ -180,14 +180,10 @@ dependencies {
     // platform LocationManager GPS fallback. No API key or billing required.
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
-    // Open-source embedded map: MapLibre Native renders keyless Esri raster
-    // sources with an OpenStreetMap fallback. No API key.
-    implementation("org.maplibre.gl:android-sdk:11.13.5")
-
-    // Optional native Google Maps Compose engine. It is selected only when
-    // BuildConfig.GOOGLE_MAPS_API_KEY is non-empty; keyless builds use
-    // MapLibre Esri/OSM and never require Google Play Services.
-    implementation("com.google.maps.android:maps-compose:6.1.0")
+    // osmdroid: pure native Android 2D Canvas map engine — 0% idle GPU heat,
+    // built-in persistent SQLite tile cache, deterministic Marker click
+    // listeners. Replaces MapLibre OpenGL (v3.3.3 thermal fix).
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.work:work-runtime-ktx:2.9.0")

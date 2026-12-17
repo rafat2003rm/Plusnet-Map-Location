@@ -22,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.oneclick.locationfinder.core.map.MapProviderConfig
+import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
@@ -51,10 +51,10 @@ fun LicensesScreen(
         LicenseEntry(
             title = "OpenStreetMap data",
             license = "ODbL 1.0",
-            description = MapProviderConfig.ATTRIBUTION_TEXT +
+            description = OsmdroidTileSources.ATTRIBUTION_TEXT +
                 " — map data is available under the Open Database License. " +
                 "You are free to copy, distribute and adapt it with attribution.",
-            url = MapProviderConfig.ATTRIBUTION_URL,
+            url = OsmdroidTileSources.ATTRIBUTION_URL,
         ),
         LicenseEntry(
             title = "Esri raster basemaps",

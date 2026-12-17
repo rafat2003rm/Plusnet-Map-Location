@@ -46,7 +46,7 @@ enum class CaptureFailure { NO_FIX, UNKNOWN }
 
 enum class CapturePhase { ACQUIRING_SATELLITES, STABILIZING_PRECISION, LOCKED }
 
-private const val INDOOR_FALLBACK_DELAY_MS = 12_000L
+    private const val INDOOR_FALLBACK_DELAY_MS = 3_500L
 
 /**
  * Capture state machine — the heart of the one-tap workflow:
@@ -202,40 +202,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** "Use current fix now" escape signal, polled by the provider on each fix. */
     private val escapeRequested = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    // ---- Foreground-only GNSS pre-warm (v3.2.5) ----
+    // ---- Map-tab-only low-power GPS blue-dot listener (v3.3.3 thermal fix) ----
+    // Home/Saved/Export run ZERO continuous GPS/GNSS listeners. On Map tab only,
+    // a gentle BALANCED_POWER_ACCURACY dot runs while visible/resumed.
+    // A single one-shot last-known fix is fetched on resume (throttled ≥60s) to
+    // drive Home/Saved distance badges — never a 1 Hz stream.
 
     private val _fastGpsPrewarm = MutableStateFlow(preferences.fastGpsPrewarm)
     val fastGpsPrewarm: StateFlow<Boolean> = _fastGpsPrewarm.asStateFlow()
 
     private var appResumed = false
-    private var prewarmScreenActive = false
+    private var mapTabActive = false
+    private var lastResumeFixMillis = 0L
 
-    fun setPrewarmScreenActive(active: Boolean) {
-        prewarmScreenActive = active
-        if (active) {
-            maybeStartPrewarm()
+    fun setMapTabActive(active: Boolean) {
+        mapTabActive = active
+        if (active && appResumed) {
+            maybeStartMapDot()
         } else {
-            locationProvider.stopPrewarm()
+            locationProvider.stopMapDotListener()
         }
     }
 
     fun setFastGpsPrewarm(enabled: Boolean) {
         preferences.fastGpsPrewarm = enabled
         _fastGpsPrewarm.value = enabled
-        if (enabled) {
-            maybeStartPrewarm()
-        } else {
-            locationProvider.stopPrewarm()
+        if (!enabled) {
+            locationProvider.stopMapDotListener()
+        } else if (mapTabActive && appResumed) {
+            maybeStartMapDot()
         }
     }
 
-    /** Lifecycle-bound: pre-warm runs ONLY while resumed (never background). */
+    /** One-shot last-known fix on resume for offline distance badges, throttled to ≥60s. */
+    private fun maybeRefreshResumeFix() {
+        val now = System.currentTimeMillis()
+        if (now - lastResumeFixMillis < 60_000L) return
+        lastResumeFixMillis = now
+        refreshCurrentFix()
+    }
+
+    fun maybeStartMapDot() {
+        if (!appResumed) return
+        if (!mapTabActive) return
+        if (!preferences.fastGpsPrewarm) return
+        if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
+        locationProvider.startMapDotListener()
+    }
+
+    /** Lifecycle-bound: map dot listener runs ONLY while the Map tab is visible and resumed. */
     fun onAppResumed() {
         appResumed = true
         refreshLocationStatus()
         _wifiScanStatus.value = wifiScanChecker.status()
-        refreshCurrentFix()
-        maybeStartPrewarm()
+        maybeRefreshResumeFix()
+        maybeStartMapDot()
     }
 
     fun refreshCurrentFix() {
@@ -250,7 +271,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppPaused() {
         appResumed = false
-        locationProvider.stopPrewarm()
+        locationProvider.stopMapDotListener()
         if (_captureState.value is CaptureUiState.Locating) {
             captureJob?.cancel()
             captureJob = null
@@ -258,23 +279,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun maybeStartPrewarm() {
-        if (!appResumed) return
-        if (!prewarmScreenActive) return
-        if (!preferences.fastGpsPrewarm) return
-        if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
-        locationProvider.startPrewarm()
-    }
-
     override fun onCleared() {
-        locationProvider.stopPrewarm()
+        locationProvider.stopMapDotListener()
         super.onCleared()
     }
 
     fun startCapture() {
         if (_captureState.value is CaptureUiState.Locating) return
         captureJob?.cancel()
-        locationProvider.stopPrewarm()
+        locationProvider.stopMapDotListener()
         escapeRequested.set(false)
         captureJob = viewModelScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
@@ -346,7 +359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 else -> _captureState.value = CaptureUiState.LowAccuracy(fix)
             }
-            maybeStartPrewarm()
+            maybeStartMapDot()
         }
     }
 
@@ -605,6 +618,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val lng = preferences.mapLongitude ?: return null
         val zoom = preferences.mapZoom ?: return null
         return Triple(lat, lng, zoom)
+    }
+
+    // ---- "Show on map" navigation handoff (cross-tab pin isolation) ----
+    // Set by a customer card, consumed exactly once by MapScreen so the
+    // center+select does not stick across future tab switches.
+    private val _pendingMapCustomer = MutableStateFlow<CustomerLocationEntity?>(null)
+    val pendingMapCustomer: StateFlow<CustomerLocationEntity?> = _pendingMapCustomer.asStateFlow()
+
+    fun setPendingMapCustomer(customer: CustomerLocationEntity) {
+        _pendingMapCustomer.value = customer
+    }
+
+    fun consumePendingMapCustomer(): CustomerLocationEntity? {
+        val customer = _pendingMapCustomer.value ?: return null
+        _pendingMapCustomer.value = null
+        return customer
     }
 
     // ---- Export / backup ----

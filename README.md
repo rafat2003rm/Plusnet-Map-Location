@@ -8,9 +8,8 @@ instantly, you add the required PPPoE / Customer ID (the customer name is
 optional), and at day's end everything exports to a polished **PDF/CSV/KML**
 report or an optional encrypted **backup**.
 The default embedded map uses keyless OpenStreetMap Street plus Esri
-Street/Satellite/Dark layers — no API key or billing. A native
-Google Maps Compose engine is optional and activates only when a build-time
-key is supplied outside the repository.
+Street/Satellite/Dark layers via a native 2D osmdroid Canvas engine — no API key
+or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
 
 > **The phone is the server.** There is no backend, cloud database,
 > account system or telemetry. Users' records, notes and settings live in
@@ -31,10 +30,13 @@ key is supplied outside the repository.
   crash or a restart can never lose a capture. The Hybrid Precision engine
   uses free Google Play Services fused fixes when available and falls back
   to platform GPS, while C/N0-weighted averaging rejects reflected/multipath
-  signals. The streamlined 3-step capture auto-locks a clean fix in roughly
-  2–4 seconds and offers Satellite Pin-Adjust for indoor/RCC-building spots.
-  Foreground-only Fast GPS Pre-warm (Settings) keeps lock warm on Home/Map
-  only; nothing runs in the background.
+  signals. The streamlined 3-step capture uses an adaptive 2-tier fast-lock:
+  it locks in ~2–4 s on 2–3 converged sub-7.5 m fixes, and enforces a hard
+  6 s indoor cap that stops the radios and offers a 1-tap Satellite
+  Roof-Snap for weak fixes. Home/Saved/Export run ZERO continuous GPS/GNSS
+  (only a throttled last-known fix on resume); the Map tab runs a gentle
+  low-power blue-dot listener only while visible, and the optional
+  Pre-warm switch (default off) is Map-only.
 - **Saved customers & ISP field details** — required PPPoE / Customer ID with
   an optional customer name, optional phone (tap to dial, long-press to
   copy), Floor/Flat/Landmark, TJ

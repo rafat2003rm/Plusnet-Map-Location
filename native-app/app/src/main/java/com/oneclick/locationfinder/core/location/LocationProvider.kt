@@ -90,12 +90,14 @@ interface LocationProvider {
     ): PrecisionOutcome
 
     fun gnssSnapshot(): GnssSnapshot
-    fun startPrewarm()
-    fun stopPrewarm()
+
+    /** Gentle low-power blue-dot listener for the Map tab only (no GnssStatus.Callback). */
+    fun startMapDotListener()
+    fun stopMapDotListener()
 
     companion object {
         const val DEFAULT_TIMEOUT_MS = 20_000L
-        const val PRECISION_TIMEOUT_MS = 18_000L
+        const val PRECISION_TIMEOUT_MS = 6_000L
     }
 }
 
@@ -124,10 +126,8 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
     @Volatile private var satellitesVisible: Int? = null
     @Volatile private var prewarmLastFix: LocationFix? = null
 
-    private var prewarmListener: LocationListener? = null
-    private var prewarmCallback: GnssStatus.Callback? = null
-    private var prewarmFusedCallback: LocationCallback? = null
-    @Volatile private var prewarmActive = false
+    private var mapDotCallback: LocationCallback? = null
+    @Volatile private var mapDotActive = false
 
     @Suppress("DEPRECATION")
     private fun readGnssTelemetry(status: GnssStatus): GnssTelemetrySnapshot {
@@ -210,98 +210,58 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         )
     }
 
-    override fun startPrewarm() {
-        if (prewarmActive) return
-        val manager = locationManager ?: return
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                val fix = location.toFix() ?: return
-                if (PrecisionFixAverager.isCaptureSource(fix.source)) {
-                    prewarmLastFix = fix
+    override fun startMapDotListener() {
+        if (mapDotActive) return
+        val client = fusedClient ?: return
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                if (!mapDotActive) return
+                for (location in result.locations) {
+                    val measuredAt = location.elapsedRealtimeNanos.takeIf { it > 0L }
+                        ?: SystemClock.elapsedRealtimeNanos()
+                    val fix = location.toFix(
+                        sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
+                        observedElapsedRealtimeNanos = measuredAt,
+                        associateTelemetry = false,
+                    ) ?: continue
+                    if (PrecisionFixAverager.isCaptureSource(fix.source)) {
+                        prewarmLastFix = fix
+                    }
                 }
             }
-
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
         }
+        val request = LocationRequest.Builder(
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            5_000L,
+        ).setMinUpdateIntervalMillis(5_000L)
+            .setMinUpdateDistanceMeters(8f)
+            .build()
+        mapDotCallback = callback
         try {
-            manager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                1_000L,
-                0f,
-                listener,
-                Looper.getMainLooper(),
-            )
-        } catch (e: Exception) {
-            return
-        }
-        val callback = newGnssCallback()
-        registerGnss(manager, callback)
-        prewarmListener = listener
-        prewarmCallback = callback
-        prewarmActive = true
-
-        val client = fusedClient
-        if (client != null) {
-            val fusedCallback = object : LocationCallback() {
-                override fun onLocationResult(result: LocationResult) {
-                    if (!prewarmActive) return
-                    for (location in result.locations) {
-                        val measuredAt = location.elapsedRealtimeNanos.takeIf { it > 0L }
-                            ?: SystemClock.elapsedRealtimeNanos()
-                        val fix = location.toFix(
-                            sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
-                            observedElapsedRealtimeNanos = measuredAt,
-                            associateTelemetry = true,
-                        ) ?: continue
-                        if (PrecisionFixAverager.isCaptureSource(fix.source)) {
-                            prewarmLastFix = fix
-                        }
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    try {
+                        client.removeLocationUpdates(callback)
+                    } catch (e: Exception) {
                     }
+                    mapDotCallback = null
                 }
-            }
-            val request = LocationRequest.Builder(
-                Priority.PRIORITY_HIGH_ACCURACY,
-                1_000L,
-            ).setMinUpdateIntervalMillis(1_000L).build()
-            prewarmFusedCallback = fusedCallback
-            try {
-                client.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper())
-                    .addOnFailureListener {
-                        try {
-                            client.removeLocationUpdates(fusedCallback)
-                        } catch (e: Exception) {
-                        }
-                    }
-            } catch (e: Exception) {
-                prewarmFusedCallback = null
-            }
+        } catch (e: Exception) {
+            mapDotCallback = null
         }
+        mapDotActive = true
     }
 
-    override fun stopPrewarm() {
-        val manager = locationManager
-        prewarmListener?.let { listener ->
+    override fun stopMapDotListener() {
+        val callback = mapDotCallback
+        if (callback != null) {
             try {
-                manager?.removeUpdates(listener)
+                fusedClient?.removeLocationUpdates(callback)
             } catch (e: Exception) {
             }
         }
-        val callback = prewarmCallback
-        if (manager != null && callback != null) unregisterGnss(manager, callback)
-        val fusedCallback = prewarmFusedCallback
-        if (fusedCallback != null) {
-            try {
-                fusedClient?.removeLocationUpdates(fusedCallback)
-            } catch (e: Exception) {
-            }
-        }
-        prewarmListener = null
-        prewarmCallback = null
-        prewarmFusedCallback = null
-        prewarmActive = false
+        mapDotCallback = null
+        mapDotActive = false
     }
 
     override suspend fun lastKnownFix(): LocationFix? {

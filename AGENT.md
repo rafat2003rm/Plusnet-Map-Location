@@ -16,7 +16,7 @@ worker taps **Capture Location**, the GPS coordinate is saved instantly
 **PPPoE / Customer ID** and an optional customer name,
 and at day's end everything exports to professional **PDF/CSV/KML** or an
 optional encrypted **backup**. The default embedded map uses keyless Esri
-raster tiles with an OpenStreetMap fallback (MapLibre, no API key); an
+raster tiles with an OpenStreetMap fallback (osmdroid 2D Canvas, no API key); an
 optional native Google Maps engine
 can be enabled at build time with a non-committed key. Navigation uses
 standard `geo:` intents into whatever maps app the user has.
@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.2 (`versionCode 17`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.3 (`versionCode 18`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -69,7 +69,8 @@ publishing and is never reused),
 offline distance/Nearest sort, ISP identity fields + Room v3, private
 WebP gate/pole photos, and one-tap KML export),
 16 = v3.3.1 (PPPoE-first workflow, high-zoom map fix, background update notifications),
-17 = v3.3.2 (PPPoE-only display fix, backup/export integrity, updater/photo/map/location stability audit).
+17 = v3.3.2 (PPPoE-only display fix, backup/export integrity, updater/photo/map/location stability audit),
+18 = v3.3.3 (thermal GPS lifecycle fix, osmdroid 2D map migration replacing MapLibre, cross-tab pin isolation, adaptive 2-tier fast-lock GPS).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -78,7 +79,7 @@ internals (package id, DB name, repo, asset filename, backup id) did not.
 
 Native app (`native-app/`): Kotlin 1.9.24, Jetpack Compose (BOM 2024.06.00)
 + Material 3, Room 2.6.1 (KSP), optional Google Play Services fused location
-with platform `LocationManager` GPS fallback, MapLibre Native 11.x rendering
+with platform `LocationManager` GPS fallback, osmdroid 2D Canvas rendering
 keyless Esri raster Street/Satellite/Dark sources plus an OpenStreetMap Street
 fallback (no key, no billing), optional Google Maps Compose behind a
 non-committed build-time key, Android `PdfDocument` PDF, hand-rolled CSV
@@ -134,7 +135,7 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
 - **v3.3.0 safety contracts:** schema v3 must retain explicit `MIGRATION_2_3`
   and empty-string defaults; finalized coordinates remain immutable; gate/pole
   photos stay in app-private storage and are not exposed by backup JSON; the
-  indoor rooftop card may adjust only a draft; every MapLibre raster source
+  indoor rooftop card may adjust only a draft; every osmdroid raster source
   declares an explicit `maxzoom`, and CARTO URLs are forbidden.
 - **Capture workflow (do not break):** fix accepted ⇒
   `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`) *before*
