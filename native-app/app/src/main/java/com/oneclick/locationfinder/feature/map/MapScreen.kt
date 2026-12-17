@@ -1,6 +1,7 @@
 package com.oneclick.locationfinder.feature.map
 
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -313,19 +314,36 @@ fun MapScreen(
         FloatingActionButton(
             onClick = {
                 scope.launch {
+                    // Clear, localized prompts instead of failing silently.
                     if (!PermissionUtils.hasAnyLocation(context)) {
-                        onMessage(MessageKey.ERROR_GENERIC)
+                        Toast.makeText(
+                            context,
+                            strings.noPermissionShort,
+                            Toast.LENGTH_LONG,
+                        ).show()
                         return@launch
                     }
+                    if (!PermissionUtils.isLocationEnabled(context)) {
+                        Toast.makeText(context, strings.gpsOffShort, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+
+                    // If a fresh location already exists, use it directly.
+                    val existing = myLocation
+                    if (existing != null) {
+                        cameraCommand = MapCameraCommand(
+                            target = MapCameraTarget.Position(
+                                existing,
+                                zoom = 18.0f,
+                            ),
+                            animate = true,
+                        )
+                        return@launch
+                    }
+
+                    // No location exists yet – fetch one once.
                     val fix = withContext(Dispatchers.IO) {
-                        viewModel.locationProvider.currentFix(timeoutMs = 8_000L)
-                            ?: viewModel.locationProvider.lastKnownFix()?.let { candidate ->
-                                val age = BestFixSelector.ageMillis(
-                                    candidate,
-                                    SystemClock.elapsedRealtimeNanos(),
-                                )
-                                candidate.takeIf { age <= BestFixSelector.FAST_PATH_MAX_AGE_MS }
-                            }
+                        viewModel.getCurrentLocation()
                     }
                     if (fix == null) {
                         onMessage(MessageKey.ERROR_GENERIC)
@@ -334,7 +352,8 @@ fun MapScreen(
                     val location = MapCoordinate(fix.latitude, fix.longitude)
                     myLocation = location
                     cameraCommand = MapCameraCommand(
-                        target = MapCameraTarget.Position(location, zoom = 16f),
+                        target = MapCameraTarget.Position(location, zoom = 18.0f),
+                        animate = true,
                     )
                 }
             },

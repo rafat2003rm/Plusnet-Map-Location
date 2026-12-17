@@ -125,9 +125,12 @@ class PrecisionFixAveragerTest {
     fun `three clean samples stabilize after two seconds`() {
         val session = PrecisionSession()
         session.onGnssStatus(usedInFix = 8, visible = 16)
-        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 900)) is PrecisionEvent.Accepted)
-        assertTrue(session.onFix(fix(accuracy = 8f, atSec = 901)) is PrecisionEvent.Accepted)
-        val ready = session.onFix(fix(accuracy = 8f, atSec = 902))
+        // 9.5m stays under the 10m clean gate but over the 8m fast-lock
+        // ceiling, so the samples flow through the stabilization burst path
+        // instead of locking immediately.
+        assertTrue(session.onFix(fix(accuracy = 9.5f, atSec = 900)) is PrecisionEvent.Accepted)
+        assertTrue(session.onFix(fix(accuracy = 9.5f, atSec = 901)) is PrecisionEvent.Accepted)
+        val ready = session.onFix(fix(accuracy = 9.5f, atSec = 902))
         assertTrue(ready is PrecisionEvent.Ready)
         assertEquals(PrecisionFixAverager.SOURCE_GPS_AVERAGED, (ready as PrecisionEvent.Ready).fix.source)
     }
@@ -218,7 +221,7 @@ class PrecisionFixAveragerTest {
         }
     }
 
-    // ---- Tier-1 fast-lock (2-3 samples <=7.5m, pairwise spread <=5m) ----
+    // ---- Tier-1 fast-lock (2-3 samples <=8.0m, pairwise spread <=5m) ----
 
     @Test
     fun `fast lock converges on two sub-7-5m fixes with small spread`() {
@@ -237,7 +240,7 @@ class PrecisionFixAveragerTest {
         val samples = listOf(
             fix(lat = 23.810332, lng = 90.412518, accuracy = 7f, atSec = 600),
             fix(lat = 23.810333, lng = 90.412519, accuracy = 6f, atSec = 601),
-            fix(lat = 23.810331, lng = 90.412517, accuracy = 7f, atSec = 602),
+            fix(lat = 23.810331, lng = 90.412517, accuracy = 8f, atSec = 602),
         )
         assertNotNull(PrecisionFixAverager.fastLockConverged(samples))
     }
@@ -252,10 +255,10 @@ class PrecisionFixAveragerTest {
     }
 
     @Test
-    fun `fast lock rejects accuracy over seven and a half meters`() {
+    fun `fast lock rejects accuracy over eight meters`() {
         val samples = listOf(
-            fix(lat = 23.810332, lng = 90.412518, accuracy = 9f, atSec = 800),
-            fix(lat = 23.810333, lng = 90.412519, accuracy = 8f, atSec = 801),
+            fix(lat = 23.810332, lng = 90.412518, accuracy = 10f, atSec = 800),
+            fix(lat = 23.810333, lng = 90.412519, accuracy = 9f, atSec = 801),
         )
         assertNull(PrecisionFixAverager.fastLockConverged(samples))
     }
@@ -277,5 +280,41 @@ class PrecisionFixAveragerTest {
             fix(lat = 23.810334, lng = 90.412520, accuracy = 5f, source = "network", atSec = 1001),
         )
         assertNull(PrecisionFixAverager.fastLockConverged(samples))
+    }
+
+    // ---- v3.3.3 regression fixes: cold-start timeout, coarse gate, escape ----
+
+    @Test
+    fun `precision timeout allows a cold start satellite lock`() {
+        assertEquals(18_000L, LocationProvider.PRECISION_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `coarse finalize gate blocks fixes over fifteen meters before twelve seconds`() {
+        assertEquals(12_000L, PrecisionFixAverager.COARSE_FINALIZE_MIN_ELAPSED_MS)
+        assertEquals(15.0f, PrecisionFixAverager.AUTO_FINALIZE_MAX_ACCURACY_METERS, 0.0f)
+    }
+
+    @Test
+    fun `manual escape appears after eight seconds and only inside twenty meters`() {
+        assertEquals(8_000L, PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS)
+        assertEquals(20.0f, PrecisionFixAverager.MANUAL_ESCAPE_MAX_ACCURACY_METERS, 0.0f)
+    }
+
+    @Test
+    fun `escape stays blocked on cold start coarse fixes`() {
+        val coarse = PrecisionSession()
+        coarse.onGnssStatus(usedInFix = 3, visible = 7)
+        val coarseEvent = coarse.onFix(fix(accuracy = 24f, atSec = 1_300))
+        assertTrue(coarseEvent is PrecisionEvent.RejectedAccuracy)
+        assertFalse(coarse.canUseNow)
+    }
+
+    @Test
+    fun `escape allows a usable fix within twenty meters`() {
+        val usable = PrecisionSession()
+        usable.onGnssStatus(usedInFix = 3, visible = 7)
+        usable.onFix(fix(accuracy = 19f, atSec = 1_400))
+        assertTrue(usable.canUseNow)
     }
 }

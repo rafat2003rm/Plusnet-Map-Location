@@ -25,6 +25,8 @@ class PlusnetApp : Application() {
         super.onCreate()
         // osmdroid app-private persistent SQLite tile cache (80 MB) — zero
         // storage permissions, tiles survive tab switches and app restarts.
+        // Worker/queue/in-memory cache sizes keep tiles hot for smooth pinch
+        // zoom-in/zoom-out instead of blanking while tiles refetch.
         // Must be configured before any MapView is created.
         val config = Configuration.getInstance()
         config.userAgentValue = "PluswebLocation/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
@@ -32,8 +34,9 @@ class PlusnetApp : Application() {
         config.osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         config.tileFileSystemCacheMaxBytes = 80L * 1024L * 1024L
         config.tileFileSystemCacheTrimBytes = 60L * 1024L * 1024L
-        config.tileDownloadThreads = 4
-        config.tileDownloadMaxQueueSize = 40
+        config.tileDownloadThreads = 6
+        config.tileDownloadMaxQueueSize = 80
+        config.cacheMapTileCount = 18
 
         // Initialize notification channel and schedule periodic background update check
         val strings = stringsFor(preferences.language)

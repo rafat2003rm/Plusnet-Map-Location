@@ -97,7 +97,15 @@ interface LocationProvider {
 
     companion object {
         const val DEFAULT_TIMEOUT_MS = 20_000L
-        const val PRECISION_TIMEOUT_MS = 6_000L
+
+        /**
+         * Hard cap for a precision capture: 18 s. A cold start (radio just
+         * switched on indoors) can need most of that before the first usable
+         * satellite lock lands — the old 6 s cap killed the radio mid cold
+         * start and forced 20-30 m coarse fixes. Radios are always torn down
+         * the moment the cap is reached.
+         */
+        const val PRECISION_TIMEOUT_MS = 18_000L
     }
 }
 
@@ -360,6 +368,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         var fusedCallback: LocationCallback? = null
         var gpsFallbackActive = false
         var lastUsableFusedNanos: Long? = null
+        val captureStartElapsedNanos = SystemClock.elapsedRealtimeNanos()
 
         fun emitProgress() {
             onProgress(
@@ -530,7 +539,13 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             return try {
                 withTimeout(timeoutMs) { deferred.await() }
             } catch (e: TimeoutCancellationException) {
-                timeoutOutcome(session)
+                timeoutOutcome(
+                    session = session,
+                    elapsedMs = (
+                        SystemClock.elapsedRealtimeNanos() -
+                            captureStartElapsedNanos
+                        ) / 1_000_000L,
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -558,20 +573,35 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         }
     }
 
-    private fun timeoutOutcome(session: PrecisionSession): PrecisionOutcome {
+    /**
+     * Hard-cap finalization. The `finally` block of the caller has already
+     * torn every radio down by the time this runs, so the best fix available
+     * is finalized — but a coarse fix (>15 m) is only auto-finalized after
+     * the 12 s satellite-lock window. Before that it is rejected outright,
+     * so a 20-30 m cold-start sample can never be saved as the customer's
+     * location.
+     */
+    private fun timeoutOutcome(
+        session: PrecisionSession,
+        elapsedMs: Long,
+    ): PrecisionOutcome {
         val now = SystemClock.elapsedRealtimeNanos()
         if (session.satelliteGatePassed) {
             session.partialAverageOrNull(now)?.let { averaged ->
                 return PrecisionOutcome(averaged, PrecisionOutcomeKind.AVERAGED)
             }
         }
+        val coarseBlocked =
+            elapsedMs < PrecisionFixAverager.COARSE_FINALIZE_MIN_ELAPSED_MS
         session.bestGpsFix
             ?.takeIf { PrecisionFixAverager.isFresh(it, now) }
+            ?.takeIf { fix -> !coarseBlocked || isFinalizeQuality(fix) }
             ?.let { bestGps ->
                 return PrecisionOutcome(bestGps, PrecisionOutcomeKind.WEAK_GPS)
             }
         session.networkFallbackFix
             ?.takeIf { PrecisionFixAverager.isFresh(it, now) }
+            ?.takeIf { fix -> !coarseBlocked || isFinalizeQuality(fix) }
             ?.let { network ->
                 return PrecisionOutcome(
                     network.copy(source = PrecisionFixAverager.SOURCE_NETWORK_FALLBACK),
@@ -579,6 +609,12 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                 )
             }
         return PrecisionOutcome(null, null)
+    }
+
+    /** Not a coarse cold-start sample: accuracy known and <= 15 m. */
+    private fun isFinalizeQuality(fix: LocationFix): Boolean {
+        val acc = fix.accuracyMeters ?: return false
+        return acc.isFinite() && acc <= PrecisionFixAverager.AUTO_FINALIZE_MAX_ACCURACY_METERS
     }
 
     private fun Location.toFix(

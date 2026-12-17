@@ -17,6 +17,7 @@ import com.oneclick.locationfinder.core.location.BestFixSelector
 import com.oneclick.locationfinder.core.location.IndoorPrecision
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
+import com.oneclick.locationfinder.core.location.PrecisionFixAverager
 import com.oneclick.locationfinder.core.location.WifiScanChecker
 import com.oneclick.locationfinder.core.location.WifiScanStatus
 import com.oneclick.locationfinder.core.preferences.AppLanguage
@@ -243,9 +244,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun maybeStartMapDot() {
+        // Blue dot runs on Map tab when resumed and has permission, independent of fastGpsPrewarm.
+        // Home/Saved/Export tabs run ZERO continuous GPS listeners.
         if (!appResumed) return
         if (!mapTabActive) return
-        if (!preferences.fastGpsPrewarm) return
         if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
         locationProvider.startMapDotListener()
     }
@@ -267,6 +269,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _currentFix.value = fix
             }
         }
+    }
+
+    suspend fun getCurrentLocation(): LocationFix? = withContext(Dispatchers.IO) {
+        locationProvider.currentFix(timeoutMs = 8_000L)
+            ?: locationProvider.lastKnownFix()?.let { candidate ->
+                val age = BestFixSelector.ageMillis(
+                    candidate,
+                    SystemClock.elapsedRealtimeNanos(),
+                )
+                candidate.takeIf { age <= BestFixSelector.FAST_PATH_MAX_AGE_MS }
+            }
     }
 
     fun onAppPaused() {
@@ -302,8 +315,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _captureState.value = current.copy(
                         elapsedMs = elapsed,
                         showIndoorFallback = elapsed >= INDOOR_FALLBACK_DELAY_MS,
-                        canUseNow = elapsed >= INDOOR_FALLBACK_DELAY_MS &&
-                            best != null && best.isFinite() && best <= 15f,
+                        // Manual escape only after 8s and only with a valid
+                        // fix <= 20m.
+                        canUseNow = elapsed >=
+                            PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS &&
+                            best != null && best.isFinite() &&
+                            best <= PrecisionFixAverager.MANUAL_ESCAPE_MAX_ACCURACY_METERS,
                     )
                 }
             }
@@ -321,8 +338,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 satellitesVisible = progress.satellitesVisible,
                                 acceptedSamples = progress.acceptedSamples,
                                 targetSamples = progress.targetSamples,
-                                canUseNow = elapsed >= INDOOR_FALLBACK_DELAY_MS &&
-                                    best != null && best.isFinite() && best <= 15f,
+                                // Manual escape only after 8s and only with a
+                                // valid fix <= 20m.
+                                canUseNow = elapsed >=
+                                    PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS &&
+                                    best != null && best.isFinite() &&
+                                    best <= PrecisionFixAverager
+                                        .MANUAL_ESCAPE_MAX_ACCURACY_METERS,
                                 elapsedMs = elapsed,
                                 phase = if (best == null) {
                                     CapturePhase.ACQUIRING_SATELLITES

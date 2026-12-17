@@ -42,6 +42,11 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 
 private const val MAP_CAMERA_DURATION_MS = 700
+private const val MAP_MIN_ZOOM = 4.0
+/** Deepest zoom with complete raster coverage across all tile sources. */
+private const val NATIVE_TILE_MAX_ZOOM = 18.0
+/** Over-zoom levels allowed past the active source's native max zoom. */
+private const val MAP_VIEW_ZOOM_OVERSCAN = 2.0
 private const val PIN_SIZE_DP = 40f
 private const val SELECTED_PIN_SIZE_DP = 46f
 private const val TAP_THRESHOLD_DP = 56f
@@ -61,7 +66,32 @@ internal sealed interface MapCameraTarget {
 internal data class MapCameraCommand(
     val target: MapCameraTarget,
     val animate: Boolean = false,
+    val requestId: Long = System.nanoTime(),
 )
+
+/**
+ * Applies the tile source for [layerMode] and clamps the view zoom range
+ * so pinching past the source's native max zoom scales the closest
+ * available tiles (osmdroid over-zoom) instead of blanking out.
+ *
+ * Only ever invoked on construction and on layer-mode changes — never
+ * from AndroidView.update, so unrelated recompositions can never rebuild
+ * the TilesOverlay mid-gesture.
+ */
+private fun MapView.applyTileSourceForMode(layerMode: MapLayerMode) {
+    val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
+    setTileSource(tileSourceFor(spec))
+    val activeMaxZoom = spec.maxZoom.toDouble().coerceAtMost(NATIVE_TILE_MAX_ZOOM)
+    setMinZoomLevel(MAP_MIN_ZOOM)
+    setMaxZoomLevel((activeMaxZoom + MAP_VIEW_ZOOM_OVERSCAN).coerceIn(MAP_MIN_ZOOM, 21.0))
+    // Crisp zoom: never paint osmdroid's dark loading backdrop/line while
+    // over-zoomed tiles scale in.
+    val tilesOverlay = overlayManager.tilesOverlay
+    if (tilesOverlay != null) {
+        tilesOverlay.loadingBackgroundColor = Color.TRANSPARENT
+        tilesOverlay.loadingLineColor = Color.TRANSPARENT
+    }
+}
 
 /**
  * Emerald teardrop pin drawable builder (ports the MapLibre pin art to osmdroid).
@@ -174,11 +204,11 @@ internal fun OsmdroidMapView(
 
     val mapViewRef = remember(context) {
         MapView(context).apply {
-            setTileSource(tileSourceFor(OsmdroidTileSources.baseSourceForMode(layerMode)))
+            setUseDataConnection(true)
             isTilesScaledToDpi = true
-            setMinZoomLevel(4.0)
-            setMaxZoomLevel(21.0)
             setMultiTouchControls(true)
+            // Initial tile source + zoom ceiling for the starting layer mode.
+            applyTileSourceForMode(layerMode)
         }
     }
 
@@ -222,10 +252,12 @@ internal fun OsmdroidMapView(
         }
     }
 
-    // Tile source reacts to layer mode; markers are preserved (never wiped on layer switch).
+    // Tile source reacts to layer mode ONLY (keyed on layerMode); markers are
+    // preserved (never wiped on layer switch). setTileSource is never called
+    // from recomposition or AndroidView.update, so pinch-zoom cannot rebuild
+    // the TilesOverlay mid-gesture.
     LaunchedEffect(mapViewRef, layerMode) {
-        val mv = mapViewRef
-        mv.setTileSource(tileSourceFor(OsmdroidTileSources.baseSourceForMode(layerMode)))
+        mapViewRef.applyTileSourceForMode(layerMode)
     }
 
     // Blue dot overlay (added once, updated on location changes — never rebuilds markers).
@@ -327,5 +359,8 @@ internal fun OsmdroidMapView(
         appliedCameraCommand = command
     }
 
+    // No `update` block on purpose: unrelated recompositions must never touch
+    // the tile provider. Tile-source changes go through the layerMode-keyed
+    // LaunchedEffect above instead.
     AndroidView(factory = { mapViewRef }, modifier = modifier)
 }

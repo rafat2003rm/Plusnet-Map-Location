@@ -45,8 +45,23 @@ object PrecisionFixAverager {
     const val CLEAN_ACCURACY_METERS = 10f
     const val FAST_LOCK_MIN_SAMPLES = 2
     const val FAST_LOCK_MAX_SAMPLES = 3
-    const val FAST_LOCK_MAX_ACCURACY_METERS = 7.5f
+    const val FAST_LOCK_MAX_ACCURACY_METERS = 8.0f
     const val FAST_LOCK_MAX_SPREAD_METERS = 5.0
+    /**
+     * A coarse fix worse than this may not be auto-finalized before the
+     * satellite-lock window below has elapsed — 20-30 m cold-start samples
+     * must never be silently saved as a customer's location.
+     */
+    const val AUTO_FINALIZE_MAX_ACCURACY_METERS = 15.0f
+
+    /** Cold-start window during which coarse (>15 m) fixes are blocked. */
+    const val COARSE_FINALIZE_MIN_ELAPSED_MS = 12_000L
+
+    /** Manual "use current fix" escape: offered after this much elapsed time. */
+    const val MANUAL_ESCAPE_MIN_ELAPSED_MS = 8_000L
+
+    /** Manual "use current fix" escape: only with a valid fix <= 20 m. */
+    const val MANUAL_ESCAPE_MAX_ACCURACY_METERS = 20f
     const val BURST_START_ACCURACY_METERS = CLEAN_ACCURACY_METERS
     const val BURST_MIN_SAMPLES = 3
     const val STABILIZATION_MIN_MS = 2_000L
@@ -207,7 +222,7 @@ object PrecisionFixAverager {
 
     /**
      * Tier-1 fast-lock: returns the C/N0-weighted average when 2-3 fresh,
-     * converged fixes all meet <= 7.5m accuracy and pairwise spread <= 5.0m.
+     * converged fixes all meet <= 8.0m accuracy and pairwise spread <= 5.0m.
      * Otherwise null (caller falls through to the normal stabilization path).
      * Pure and unit-testable.
      */
@@ -293,9 +308,14 @@ class PrecisionSession(@Suppress("UNUSED_PARAMETER") warmedUp: Boolean = false) 
 
     val burstCount: Int get() = burst.size
 
+    /**
+     * Manual "use current fix" escape qualifies only with a valid fix at or
+     * under [PrecisionFixAverager.MANUAL_ESCAPE_MAX_ACCURACY_METERS] (20 m).
+     */
     val canUseNow: Boolean
         get() = bestGpsFix?.accuracyMeters?.let {
-            it.isFinite() && it <= 15f
+            it.isFinite() &&
+                it <= PrecisionFixAverager.MANUAL_ESCAPE_MAX_ACCURACY_METERS
         } == true
 
     val satelliteGatePassed: Boolean
