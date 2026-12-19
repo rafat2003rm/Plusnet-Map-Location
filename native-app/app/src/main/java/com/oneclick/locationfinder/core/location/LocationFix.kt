@@ -11,6 +11,9 @@ package com.oneclick.locationfinder.core.location
  * @param elapsedRealtimeNanos monotonic fix time (for freshness checks).
  * @param cn0DbHz median carrier-to-noise density of GNSS satellites used in
  *   the fix, when fresh satellite telemetry is available.
+ * @param isMock true when Android reported the underlying location as a mock
+ *   (API 31+ `Location.isMock`, older `isFromMockProvider`). Live capture
+ *   never accepts mock fixes (v3.3.9).
  */
 data class LocationFix(
     val latitude: Double,
@@ -20,6 +23,7 @@ data class LocationFix(
     val fixTimeMillis: Long,
     val elapsedRealtimeNanos: Long,
     val cn0DbHz: Double? = null,
+    val isMock: Boolean = false,
 )
 
 object IndoorPrecision {

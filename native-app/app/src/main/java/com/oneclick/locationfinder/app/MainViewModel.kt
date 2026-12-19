@@ -17,10 +17,10 @@ import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.AccuracyTierPolicy
 import com.oneclick.locationfinder.core.location.BestFixSelector
 import com.oneclick.locationfinder.core.location.DraftRefinementPolicy
-import com.oneclick.locationfinder.core.location.FastCapturePolicy
+import com.oneclick.locationfinder.core.location.LiveCapturePolicy
+import com.oneclick.locationfinder.core.location.LiveCaptureState
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
-import com.oneclick.locationfinder.core.location.PrecisionFixAverager
 import com.oneclick.locationfinder.core.location.WarmBurstPolicy
 import com.oneclick.locationfinder.core.location.WifiScanChecker
 import com.oneclick.locationfinder.core.location.WifiScanStatus
@@ -34,7 +34,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,41 +48,37 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class CaptureFailure { NO_FIX, UNKNOWN }
-
-enum class CapturePhase { ACQUIRING_SATELLITES, STABILIZING_PRECISION, LOCKED }
+enum class CaptureFailure { NO_FIX, UNKNOWN, PERMISSION_DENIED, LOCATION_OFF }
 
 /**
- * Capture state machine — the heart of the one-tap workflow:
+ * Capture state machine — the heart of the one-tap workflow (v3.3.9):
  *
- * Idle → Locating → (immediate <= 10 m / two converged <= 12 m /
- *                   5 s fallback <= 25 m) → draft written to Room →
- *                   AwaitingName (+ live refinement while form is open)
- *                → (no usable fix by 12 s) → Failed (retry)
+ * Idle → LiveCapture (instant live map: cascade seed + 500 ms Fused stream,
+ *        auto-follow until the technician drags, then 1-tap Confirm) →
+ *        draft written to Room → AwaitingName (+ bounded live refinement
+ *        while the PPPoE form is open, auto-follow confirms only)
+ *      → Failed(PERMISSION_DENIED / LOCATION_OFF) only — with location
+ *        permission granted and Location ON there is NO failure dead-end:
+ *        the sheet opens in <0.5 s and snaps to the first streamed fix, or
+ *        the technician drags the pin and confirms manually.
  *
- * There is no blocking low-accuracy confirmation modal (v3.3.8): a coarse
- * but usable fix opens the PPPoE form immediately and is refined in place
- * while the technician types. The draft insert happens inside [persistDraft]
- * BEFORE the state becomes AwaitingName, so the sheet can never race ahead
- * of durability.
+ * The draft insert happens inside [persistDraft] BEFORE the state becomes
+ * AwaitingName, so the PPPoE sheet can never race ahead of durability.
  */
 sealed interface CaptureUiState {
     data object Idle : CaptureUiState
 
     /**
-     * Live precision telemetry for the capture dialog: best hardware
-     * accuracy so far, GNSS satellite counts, burst progress, escape readiness.
+     * Instant Live Map Capture (v3.3.9): mirrors the pure [LiveCaptureState]
+     * reducer. `liveFix` drives the blue dot + accuracy pill; `userPanned`
+     * means GPS updates must never move the map centre again.
      */
-    data class Locating(
-        val bestAccuracyMeters: Float? = null,
-        val satellitesUsed: Int? = null,
-        val satellitesVisible: Int? = null,
-        val acceptedSamples: Int = 0,
-        val targetSamples: Int = PrecisionFixAverager.BURST_MIN_SAMPLES,
-        val canUseNow: Boolean = false,
-        val elapsedMs: Long = 0L,
-        val phase: CapturePhase = CapturePhase.ACQUIRING_SATELLITES,
-        val showIndoorFallback: Boolean = false,
+    data class LiveCapture(
+        val liveFix: LocationFix? = null,
+        val userPanned: Boolean = false,
+        val centerLatitude: Double? = null,
+        val centerLongitude: Double? = null,
+        val canConfirm: Boolean = false,
     ) : CaptureUiState
 
     data class AwaitingName(
@@ -218,8 +213,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var captureJob: Job? = null
 
-    /** "Use current fix now" escape signal, polled by the provider on each fix. */
-    private val escapeRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** v3.3.9 pure auto-follow/manual-override reducer behind the live sheet. */
+    private val liveCaptureState = LiveCaptureState()
 
     // v3.3.8: one-shot SettingsClient resolution (Play-Services-safe). The UI
     // launches the dialog if present; declining never blocks capture.
@@ -380,12 +375,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         locationProvider.stopMapDotListener()
         locationProvider.stopWarmBurst()
         onPauseRefinement()
-        if (_captureState.value is CaptureUiState.Locating) {
-            // Cancelling the job cancels capturePrecisionFix's suspension;
-            // its `finally { teardownRadios() }` shuts every radio down
-            // immediately (v3.3.5 contract).
+        if (_captureState.value is CaptureUiState.LiveCapture) {
+            // Radios stop the instant the sheet is backgrounded (v3.3.9
+            // thermal contract): no stream survives ON_PAUSE, ever.
+            locationProvider.stopCaptureLocationStream()
             captureJob?.cancel()
             captureJob = null
+            liveCaptureState.reset()
             _captureState.value = CaptureUiState.Idle
             // v3.3.7 audit M-2: an interruption (incoming call, screen off,
             // task switch) must never revert to Idle silently — the worker
@@ -397,34 +393,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         locationProvider.stopMapDotListener()
         locationProvider.stopWarmBurst()
+        locationProvider.stopCaptureLocationStream()
         stopDraftRefinementAndClearPill()
         super.onCleared()
     }
 
+    /**
+     * v3.3.9: opening capture is instant and can no longer dead-end. With
+     * permission granted and Location ON the LiveCaptureMapSheet opens
+     * immediately (<0.5 s): the immediate-fix cascade seeds the centre and
+     * the 500 ms Fused stream keeps improving it live. Only a denied
+     * permission or Location switched OFF produces a failure prompt (with a
+     * 1-tap settings action in the UI).
+     */
     fun startCapture() {
-        if (_captureState.value is CaptureUiState.Locating || captureJob?.isActive == true) return
+        if (_captureState.value is CaptureUiState.LiveCapture || captureJob?.isActive == true) return
         captureJob?.cancel()
         captureJob = null
         locationProvider.stopWarmBurst()
         locationProvider.stopMapDotListener()
-        escapeRequested.set(false)
         requestLocationSettingsResolution()
-
-        val warmFix = WarmBurstPolicy.instantFix(
-            locationProvider.warmFixCache(),
-            SystemClock.elapsedRealtimeNanos(),
-        )
-        if (warmFix != null) {
-            // Instant (<300 ms) draft entry: skip the spinner, open the PPPoE
-            // form with the warm coordinate, then refine live while typing.
-            _wifiScanStatus.value = wifiScanChecker.status()
-            captureJob = viewModelScope.launch {
-                persistDraft(warmFix, startRefinement = true)
-                maybeStartMapDot()
-            }
+        refreshLocationStatus()
+        if (!_hasLocationPermission.value) {
+            _captureState.value = CaptureUiState.Failed(CaptureFailure.PERMISSION_DENIED)
             return
         }
-        launchPrecisionCapture()
+        if (!_isLocationEnabled.value) {
+            _captureState.value = CaptureUiState.Failed(CaptureFailure.LOCATION_OFF)
+            return
+        }
+        _wifiScanStatus.value = wifiScanChecker.status()
+        liveCaptureState.reset()
+        _captureState.value = CaptureUiState.LiveCapture()
+        locationProvider.observeCaptureLocationStream { fix -> onLiveCaptureFix(fix) }
+        captureJob = viewModelScope.launch {
+            try {
+                val immediate = locationProvider.getImmediateBestFix()
+                if (immediate != null) onLiveCaptureFix(immediate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Never a dead-end: the live stream is already running and
+                // will deliver the first fix (or the pin can be dragged).
+            }
+        }
     }
 
     private fun requestLocationSettingsResolution() {
@@ -442,88 +454,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun launchPrecisionCapture() {
-        val startedAt = SystemClock.elapsedRealtime()
-        _wifiScanStatus.value = wifiScanChecker.status()
-        _captureState.value = CaptureUiState.Locating()
-        captureJob = viewModelScope.launch {
-            val elapsedJob = launch {
-                while (isActive) {
-                    delay(250L)
-                    val current = _captureState.value as? CaptureUiState.Locating ?: continue
-                    val elapsed = SystemClock.elapsedRealtime() - startedAt
-                    val best = current.bestAccuracyMeters
-                    _captureState.value = current.copy(
-                        elapsedMs = elapsed,
-                        showIndoorFallback = elapsed >= FastCapturePolicy.FALLBACK_ENTRY_AT_MS,
-                        // Manual escape only after 8 s and only with a valid
-                        // fix <= 20 m.
-                        canUseNow = elapsed >=
-                            PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS &&
-                            best != null && best.isFinite() &&
-                            best <= PrecisionFixAverager.MANUAL_ESCAPE_MAX_ACCURACY_METERS,
-                    )
-                }
-            }
-            val outcome = try {
-                locationProvider.capturePrecisionFix(
-                    timeoutMs = LocationProvider.PRECISION_TIMEOUT_MS,
-                    escapeRequested = { escapeRequested.get() },
-                    onProgress = { progress ->
-                        if (_captureState.value is CaptureUiState.Locating) {
-                            val elapsed = SystemClock.elapsedRealtime() - startedAt
-                            val best = progress.bestAccuracyMeters
-                            _captureState.value = CaptureUiState.Locating(
-                                bestAccuracyMeters = best,
-                                satellitesUsed = progress.satellitesUsed,
-                                satellitesVisible = progress.satellitesVisible,
-                                acceptedSamples = progress.acceptedSamples,
-                                targetSamples = progress.targetSamples,
-                                canUseNow = elapsed >=
-                                    PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS &&
-                                    best != null && best.isFinite() &&
-                                    best <= PrecisionFixAverager
-                                        .MANUAL_ESCAPE_MAX_ACCURACY_METERS,
-                                elapsedMs = elapsed,
-                                phase = if (best == null) {
-                                    CapturePhase.ACQUIRING_SATELLITES
-                                } else {
-                                    CapturePhase.STABILIZING_PRECISION
-                                },
-                                showIndoorFallback = elapsed >=
-                                    FastCapturePolicy.FALLBACK_ENTRY_AT_MS,
-                            )
-                        }
-                    },
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                com.oneclick.locationfinder.core.location.PrecisionOutcome(null, null)
-            }
-            elapsedJob.cancel()
-            val fix = outcome.fix
-            if (fix == null) {
-                // Zero usable fix within the 12 s spinner cap: no blocking
-                // low-accuracy modal — straight to a retryable failure.
-                _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
-            } else {
-                persistDraft(fix, startRefinement = true)
-            }
-            maybeStartMapDot()
-        }
+    private fun publishLiveCaptureState() {
+        if (_captureState.value !is CaptureUiState.LiveCapture) return
+        _captureState.value = CaptureUiState.LiveCapture(
+            liveFix = liveCaptureState.liveFix,
+            userPanned = liveCaptureState.userPanned,
+            centerLatitude = liveCaptureState.centerLatitude,
+            centerLongitude = liveCaptureState.centerLongitude,
+            canConfirm = liveCaptureState.canConfirm,
+        )
     }
 
-    /** Override is intentionally unavailable until the 8 s manual escape. */
-    fun useCurrentFixNow() {
-        val state = _captureState.value as? CaptureUiState.Locating ?: return
-        if (!state.canUseNow) return
-        escapeRequested.set(true)
+    private fun onLiveCaptureFix(fix: LocationFix) {
+        if (_captureState.value !is CaptureUiState.LiveCapture) return
+        if (!liveCaptureState.onFix(fix)) return
+        _currentFix.value = fix
+        publishLiveCaptureState()
+    }
+
+    /** Technician touched/dragged the live map: GPS must stop auto-centring. */
+    fun onLiveCaptureUserTouch() {
+        if (_captureState.value !is CaptureUiState.LiveCapture) return
+        liveCaptureState.onUserTouch()
+        publishLiveCaptureState()
+    }
+
+    /** My-location FAB: drop the manual override and snap back to the live fix. */
+    fun onLiveCaptureRecenter() {
+        if (_captureState.value !is CaptureUiState.LiveCapture) return
+        liveCaptureState.onRecenter()
+        publishLiveCaptureState()
+    }
+
+    /**
+     * 1-tap Confirm on LiveCaptureMapSheet. Stops the capture stream
+     * immediately (phone stays cool), persists the draft, then opens the
+     * PPPoE form. Manual drags persist as gpsSource="manual_pin" with no
+     * accuracy and NO refinement can overwrite them; auto-follow confirms
+     * persist as "fused_gps" and keep the bounded 15 s refinement only when
+     * accuracy is missing/>8 m.
+     */
+    fun confirmLiveCapture(latitude: Double, longitude: Double) {
+        if (_captureState.value !is CaptureUiState.LiveCapture) return
+        locationProvider.stopCaptureLocationStream()
+        val confirmation = liveCaptureState.confirm(latitude, longitude)
+        if (confirmation == null) {
+            publishLiveCaptureState()
+            return
+        }
+        val manualPin = confirmation.gpsSource == LiveCapturePolicy.SOURCE_MANUAL_PIN
+        val fix = if (manualPin) {
+            LocationFix(
+                latitude = confirmation.latitude,
+                longitude = confirmation.longitude,
+                accuracyMeters = null,
+                source = LiveCapturePolicy.SOURCE_MANUAL_PIN,
+                fixTimeMillis = System.currentTimeMillis(),
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
+            )
+        } else {
+            val live = confirmation.liveFix ?: return
+            LocationFix(
+                latitude = confirmation.latitude,
+                longitude = confirmation.longitude,
+                accuracyMeters = confirmation.accuracyMeters,
+                source = LiveCapturePolicy.SOURCE_FUSED_GPS,
+                fixTimeMillis = live.fixTimeMillis,
+                elapsedRealtimeNanos = live.elapsedRealtimeNanos,
+            )
+        }
+        liveCaptureState.reset()
+        val accuracy = confirmation.accuracyMeters
+        val startRefinement = !manualPin && (accuracy == null || accuracy > 8.0f)
+        captureJob?.cancel()
+        captureJob = viewModelScope.launch {
+            persistDraft(fix, startRefinement = startRefinement)
+            maybeStartMapDot()
+        }
     }
 
     fun cancelCapture() {
         captureJob?.cancel()
         captureJob = null
+        locationProvider.stopCaptureLocationStream()
+        liveCaptureState.reset()
         stopDraftRefinementAndClearPill()
         _wifiScanStatus.value = WifiScanStatus.UNKNOWN
         _captureState.value = CaptureUiState.Idle
@@ -533,6 +547,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun retryCapture() {
         captureJob?.cancel()
         captureJob = null
+        locationProvider.stopCaptureLocationStream()
+        liveCaptureState.reset()
         stopDraftRefinementAndClearPill()
         _captureState.value = CaptureUiState.Idle
         startCapture()
@@ -606,7 +622,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         startRefinement: Boolean = false,
     ) {
         try {
-            val showRoofSnapPrompt = AccuracyTierPolicy.shouldHighlightRoofSnap(fix.accuracyMeters)
+            // A manual pin (v3.3.9) is already exactly where the technician
+            // put it — never nag them to roof-snap their own placement.
+            val showRoofSnapPrompt =
+                fix.source != LiveCapturePolicy.SOURCE_MANUAL_PIN &&
+                    AccuracyTierPolicy.shouldHighlightRoofSnap(fix.accuracyMeters)
             val draft = repository.createDraft(fix)
             if (showRoofSnapPrompt) roofSnapDrafts += draft.id
             _currentFix.value = fix
@@ -634,7 +654,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startDraftRefinement(draft: CustomerLocationEntity) {
         stopDraftRefinementAndClearPill()
         activeRefinementDraftId = draft.id
-        val pinnedManually = draft.gpsSource.equals("pin_adjusted", ignoreCase = true)
+        val pinnedManually = draft.gpsSource.equals("pin_adjusted", ignoreCase = true) ||
+            draft.gpsSource.equals(LiveCapturePolicy.SOURCE_MANUAL_PIN, ignoreCase = true)
         if (pinnedManually) manuallyAdjustedDrafts += draft.id
         draftPinManuallyAdjusted = manuallyAdjustedDrafts.contains(draft.id) || pinnedManually
         val initialAccuracy = draft.accuracyMeters

@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.8 (`versionCode 23`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.9 (`versionCode 24`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -75,7 +75,8 @@ WebP gate/pole photos, and one-tap KML export),
 20 = v3.3.5 (indoor capture unblocked with fused-first precision + always-on hardware GNSS, false Wi-Fi-throttle warning removed, fused-first my-location FAB, osmdroid zoom buttons hidden),
 21 = v3.3.6 (Google-Maps-quality vector map pins with cached marker bitmaps + count-badge clusters, GPS target FAB icon, clickable "GPS ready — tap to capture" pill, zoom-synced debounced clustering, sharp +1 over-zoom ceiling, explicit osmdroid onDetach leak fix, cleaner lintRelease),
  22 = v3.3.7 (v3.3.6 audit fix release: separator-insensitive PPPoE/Customer-ID duplicate detection + search, honest backup photo-exclusion notice, PinAdjustMap pre-layout (0,0) overwrite race fixed, tap-to-select pin highlight in place, ON_PAUSE capture-interruption message, update-cancel APK cleanup, startup orphan-photo/camera-temp sweep off the main thread, WorkManager keep rule, PPPoE-first search hints, no permanent skip on optional-update swipe, bounded cluster-badge LRU, DST-safe endOfDay, process-death-safe export, shared-export cache cleanup, smooth cluster tap zoom, strict MiniJson literals),
- 23 = v3.3.8 (bounded 10 s Home/Map warm burst throttled 45 s + instant draft entry from fresh warm cache, fast 5 s indoor entry + 12 s spinner cap, silent 15 s live draft refinement with header pill + manual-adjust/save/pause/accuracy stop rules, unified 8 m/15 m accuracy tiers + Satellite Roof-Snap highlight, Play-Services-safe location settings resolution, blocking low-accuracy dialog removed, pure JVM policy tests).
+ 23 = v3.3.8 (bounded 10 s Home/Map warm burst throttled 45 s + instant draft entry from fresh warm cache, fast 5 s indoor entry + 12 s spinner cap, silent 15 s live draft refinement with header pill + manual-adjust/save/pause/accuracy stop rules, unified 8 m/15 m accuracy tiers + Satellite Roof-Snap highlight, Play-Services-safe location settings resolution, blocking low-accuracy dialog removed, pure JVM policy tests),
+ 24 = v3.3.9 (instant live map capture killing the "No GPS fix found" dead-end: immediate-fix cascade ≤60 s any accuracy + 500 ms Fused stream with no 4 s/12 m/25 m gates, Satellite-Hybrid LiveCaptureMapSheet with auto-follow vs manual thumb override, 1-tap Confirm as fused_gps/manual_pin, pure LiveCaptureState/cascade JVM tests).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -142,19 +143,27 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   photos stay in app-private storage and are not exposed by backup JSON; the
   indoor rooftop card may adjust only a draft; every osmdroid raster source
   declares an explicit `maxzoom`, and CARTO URLs are forbidden.
-- **Capture workflow (do not break):** fix accepted ⇒
-  `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`) *before*
-  the name sheet appears. Dismissing the sheet, a crash or a restart keeps
-  the coordinate. Coordinates are never fabricated, never (0,0), and never
-  changed by edits. A capture request begins only on an explicit Capture tap.
-  Foreground pre-warm/warm-burst may run only on Home/Map between ON_RESUME
-  and ON_PAUSE and is bounded (v3.3.8: one ≤10 s request per 45 s, no
-  continuous tracking, cancelled on pause or switching to Saved/Export); it
-  is never a service and never tracks in the background. Live draft
-  refinement (v3.3.8) runs only while the unnamed-draft form is open, is
-  bounded to 15 s, accepts only strictly better fixes, updates only
-  `isDraft = 1` rows, and stops on Save/close, manual pin adjust, pause, or
-  `<= 5.5 m`; finalized coordinates stay immutable.
+- **Capture workflow (do not break):** Capture tap ⇒ Instant Live Map
+  Capture sheet opens immediately (<0.5 s; immediate-fix cascade seeds it,
+  500 ms Fused stream improves it live — NO 4 s/12 m/25 m rejection gates and
+  NO "No GPS fix found" dead-end while permission+Location are ON; failures
+  only for denied permission / Location OFF, each with a settings action).
+  The sheet auto-follows fresher fixes until the technician drags
+  (`userPanned`), then 1-tap Confirm stops the stream and
+  `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`,
+  `gpsSource = fused_gps` with live accuracy, or `manual_pin` with null
+  accuracy) *before* the PPPoE sheet appears. Dismissing the sheet, a crash
+  or a restart keeps the coordinate. Coordinates are never fabricated, never
+  (0,0), and never changed by edits. A capture request begins only on an
+  explicit Capture tap. Foreground pre-warm/warm-burst may run only on
+  Home/Map between ON_RESUME and ON_PAUSE and is bounded (v3.3.8: one ≤10 s
+  request per 45 s, no continuous tracking, cancelled on pause or switching
+  to Saved/Export); it is never a service and never tracks in the background.
+  Live draft refinement (v3.3.8, kept) runs only while the unnamed-draft form
+  is open for auto-follow confirms with accuracy >8 m, is bounded to 15 s,
+  accepts only strictly better fixes, updates only `isDraft = 1` rows, never
+  touches `manual_pin` drafts, and stops on Save/close, manual pin adjust,
+  pause, or `<= 5.5 m`; finalized coordinates stay immutable.
 
 ## Project Structure, File Organization & Code Hygiene Rules (Mandatory for All Future AI Agents)
 
@@ -473,7 +482,7 @@ blocker and stop at the safe point (`RELEASE_GUIDE.md` §One-time signing setup)
   migration, `RELEASE_GUIDE.md` §Signing migration); thereafter same-signer
   upgrades install in place, records intact.
 - **Update policy**: `release-policy.json` is the single source for the
-   live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.3.8 is
+   live manifest (`forceUpdate` + `minimumSupportedVersionCode`). v3.3.9 is
   optional (`false` / `12`), so updates below 12 are skippable; a forced
   release below the minimum still uses the mandatory gate. The workflow
   derives `version.json` from the committed `release-policy.json` and the

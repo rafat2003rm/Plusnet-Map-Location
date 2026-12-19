@@ -417,17 +417,22 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     // ---- Global capture overlays ----
 
     when (val state = captureState) {
-        is CaptureUiState.Locating -> {
-            com.oneclick.locationfinder.feature.capture.CaptureProgressDialog(
-                state = state,
+        is CaptureUiState.LiveCapture -> {
+            // v3.3.9 Instant Live Map Capture: opens in <0.5 s (cascade seed +
+            // 500 ms Fused stream), auto-follows until the technician drags,
+            // 1-tap Confirm persists the draft and opens the PPPoE form.
+            val fallbackCamera = remember { viewModel.savedMapCamera() }
+            com.oneclick.locationfinder.feature.capture.LiveCaptureMapSheet(
                 strings = strings,
-                showWifiScanTip = showWifiScanTip,
-                onOpenWifiScanSettings = {
-                    Intents.openWifiScanSettings(context) { key -> viewModel.notifyMessage(key) }
-                },
-                onUseCurrentFix = { viewModel.useCurrentFixNow() },
-                onRetry = { viewModel.retryCapture() },
+                liveFix = state.liveFix,
+                userPanned = state.userPanned,
+                fallbackLatitude = fallbackCamera?.first ?: 23.8103,
+                fallbackLongitude = fallbackCamera?.second ?: 90.4125,
+                onUserTouch = { viewModel.onLiveCaptureUserTouch() },
+                onRecenter = { viewModel.onLiveCaptureRecenter() },
+                onConfirm = { lat, lng -> viewModel.confirmLiveCapture(lat, lng) },
                 onCancel = { viewModel.cancelCapture() },
+                onError = { key -> viewModel.notifyMessage(key) },
             )
         }
 
@@ -466,6 +471,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             } else if (draft != null) {
                 val accuracyTier = draft.accuracyMeters?.let { AccuracyTierPolicy.tier(it) }
                 val needsRoofSnap = draft.gpsSource != "pin_adjusted" &&
+                    draft.gpsSource != "manual_pin" &&
                     AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
                 CaptureNameSheet(
                     draft = draft,
@@ -511,25 +517,31 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         }
 
         is CaptureUiState.Failed -> {
+            // v3.3.9: with permission granted and Location ON the live sheet
+            // never dead-ends — this prompt exists ONLY for a denied
+            // permission or Location switched OFF (NO_FIX is retained enum
+            // compat and is no longer produced by the capture flow).
+            val failedTitle = when (state.reason) {
+                CaptureFailure.PERMISSION_DENIED -> strings.permissionTitle
+                CaptureFailure.LOCATION_OFF -> strings.gpsOffTitle
+                CaptureFailure.NO_FIX -> strings.noFixTitle
+                CaptureFailure.UNKNOWN -> strings.errorGeneric
+            }
+            val failedMessage = when (state.reason) {
+                CaptureFailure.PERMISSION_DENIED -> strings.permissionMessage
+                CaptureFailure.LOCATION_OFF -> strings.gpsOffMessage
+                CaptureFailure.NO_FIX -> strings.noFixMessage
+                CaptureFailure.UNKNOWN -> strings.errorGeneric
+            }
             AlertDialog(
                 onDismissRequest = { viewModel.cancelCapture() },
                 title = {
-                    Text(
-                        if (state.reason == CaptureFailure.NO_FIX) {
-                            strings.noFixTitle
-                        } else {
-                            strings.errorGeneric
-                        },
-                    )
+                    Text(failedTitle)
                 },
                 text = {
                     Column {
                         Text(
-                            text = if (state.reason == CaptureFailure.NO_FIX) {
-                                strings.noFixMessage
-                            } else {
-                                strings.errorGeneric
-                            },
+                            text = failedMessage,
                         )
                         if (showWifiScanTip) {
                             Spacer(Modifier.height(12.dp))
@@ -545,8 +557,28 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { viewModel.retryCapture() }) {
-                        Text(strings.retry)
+                    when (state.reason) {
+                        CaptureFailure.PERMISSION_DENIED -> Button(
+                            onClick = {
+                                Intents.openAppSettings(context) { key ->
+                                    viewModel.notifyMessage(key)
+                                }
+                            },
+                        ) {
+                            Text(strings.openSettings)
+                        }
+                        CaptureFailure.LOCATION_OFF -> Button(
+                            onClick = {
+                                Intents.openLocationSettings(context) { key ->
+                                    viewModel.notifyMessage(key)
+                                }
+                            },
+                        ) {
+                            Text(strings.openLocationSettings)
+                        }
+                        else -> Button(onClick = { viewModel.retryCapture() }) {
+                            Text(strings.retry)
+                        }
                     }
                 },
                 dismissButton = {

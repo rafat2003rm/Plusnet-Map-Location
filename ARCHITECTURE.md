@@ -130,7 +130,7 @@ column/query reference.
   with one placemark per filtered customer. Coordinates use KML's
   longitude/latitude/altitude order and include name, phone, PPPoE ID,
   floor/flat, TJ box, accuracy, and address metadata.
-- **Release policy:** v3.3.8 remains optional with
+- **Release policy:** v3.3.9 remains optional with
   `forceUpdate=false` and `minimumSupportedVersionCode=12`. The release
   workflow embeds the real bulleted changelog for the tagged version in
   `version.json`.
@@ -366,28 +366,35 @@ never reused or moved, hence 11 = v3.2.7. Features identical across
 ## Capture workflow (critical path)
 
 ```
-Tap CAPTURE ──► permission/location gates ──► (Play-Services-safe settings check;
-                  a resolvable system dialog is launched one-shot, decline never blocks)
-  ├─ fresh warm fix cached ≤15 s ago and ≤12 m ──► skip spinner ──► draft + PPPoE form (<300 ms)
-  └─ otherwise Locating dialog (live best accuracy, capped at 12 s)
-       ├─ immediate: fresh fix ≤10 m, or 2 converged fresh fixes ≤12 m (spread ≤6 m)
-       ├─ at 5 s: any fresh fix ≤25 m opens the draft form + live refinement
-       └─ zero usable fix by 12 s ──► Failed dialog with Retry (no blocking low-accuracy modal)
-  ──► accepted fix ──► Repository.createDraft  ★ Room INSERT happens HERE ★
+Tap CAPTURE ──► permission/location gates (failure prompts ONLY for denied
+                  permission / Location OFF, each with a settings action;
+                  Play-Services-safe settings check never blocks)
+  ──► Instant Live Map Capture sheet (<0.5 s, Satellite Hybrid, zoom 18.5)
+       ├─ seed: ImmediateFixCascade (memory ≤60 s any accuracy → fused
+       │   lastLocation → fused current 30 s/3 s → platform GPS→NETWORK)
+       ├─ live: 500 ms Fused stream, every valid non-mock fix (NO 4 s age,
+       │   ≤12 m, ≤25 m or satellite gates — no "No GPS fix" dead-end)
+       ├─ auto-follow while userPanned=false; drag ⇒ centre freezes (manual)
+       └─ Confirm Location (1 tap; stream stops instantly)
+  ──► Repository.createDraft  ★ Room INSERT happens HERE ★
+      (gpsSource=fused_gps + live accuracy, or manual_pin + null accuracy)
   ──► AwaitingName sheet + bounded 15 s live draft refinement while typing
-      (accept only newAccuracy < current − 0.5 m; Room UPDATE ... WHERE isDraft = 1;
-       header pill: Refining GPS… start → current, then ✓ Precision locked · current
-       at ≤6 m or 15 s cap; stops on Save/close, manual pin adjust, ON_PAUSE, ≤5.5 m)
+      (only for auto-follow confirms with accuracy >8 m; accept only
+       newAccuracy < current − 0.5 m; Room UPDATE ... WHERE isDraft = 1;
+       header pill: Refining GPS… start → current, then ✓ Precision locked ·
+       current at ≤6 m or 15 s cap; stops on Save/close, manual pin adjust,
+       ON_PAUSE, ≤5.5 m; never touches manual_pin drafts)
   ──► completeDraft (PPPoE / Customer ID required; coords unchanged)
 ```
 
-Location is requested on explicit Capture taps and the bounded v3.3.8
-foreground warm burst (Home/Map `ON_RESUME` → `ON_PAUSE`, one ≤10 s
-`PRIORITY_HIGH_ACCURACY` request per 45 s, auto-stop at the first fresh fix
-≤8 m, cancelled on pause or switching to Saved/Export). There is no
-background tracking and no foreground service. Unified accuracy tiers are
-≤8 m High precision, 8.1–15 m Fair accuracy, and >15 m Indoor drift
-(with the dynamic 1-tap Satellite Roof-Snap highlight).
+Location is requested on explicit Capture taps (the live sheet) and the
+bounded v3.3.8 foreground warm burst (Home/Map `ON_RESUME` → `ON_PAUSE`, one
+≤10 s `PRIORITY_HIGH_ACCURACY` request per 45 s, auto-stop at the first fresh
+fix ≤8 m, cancelled on pause or switching to Saved/Export). There is no
+background tracking and no foreground service; every capture radio stops on
+Confirm/Cancel/`ON_PAUSE`. Unified accuracy tiers are ≤8 m High precision,
+8.1–15 m Fair accuracy, and >15 m Indoor drift (with the dynamic 1-tap
+Satellite Roof-Snap highlight, suppressed for manual pins).
 
 ## Automatic update architecture
 
@@ -423,7 +430,7 @@ Release side (see `RELEASE_GUIDE.md`): a semver tag triggers
 builds the production-signed APK, publishes the GitHub Release
 (APK + `SHA256.txt`), **then** commits the regenerated `version.json`
 (real APK URL/checksum + changelog section + committed `release-policy.json`,
-v3.3.8: `forceUpdate=false`, `minimumSupportedVersionCode=12`) to `main`
+v3.3.9: `forceUpdate=false`, `minimumSupportedVersionCode=12`) to `main`
 and verifies the raw URL. The manifest host stores no user data.
 
 ## Offline behaviour matrix
@@ -633,6 +640,45 @@ new dependency, finalized coordinates remain immutable.
   refinement acceptance/stop/lock rules, tier boundaries); `CustomerRepositoryTest`
   verifies refinement updates only unnamed drafts and never finalized rows;
   `PrecisionFixAveragerTest` asserts the 12 s spinner timeout.
+
+## v3.3.9 — instant live map capture, no GPS-fix dead-end (versionCode 24)
+
+Fixes the v3.3.8 real-device defect where Home showed a live GPS fix yet
+Capture failed with "No GPS fix found — No good signal arrived in time"
+because the strict gates (4 s age, ≤12 m warm cache, ≤25 m at 5 s, 12 s hard
+failure) rejected valid indoor Fused fixes. No schema change (Room v3
+untouched), no new dependency, finalized coordinates immutable.
+
+- **Immediate-fix cascade (`LocationProvider.getImmediateBestFix`,
+  `ImmediateFixCascade`):** memory fix ≤60 s (any accuracy) → fused
+  `lastLocation` → fused current location (`CurrentLocationRequest`,
+  HIGH_ACCURACY/FINE, maxUpdateAge 30 s, duration 3 s) → platform
+  last-known (GPS → NETWORK). Mock fixes are filtered at the Android
+  boundary (`LocationFix.isMock`).
+- **Live stream (`observeCaptureLocationStream`):** fused HIGH_ACCURACY
+  500 ms, FINE granularity, never wait-for-accurate; platform fallback only
+  without Play Services. Every valid non-mock fix is delivered — no age,
+  accuracy, or satellite rejection. The blocking spinner capture
+  (`capturePrecisionFix`, `CaptureProgressDialog`, `Locating` state) is
+  deleted; `SettingsClient.checkLocationSettings` stays non-blocking.
+- **LiveCaptureMapSheet (`feature/capture/LiveCaptureMapSheet.kt`):**
+  full-screen osmdroid map, Satellite Hybrid default with Street/Satellite
+  toggle, zoom 18.5, fixed centre teardrop (centre polled behind the v3.3.7
+  H-3 layout/projection guard), pulsing blue dot + halo overlay, live pill
+  (✓ High precision ≤8 m / Refining GPS 8.1–15 m / Indoor GPS >15 m /
+  Locating…), recenter FAB, coordinate readout, 1-tap Confirm. Works fully
+  offline on cached tiles; the button needs no network.
+- **Auto-follow vs thumb override (`LiveCaptureState` pure reducer):**
+  fresher fixes recentre while `userPanned=false`; any drag sets it true and
+  fixes then move only the blue dot. Confirm persists the polled centre as
+  `manual_pin` (null accuracy, refinement-proof) or the live fix as
+  `fused_gps`; auto-follow confirms >8 m keep the bounded 15 s draft
+  refinement. Radios stop on Confirm/Cancel/`ON_PAUSE`; warm burst and its
+  45 s throttle are unchanged, keeping Home/Saved/Export cool and the
+  "GPS ready" badge honest.
+- **Tests:** `LiveCapturePolicyTest` pins indoor 18–35 m acceptance at any
+  age, cascade priority/window/mock rules, auto-follow→pan-freeze→recenter,
+  manual_pin vs fused_gps, and stale-arrival rejection.
 
 ## Known limitations
 

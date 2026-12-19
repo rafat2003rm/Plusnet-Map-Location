@@ -297,8 +297,11 @@ class PrecisionFixAveragerTest {
     // ---- v3.3.3 regression fixes: cold-start timeout, coarse gate, escape ----
 
     @Test
-    fun `precision timeout caps the capture spinner at twelve seconds`() {
-        assertEquals(12_000L, LocationProvider.PRECISION_TIMEOUT_MS)
+    fun `v3_3_9 live stream interval is five hundred milliseconds with no spinner cap`() {
+        // v3.3.9 replaces the 12 s spinner timeout (and its failure dead-end)
+        // with an instant live map fed by a 500 ms Fused stream; the sheet
+        // stays open until Confirm/Cancel/ON_PAUSE instead of timing out.
+        assertEquals(500L, LiveCapturePolicy.STREAM_INTERVAL_MS)
     }
 
     @Test

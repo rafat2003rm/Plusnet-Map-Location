@@ -29,15 +29,17 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
   *before* the name sheet opens (draft-first), so dismissing the sheet, a
   crash or a restart can never lose a capture. The Hybrid Precision engine
   uses free Google Play Services fused fixes when available and falls back
-  to platform GPS, while C/N0-weighted averaging rejects reflected/multipath
-  signals. The hardware GNSS radio runs alongside the fused provider, and
-  the satellite gate never blocks a valid fused indoor fix. Since v3.3.8 a
-  bounded 10 s Home/Map warm burst (at most one launch per 45 s, cancelled on
-  pause or leaving Home/Map) lets a fresh ≤12 m warm fix open the PPPoE form
-  instantly without the spinner. Otherwise the locating dialog accepts one
-  fresh fix ≤10 m or two converged fixes ≤12 m immediately, opens with any
-  fresh fix ≤25 m at 5 s, and caps at 12 s; the manual "use current fix"
-  escape appears after 8 s. While the PPPoE form is open, the unnamed draft
+  to platform GPS. Since v3.3.9 tapping Capture opens an instant live
+  satellite map (<0.5 s): an immediate-fix cascade (in-memory fix → fused
+  last location → fused current location → platform last-known, any valid
+  accuracy within 60 s) seeds the centre pin, and a 500 ms fused stream
+  keeps improving it live — indoor fixes of 15–40 m are accepted and shown,
+  never rejected, so there is no "No GPS fix found" dead-end while Location
+  is on. The map auto-follows fresher fixes until the technician drags it
+  (manual pin), then one tap on **Confirm Location** saves the draft
+  (`fused_gps` or `manual_pin`) and opens the PPPoE form. A bounded 10 s
+  Home/Map warm burst (at most one launch per 45 s, cancelled on pause or
+  leaving Home/Map) keeps the cascade warm. While the PPPoE form is open, the unnamed draft
   refines live for up to 15 s (strictly better fixes only; stops on Save,
   close, manual pin adjust, pause, ≤5.5 m, or the cap) with unified tiers —
   ≤8 m High precision, 8.1–15 m Fair accuracy, >15 m Indoor drift with a

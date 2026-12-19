@@ -356,6 +356,7 @@ data class AppStrings(
         "gps_averaged" -> if (isBangla) "GPS (প্রিসিশন গড়)" else "GPS (precision averaged)"
         "fused_averaged" -> if (isBangla) "ফিউজড GPS (প্রিসিশন গড়)" else "Fused GPS (precision averaged)"
         "pin_adjusted" -> if (isBangla) "ম্যাপে পিন সমন্বয় করা" else "Pin adjusted on map"
+        "manual_pin" -> if (isBangla) "ম্যাপে ম্যানুয়ালি পিন করা" else "Manual pin on map"
         "network_fallback" -> if (isBangla) "আনুমানিক (নেটওয়ার্ক)" else "Approximate (network)"
         "network" -> if (isBangla) "নেটওয়ার্ক / Wi-Fi" else "Network / Wi-Fi"
         "fused", "fused_gps" -> if (isBangla) "ফিউজড GPS" else "Fused GPS"
@@ -394,6 +395,40 @@ data class AppStrings(
     fun refinementLocked(accuracyText: String): String =
         if (isBangla) "✓ নির্ভুলতা নিশ্চিত · $accuracyText"
         else "✓ Precision locked · $accuracyText"
+
+    // ---- v3.3.9 Instant Live Map Capture (computed — the data-class
+    // constructor is already at the JVM 255-arg ceiling; see backupPhotoNote) ----
+
+    val liveCaptureTitle: String
+        get() = if (isBangla) "আপনার লোকেশন নিশ্চিত করুন" else "Confirm your location"
+
+    val liveCaptureHint: String
+        get() = if (isBangla) {
+            "ম্যাপ টেনে পিনটি সঠিক বাড়ি/গেটের ওপর রাখুন, তারপর নিশ্চিত করুন।"
+        } else {
+            "Drag the map to place the pin on the exact roof or gate, then confirm."
+        }
+
+    val liveCaptureLocating: String
+        get() = if (isBangla) "GPS খোঁজা হচ্ছে…" else "Locating…"
+
+    val liveCaptureConfirm: String
+        get() = if (isBangla) "লোকেশন নিশ্চিত করুন" else "Confirm Location"
+
+    /** Live pill at <= 8 m: `✓ High precision · ±4.8 m`. */
+    fun liveCaptureHighPrecision(accuracyText: String): String =
+        if (isBangla) "✓ উচ্চ নির্ভুলতা · $accuracyText"
+        else "✓ High precision · $accuracyText"
+
+    /** Live pill at 8.1-15 m: `Refining GPS · ±12.4 m — drag map if needed`. */
+    fun liveCaptureRefining(accuracyText: String): String =
+        if (isBangla) "GPS উন্নত হচ্ছে · $accuracyText — প্রয়োজনে ম্যাপ টেনে সরান"
+        else "Refining GPS · $accuracyText — drag map if needed"
+
+    /** Live pill above 15 m: `Indoor GPS (±19 m) — move pin onto roof/gate`. */
+    fun liveCaptureIndoor(accuracyText: String): String =
+        if (isBangla) "ইনডোর GPS ($accuracyText) — পিনটি ছাদ/গেটের ওপর সরান"
+        else "Indoor GPS ($accuracyText) — move pin onto roof/gate"
 }
 
 private val Bangla = AppStrings(

@@ -37,6 +37,7 @@ cd native-app
 | `FormatTest` (v3.3.7 L-3) | `endOfDay` is DST-safe in America/New_York: a normal 24-h day ends at 23:59:59.999 local; the 2026-03-08 spring-forward day spans exactly 23 h (the old fixed +86 400 000 leaked into the next day); the 2026-11-01 fall-back day spans exactly 25 h (the old code cut off the last real hour). |
 | `MiniJsonTest` literal cases (v3.3.7 L-8) | `true`/`false`/`null` must end at EOF or a valid JSON delimiter (whitespace, `,`, `]`, `}`); `"truex"`, `"nullx"`, `"falsey"`, `[truex]`, `{"a":nullx}` and `[1, truese]` are all rejected, while valid literals in bare/array/object/whitespace positions still parse. |
 | `LocationCapturePolicyTest` (v3.3.8) | Pure JVM: 45 s warm-burst throttle (`canStart` boundary + backward clock refusal), fresh-fix early stop only ≤8 m (stale/invalid/coarse rejected), warm cache timestamp/freshness and instant capture only ≤15 s and ≤12 m; fast capture accepts one fresh fix ≤10 m or two converged ≤12 m fixes (spread ≤6 m), opens at 5 s for any fresh fix ≤25 m, ignores stale/too-coarse fixes, caps the spinner at 12 s; refinement accepts only `new < current − 0.5 m`, rejects invalid accuracy, stops on manual adjust/save/close/pause/≤5.5 m/15 s, locks pill at ≤6 m or cap; unified tier boundaries ≤8.0 / 8.1–15.0 / >15.0 m and roof-snap highlight. |
+| `LiveCapturePolicyTest` (v3.3.9) | Pure JVM: live stream accepts indoor 18–40 m fixes at any age (no 4 s/12 m/25 m rejection, never a "no fix" outcome), rejects only mock/invalid/bogus-accuracy fixes; `ImmediateFixCascade` priority order (memory → fused last → fused current → GPS → NETWORK), 60 s window boundary, mock/stale fall-through; `LiveCaptureState` auto-follows fresher fixes while `userPanned=false`, freezes the centre on user touch while the blue dot keeps moving, recenter restores GPS, confirm records `manual_pin` (null accuracy, pin coords) vs `fused_gps` (live accuracy), pan-before-fix confirms manually, stale arrivals never rewind the live fix, reset clears state. |
 | `CustomerRepositoryTest` live refinement (v3.3.8) | `refineDraftCoordinates` updates latitude, longitude, accuracy and updatedAt for an unnamed draft; after `completeDraft` a late better fix returns false and leaves finalized coordinates/accuracy unchanged. |
 | `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5/v3.3.8) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. v3.3.8 pins the capture spinner timeout at 12 000 ms. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
@@ -176,6 +177,27 @@ proof — reports must say which ran.
      Capture: the system location settings resolution dialog appears without
      blocking capture; declining it still allows capture to proceed/fail
      normally. Without Play Services, Capture skips the check gracefully.
+
+20. **v3.3.9 instant live map capture (the "No GPS fix found" fix):**
+    - Indoors beside a multi-storey concrete building (the original defect):
+      Home may show "GPS ready" + a live distance — tap Capture. The
+      Satellite live map must open in <0.5 s centred on the blue dot (zoom
+      18.5) with NO spinner and NO failure; the pill reads Indoor GPS /
+      Refining with the real ±m value, and tighter fixes auto-centre within
+      1–3 s. There must be no path to "No GPS fix found" while permission +
+      Location are ON (mock/disabled Play Services fall back to platform GPS).
+    - Drag the map onto the exact roof/gate: GPS updates must never yank the
+      pin again (blue dot keeps moving); tap the recenter FAB to snap back.
+      Confirm Location (1 tap) opens the PPPoE form at once; the saved
+      record shows `manual_pin` (no GPS accuracy) after a drag, `fused_gps`
+      with accuracy otherwise, and a manual pin must never be moved later by
+      refinement. Auto-follow confirms >8 m refine silently while typing
+      (≤15 s, draft-only); finalized records never move.
+    - Airplane mode with cached tiles: map, blue dot, pill, readout and
+      Confirm all work offline. Cancel/Confirm/`ON_PAUSE` (call, screen off)
+      stop the stream instantly (no warm phone); Home/Saved/Export run no
+      continuous GPS. Denied permission / Location OFF show only their own
+      prompts with 1-tap settings actions.
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

@@ -131,7 +131,7 @@ fun HomeScreen(
         }
     }
 
-    val isLocating = captureState is CaptureUiState.Locating
+    val isLocating = captureState is CaptureUiState.LiveCapture
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
