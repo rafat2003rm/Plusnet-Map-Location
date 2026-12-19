@@ -26,9 +26,9 @@ cd native-app
 | `CsvExporterTest` phone cases (v3.2.4) | `Phone Number` column after Customer Name; values exported, `+`-leading numbers formula-neutralised (`'+880…`), missing phone renders an empty field. |
 | `BackupSerializerTest` phone cases (v3.2.4) | `phone` round-trips in plain + encrypted backups; verbatim pre-v3.2.4 backup (no `phone` key) imports with `phone = ""`. |
 | `WeeklyActivityTest` (v3.2.4) | 7 local day-starts ending today; counts bucket today/yesterday/window-edge correctly, ignore out-of-window/future records; empty input yields seven zeros. |
-| `OsmdroidTileSourcesTest` (v3.3.3) | Pure JVM: OSM Street URL uses exact `{z}/{x}/{y}` and maxZoom 19; Esri Street/Imagery/Boundaries/Dark use exact `{z}/{y}/{x}` with maxZoom 16/18/16/15 and minZoom 0; layer resolution maps Street/RasterStreet→OSM, Satellite→Imagery+Boundaries overlay, Dark→Dark Gray Base. |
+| `OsmdroidTileSourcesTest` (v3.3.3, updated v3.3.10) | Pure JVM: OSM Street URL uses exact `{z}/{x}/{y}` and maxZoom 19; Esri Street/Imagery/**World Imagery Clarity**/Boundaries/Dark use exact `{z}/{y}/{x}` with maxZoom 16/18/**18**/16/15 and minZoom 0; the Clarity endpoint is pinned to `https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`; layer resolution maps Street/RasterStreet→OSM, Satellite→**Clarity** base + Boundaries overlay (classic Imagery kept as the documented fallback), Dark→Dark Gray Base. |
 | `MarkerClustererTest` (v3.3.3) | Pure JVM: zoom >= 15.5 yields individual `Single` pins; zoom < 15.5 clusters dense points into `Cluster` count badges with sorted ids and centroids near members; every point represented exactly once; empty input returns empty. |
-| `MapZoomPolicyTest` (v3.3.6) | Pure JVM: view max zoom = every tile source's native max + exactly 1 sharp over-zoom level (OSM 19→20, Esri Imagery 18→19, Esri Street/Boundaries 16→17, Dark 15→16) with the 21.0 hard ceiling and min-zoom clamp — the v3.3.5 two-level overscan regression can never come back; the debounced re-cluster rule fires on ≥0.4 zoom-level deltas or any crossing of the 15.5 cluster/split threshold (both directions), ignores sub-0.4 pinch jitter and non-finite zoom; the clusterer threshold stays in sync with the policy (15.5 → singles, 15.49 → dense points cluster). |
+| `MapZoomPolicyTest` (v3.3.6, updated v3.3.10) | Pure JVM: view max zoom clamps STRICTLY to every tile source's native sharp max (OSM 19→19, Esri Imagery/Clarity 18→18, Esri Street/Boundaries 16→16, Dark 15→15) with the 21.0 hard ceiling and min-zoom clamp — the v3.3.5 +2 and v3.3.6 +1 blurry-satellite overscan regressions can never come back; `DEFAULT_DETAIL_ZOOM` is pinned at the crisp 17.2 (≤ the satellite native ceiling); the debounced re-cluster rule fires on ≥0.4 zoom-level deltas or any crossing of the 15.5 cluster/split threshold (both directions), ignores sub-0.4 pinch jitter and non-finite zoom; the clusterer threshold stays in sync with the policy (15.5 → singles, 15.49 → dense points cluster). |
 | `ValidationTest` customer-code cases (v3.3.7 H-1) | `normaliseCustomerCode` trims/lowercases/strips whitespace-hyphens-underscores (`"PNCM 059"` = `"PNCM-059"` = `"pncm_059"` = `"PNCM059"`); `findDuplicate` collides across all separator variants at the same coordinates and never collides a genuinely different code; `matchesCustomerQuery` matches `"PNCM059"` ↔ `"PNCM-059"` both ways, keeps partial fragments, and a separator-only query never matches everything. |
 | `CustomerRepositoryTest` separator variants (v3.3.7 H-1) | Repository duplicate detection and import merge both treat `"PNCM059"`/`"PNCM-059"`/`"pncm 059"`/`"pncm_059"` as the same customer while Room keeps the user's trimmed display text unchanged. |
 | `ApkVerifyCleanupTest` (v3.3.7 M-3) | `verifyApkWithCleanup`: a `CancellationException` mid-verification deletes the unverified APK (under `NonCancellable`) and rethrows; `Ok`/`Failed` results and unexpected exceptions pass through untouched for the caller's existing mapping/cleanup. |
@@ -36,8 +36,10 @@ cd native-app
 | `UpdateUiStateTest` (v3.3.7 M-8) | The optional sheet hides after a transient dismiss (`dismissedOptionalVersionCode`) for that exact version only; a newer release is still offered; the permanent skip (`skippedOptionalVersionCode`) keeps hiding; mandatory decisions and placeholder manifests never show the optional sheet. |
 | `FormatTest` (v3.3.7 L-3) | `endOfDay` is DST-safe in America/New_York: a normal 24-h day ends at 23:59:59.999 local; the 2026-03-08 spring-forward day spans exactly 23 h (the old fixed +86 400 000 leaked into the next day); the 2026-11-01 fall-back day spans exactly 25 h (the old code cut off the last real hour). |
 | `MiniJsonTest` literal cases (v3.3.7 L-8) | `true`/`false`/`null` must end at EOF or a valid JSON delimiter (whitespace, `,`, `]`, `}`); `"truex"`, `"nullx"`, `"falsey"`, `[truex]`, `{"a":nullx}` and `[1, truese]` are all rejected, while valid literals in bare/array/object/whitespace positions still parse. |
-| `LocationCapturePolicyTest` (v3.3.8) | Pure JVM: 45 s warm-burst throttle (`canStart` boundary + backward clock refusal), fresh-fix early stop only ≤8 m (stale/invalid/coarse rejected), warm cache timestamp/freshness and instant capture only ≤15 s and ≤12 m; fast capture accepts one fresh fix ≤10 m or two converged ≤12 m fixes (spread ≤6 m), opens at 5 s for any fresh fix ≤25 m, ignores stale/too-coarse fixes, caps the spinner at 12 s; refinement accepts only `new < current − 0.5 m`, rejects invalid accuracy, stops on manual adjust/save/close/pause/≤5.5 m/15 s, locks pill at ≤6 m or cap; unified tier boundaries ≤8.0 / 8.1–15.0 / >15.0 m and roof-snap highlight. |
-| `LiveCapturePolicyTest` (v3.3.9) | Pure JVM: live stream accepts indoor 18–40 m fixes at any age (no 4 s/12 m/25 m rejection, never a "no fix" outcome), rejects only mock/invalid/bogus-accuracy fixes; `ImmediateFixCascade` priority order (memory → fused last → fused current → GPS → NETWORK), 60 s window boundary, mock/stale fall-through; `LiveCaptureState` auto-follows fresher fixes while `userPanned=false`, freezes the centre on user touch while the blue dot keeps moving, recenter restores GPS, confirm records `manual_pin` (null accuracy, pin coords) vs `fused_gps` (live accuracy), pan-before-fix confirms manually, stale arrivals never rewind the live fix, reset clears state. |
+| `LocationCapturePolicyTest` (v3.3.8, updated v3.3.10) | Pure JVM: unified tier boundaries ≤8.0 / 8.1–15.0 / >15.0 m + roof-snap highlight; silent refinement accepts only `new < current − 0.5 m`, rejects invalid accuracy, stops on manual adjust/save/close/pause/≤5.5 m/**12 s** (v3.3.10 cap), locks pill at ≤6 m or cap, and **starts only for missing accuracy or >6.0 m** (the v3.3.8 warm-burst/fast-spinner policy rows were removed with the machinery in v3.3.10 — their replacements live in `RollingPinpointBufferTest`). |
+| `LiveCapturePolicyTest` (v3.3.9, updated v3.3.10) | Pure JVM: usability accepts indoor 18–40 m fixes at any age (no 4 s/12 m/25 m rejection, never a "no fix" outcome), rejects only mock/invalid/bogus-accuracy fixes; `ImmediateFixCascade` priority order (memory → fused last → fused current → GPS → NETWORK), 60 s window boundary, mock/stale fall-through — the cascade is v3.3.10's 5 s best-available capture fallback; persisted-source contract (`fused_gps` / legacy `manual_pin`) pinned. (The `LiveCaptureState` fly-in reducer was deleted with `LiveCaptureMapSheet`.) |
+| `RollingPinpointBufferTest` (v3.3.10) | Pure JVM: rolling window keeps ≤6 fresh (≤8 s) valid non-mock samples with oldest-first pruning; C/N0 + inverse-variance weighting (`max(cn0,15)²/max(σ,1)²`, neutral floor, 25 m default σ) pulls the pinpoint toward the sharper/stronger-signal fix; spike outliers >15 m from the rolling median are rejected once ≥3 samples exist (small legitimate steps still accepted, <3 samples never frozen); `isPinpointReady` boundaries — ≤8.5 m (8.5 yes / 8.51 no) and fresh ≤6 s (6000 ms yes / 6001 ms no), weighted-RMS estimate between sample sigmas; converged pair ≤5 m (identical timestamps and single samples are not pairs); satellite count rides the estimate; `DirectCapturePolicy` — Path A instant hot-lock thresholds, Path B lock rules (ready / converged pair / 5 s cap, no estimate never "locks"), and the best-available fallback (buffer wins, cascade next, null when no fix anywhere — never fabricated). |
+| `MapCameraCommandTest` (updated v3.3.10) | Unique `requestId` per command so every camera snap re-triggers; the `animate` fly-in flag is gone (all camera moves are crisp instant snaps). |
 | `CustomerRepositoryTest` live refinement (v3.3.8) | `refineDraftCoordinates` updates latitude, longitude, accuracy and updatedAt for an unnamed draft; after `completeDraft` a late better fix returns false and leaves finalized coordinates/accuracy unchanged. |
 | `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5/v3.3.8) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. v3.3.8 pins the capture spinner timeout at 12 000 ms. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
@@ -198,6 +200,40 @@ proof — reports must say which ran.
       stop the stream instantly (no warm phone); Home/Saved/Export run no
       continuous GPS. Denied permission / Location OFF show only their own
       prompts with 1-tap settings actions.
+
+21. **v3.3.10 foreground hot-lock + direct capture + crisp map:**
+    - Open the app on Home: the status pill must warm honestly
+      (`Warming GPS… ±x m (n sats)`) and turn green
+      (`✓ Pinpoint Ready · ±x m (n sats)`) once the buffer converges
+      (≤8.5 m, ≤6 s fresh). With Android's location indicators visible
+      (or `adb shell dumpsys location`), confirm the fused/GPS/GNSS
+      listeners exist ONLY between `ON_RESUME` and `ON_PAUSE` on Home/Map:
+      pressing home, recents-swipe, screen-off, or switching to Saved/Export
+      must unregister 100% of GPS/GNSS listeners immediately (zero background
+      GPS, no WorkManager location polling), and returning to Home/Map
+      resumes the warm-up.
+    - Tap Capture while the pill is green: the PPPoE Naming & Review Sheet
+      must open instantly (<0.2 s) with the weighted pinpoint — NO map, NO
+      fly-in animation, NO spinner. Tap Capture right after a cold launch
+      (pill still warming): the calm non-animated locking card appears
+      (`Locking pinpoint location… ±13 m → ±6.2 m`) and locks within ~5 s
+      (or instantly on ≤8.5 m / two converged ≤5 m fixes) into the same
+      sheet. There must be no "No GPS fix found" path while any valid fix
+      exists; only denied permission / Location OFF (or a device that truly
+      produced zero fixes for the whole window) shows a prompt.
+    - In the open sheet: a draft worse than ±6 m tightens silently
+      (`Refining GPS… start → current`, locking at ≤6 m or 12 s) and the
+      prominent **Review / Adjust Pin on Map** button opens the pin map only
+      on demand; moving the pin stops refinement forever for that draft.
+      Save/Close/`ON_PAUSE` stop the tightening instantly; finalized records
+      never move.
+    - Map crispness: recenter FAB, search select, Show-on-map, cluster tap
+      and Pin-Adjust open must all SNAP instantly (no animated flying raster
+      blocks) at the 17.2 default detail zoom; satellite imagery must stop
+      exactly at native z18 (Clarity base — sharper than the old Imagery),
+      labels at z16, Street at z19, Dark at z15, with no blurry stretched
+      tiles anywhere. Pin-Adjust still opens with the crosshair and its
+      confirm-without-pan guard (no (0,0) overwrite).
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

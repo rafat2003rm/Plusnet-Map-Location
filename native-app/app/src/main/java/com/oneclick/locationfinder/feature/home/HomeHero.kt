@@ -34,11 +34,13 @@ import com.oneclick.locationfinder.ui.components.StatCard
 import com.oneclick.locationfinder.ui.strings.AppStrings
 
 /**
- * Compact Home capture hero + 3 KPI counters (v3.2.3 redesign):
+ * Compact Home capture hero + 3 KPI counters (v3.2.3 redesign, v3.3.10
+ * honest hot-lock pill):
  * - Zero duplicate brand header ("Plusweb Location" lives once in the TopAppBar).
- * - Sleek inline GPS status badge (live green check/dot pill, warning pill
- *   when permission/location is off) paired cleanly with the prominent
- *   one-tap **Capture Location** CTA.
+ * - Sleek inline GPS status badge: while the foreground hot-lock engine
+ *   warms it reports the truth — "Warming GPS… ±14.2 m (4 sats)" — and the
+ *   instant the buffer converges it turns green: "✓ Pinpoint Ready ·
+ *   ±4.6 m (11 sats)". Warning pill when permission/location is off.
  * - Balanced 3-up KPI row (Total saved / Today / Name pending).
  */
 @Composable
@@ -47,6 +49,10 @@ internal fun HomeCaptureHero(
     isLocating: Boolean,
     hasPermission: Boolean,
     locationOn: Boolean,
+    hotLockRunning: Boolean,
+    pinpointAccuracyMeters: Float?,
+    pinpointSatellitesUsed: Int?,
+    pinpointReady: Boolean,
     totalCount: Int,
     todayCount: Int,
     pendingCount: Int,
@@ -54,21 +60,40 @@ internal fun HomeCaptureHero(
 ) {
     val gpsReady = hasPermission && locationOn && !isLocating
     val gpsWarning = !isLocating && (!hasPermission || !locationOn)
+    // v3.3.10: while the foreground hot-lock engine runs on this tab the
+    // badge tells the truth — "Warming GPS…" until the buffer converges,
+    // then the green "✓ Pinpoint Ready" pill. The generic "GPS ready"
+    // badge remains only for the rare engine-less case.
+    val showPinpointPill = gpsReady && hotLockRunning
+    val pinpointLocked = showPinpointPill && pinpointReady
 
     val badgeContainer = when {
+        pinpointLocked -> MaterialTheme.colorScheme.primaryContainer
+        showPinpointPill -> MaterialTheme.colorScheme.secondaryContainer
         gpsReady -> MaterialTheme.colorScheme.primaryContainer
         gpsWarning -> MaterialTheme.colorScheme.tertiaryContainer
         else -> MaterialTheme.colorScheme.secondaryContainer
     }
     val badgeContent = when {
+        pinpointLocked -> MaterialTheme.colorScheme.onPrimaryContainer
+        showPinpointPill -> MaterialTheme.colorScheme.onSecondaryContainer
         gpsReady -> MaterialTheme.colorScheme.onPrimaryContainer
         gpsWarning -> MaterialTheme.colorScheme.onTertiaryContainer
         else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
+    val satellitesText = pinpointSatellitesUsed?.toString()
     val statusText = when {
         isLocating -> strings.gpsSearching
         !hasPermission -> strings.noPermissionShort
         !locationOn -> strings.gpsOffShort
+        pinpointLocked -> strings.gpsPinpointReady(
+            com.oneclick.locationfinder.core.common.Format.accuracyUi(pinpointAccuracyMeters),
+            satellitesText,
+        )
+        showPinpointPill -> strings.gpsWarming(
+            com.oneclick.locationfinder.core.common.Format.accuracyUi(pinpointAccuracyMeters),
+            satellitesText,
+        )
         else -> strings.gpsReady
     }
 
@@ -84,7 +109,7 @@ internal fun HomeCaptureHero(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
-                    isLocating -> CircularProgressIndicator(
+                    isLocating || showPinpointPill && !pinpointLocked -> CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
                         color = badgeContent,

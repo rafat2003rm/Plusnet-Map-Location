@@ -16,12 +16,12 @@ import com.oneclick.locationfinder.core.data.ImportResult
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.AccuracyTierPolicy
 import com.oneclick.locationfinder.core.location.BestFixSelector
+import com.oneclick.locationfinder.core.location.DirectCapturePolicy
 import com.oneclick.locationfinder.core.location.DraftRefinementPolicy
 import com.oneclick.locationfinder.core.location.LiveCapturePolicy
-import com.oneclick.locationfinder.core.location.LiveCaptureState
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
-import com.oneclick.locationfinder.core.location.WarmBurstPolicy
+import com.oneclick.locationfinder.core.location.PinpointEstimate
 import com.oneclick.locationfinder.core.location.WifiScanChecker
 import com.oneclick.locationfinder.core.location.WifiScanStatus
 import com.oneclick.locationfinder.core.preferences.AppLanguage
@@ -29,11 +29,12 @@ import com.oneclick.locationfinder.core.preferences.AppPreferences
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.core.preferences.ThemeMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,16 +52,24 @@ import kotlinx.coroutines.withTimeoutOrNull
 enum class CaptureFailure { NO_FIX, UNKNOWN, PERMISSION_DENIED, LOCATION_OFF }
 
 /**
- * Capture state machine — the heart of the one-tap workflow (v3.3.9):
+ * Capture state machine — the heart of the one-tap workflow (v3.3.10
+ * foreground hot-lock direct capture):
  *
- * Idle → LiveCapture (instant live map: cascade seed + 500 ms Fused stream,
- *        auto-follow until the technician drags, then 1-tap Confirm) →
- *        draft written to Room → AwaitingName (+ bounded live refinement
- *        while the PPPoE form is open, auto-follow confirms only)
- *      → Failed(PERMISSION_DENIED / LOCATION_OFF) only — with location
- *        permission granted and Location ON there is NO failure dead-end:
- *        the sheet opens in <0.5 s and snaps to the first streamed fix, or
- *        the technician drags the pin and confirms manually.
+ * Idle → (Capture tap) Path A: the hot-lock buffer already holds a fresh
+ *        pinpoint (<= 6 s, <= 8.5 m) ⇒ the weighted coordinate is persisted
+ *        instantly and the PPPoE Naming & Review Sheet opens with ZERO
+ *        spinner and ZERO map animation (< 0.2 s).
+ *      → Path B: still warming ⇒ a compact, calm, NON-ANIMATED locking card
+ *        ("Locking pinpoint location… ±13 m → ±6.2 m") while the hot-lock
+ *        stream keeps tightening; it locks the instant accuracy reaches
+ *        <= 8.5 m or two fresh fixes converge within <= 5 m, and at the 5 s
+ *        cap persists the best available fix (buffer estimate or the
+ *        immediate-fix cascade) instead of ever failing while a fix exists.
+ *      → AwaitingName (+ silent bounded draft refinement from the hot-lock
+ *        buffer while the PPPoE form is open)
+ *      → Failed only for denied permission / Location OFF (plus the honest
+ *        NO_FIX last resort when the device produced ZERO fixes by the hard
+ *        cap — coordinates are never fabricated).
  *
  * The draft insert happens inside [persistDraft] BEFORE the state becomes
  * AwaitingName, so the PPPoE sheet can never race ahead of durability.
@@ -69,16 +78,14 @@ sealed interface CaptureUiState {
     data object Idle : CaptureUiState
 
     /**
-     * Instant Live Map Capture (v3.3.9): mirrors the pure [LiveCaptureState]
-     * reducer. `liveFix` drives the blue dot + accuracy pill; `userPanned`
-     * means GPS updates must never move the map centre again.
+     * Path B bounded precision-tighten card (v3.3.10): deliberately plain —
+     * no map, no fly-in animation, no spinner storm. `startAccuracyMeters`
+     * is the accuracy when Capture was tapped; `currentAccuracyMeters`
+     * tracks the tightening estimate live (`±start → ±current`).
      */
-    data class LiveCapture(
-        val liveFix: LocationFix? = null,
-        val userPanned: Boolean = false,
-        val centerLatitude: Double? = null,
-        val centerLongitude: Double? = null,
-        val canConfirm: Boolean = false,
+    data class Locking(
+        val startAccuracyMeters: Float? = null,
+        val currentAccuracyMeters: Float? = null,
     ) : CaptureUiState
 
     data class AwaitingName(
@@ -99,6 +106,18 @@ data class DraftRefinementUi(
     val startingAccuracyMeters: Float? = null,
     val currentAccuracyMeters: Float? = null,
     val locked: Boolean = false,
+)
+
+/**
+ * v3.3.10 Home GPS status pill state derived from the foreground hot-lock
+ * buffer: `ready` is true only for a fresh (<= 6 s) converged estimate at
+ * or below 8.5 m ([DirectCapturePolicy.isFreshPinpoint]); `satellitesUsed`
+ * is the latest honest GNSS used-in-fix count (null before any telemetry).
+ */
+data class PinpointUi(
+    val accuracyMeters: Float?,
+    val satellitesUsed: Int?,
+    val ready: Boolean,
 )
 
 data class ImportPreview(
@@ -213,8 +232,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var captureJob: Job? = null
 
-    /** v3.3.9 pure auto-follow/manual-override reducer behind the live sheet. */
-    private val liveCaptureState = LiveCaptureState()
+    /**
+     * v3.3.10 latest converged hot-lock estimate as UI state (null while the
+     * buffer has no fresh sample). Drives the Home status pill; the capture
+     * Path A/B decision and the refinement loop read the buffer directly.
+     */
+    private val _pinpoint = MutableStateFlow<PinpointUi?>(null)
+    val pinpoint: StateFlow<PinpointUi?> = _pinpoint.asStateFlow()
+
+    /** True while the foreground hot-lock engine owns the GPS radios. */
+    private val _hotLockRunning = MutableStateFlow(false)
+    val hotLockRunning: StateFlow<Boolean> = _hotLockRunning.asStateFlow()
+    private var hotLockEngineActive = false
 
     // v3.3.8: one-shot SettingsClient resolution (Play-Services-safe). The UI
     // launches the dialog if present; declining never blocks capture.
@@ -226,7 +255,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val draftRefinement: StateFlow<DraftRefinementUi?> = _draftRefinement.asStateFlow()
 
     private var refinementJob: Job? = null
-    private var refinementChannel: Channel<LocationFix>? = null
     private var refinementGeneration = 0L
     private var activeRefinementDraftId: String? = null
 
@@ -238,11 +266,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var draftPinManuallyAdjusted = false
     private val manuallyAdjustedDrafts = mutableSetOf<String>()
 
-    // ---- Map-tab-only low-power GPS blue-dot listener (v3.3.3 thermal fix) ----
-    // Home/Saved/Export run ZERO continuous GPS listeners. On Map tab only,
-    // a gentle BALANCED_POWER_ACCURACY dot runs while visible/resumed.
-    // A single one-shot last-known fix is fetched on resume (throttled ≥60s) to
-    // drive Home/Saved distance badges — never a 1 Hz stream.
+    // ---- Foreground GPS lifecycle (v3.3.10 hot-lock + v3.3.3 map dot) ----
+    // The continuous hot-lock engine (owner-approved) runs ONLY while the app
+    // is resumed on Home/Map with location permission: ON_RESUME starts it,
+    // ON_PAUSE / leaving Home/Map / onCleared stops it 100% immediately —
+    // zero background GPS, ever, and no WorkManager location polling.
+    // The Map tab additionally runs the gentle BALANCED_POWER_ACCURACY blue
+    // dot; Saved/Export run no continuous listeners at all.
 
     private val _fastGpsPrewarm = MutableStateFlow(preferences.fastGpsPrewarm)
     val fastGpsPrewarm: StateFlow<Boolean> = _fastGpsPrewarm.asStateFlow()
@@ -252,13 +282,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var homeTabActive = false
     private var lastResumeFixMillis = 0L
 
-    // v3.3.8 bounded 10 s warm burst is throttled to at most once per 45 s.
-    private var lastWarmBurstStartElapsedMs: Long? = null
-
     /**
-     * v3.3.8: atomically record the visible Home/Map tabs so a Home ↔ Map
-     * switch never transiently reads as "no warm-burst tab" and kills an
-     * in-flight burst; Saved/Export/detail routes still cancel immediately.
+     * Atomically record the visible Home/Map tabs so a Home ↔ Map switch
+     * never transiently reads as "no hot-lock tab" and kills the engine;
+     * Saved/Export/detail routes stop it immediately.
      */
     fun setActiveTabs(homeActive: Boolean, mapActive: Boolean) {
         homeTabActive = homeActive
@@ -268,7 +295,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             locationProvider.stopMapDotListener()
         }
-        syncWarmBurst()
+        syncHotLockEngine()
     }
 
     fun setFastGpsPrewarm(enabled: Boolean) {
@@ -299,37 +326,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * v3.3.8: bounded 10 s HIGH_ACCURACY warm burst on Home or Map resume,
-     * throttled to at most one launch per 45 s. It auto-stops on the first
-     * fresh fix <= 8 m or after 10 s (provider-side), and cancels immediately
-     * on pause / switching to Saved or Export.
+     * v3.3.10 foreground hot-lock engine sync: runs ONLY while resumed on
+     * Home/Map with location permission. Starting is idempotent (the provider
+     * re-arms the observer callback); stopping tears down fused + hardware
+     * GPS + GnssStatus together, the instant pause/route-change/clear lands.
      */
-    private fun maybeStartWarmBurst() {
-        if (!appResumed) return
-        if (!homeTabActive && !mapTabActive) return
-        if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
-        val now = SystemClock.elapsedRealtime()
-        if (!WarmBurstPolicy.canStart(lastWarmBurstStartElapsedMs, now)) return
-        lastWarmBurstStartElapsedMs = now
-        locationProvider.startWarmBurst()
-    }
-
-    private fun syncWarmBurst() {
-        if (!appResumed || (!homeTabActive && !mapTabActive)) {
-            locationProvider.stopWarmBurst()
-            return
+    private fun syncHotLockEngine() {
+        val shouldRun = appResumed &&
+            (homeTabActive || mapTabActive) &&
+            com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)
+        if (shouldRun) {
+            if (!hotLockEngineActive) {
+                hotLockEngineActive = true
+                _hotLockRunning.value = true
+                locationProvider.startHotLockEngine { estimate -> onHotLockEstimate(estimate) }
+            }
+        } else {
+            stopHotLockEngine()
         }
-        maybeStartWarmBurst()
     }
 
-    /** Lifecycle-bound: map dot + warm burst run while resumed; refinement stops on pause. */
+    /** Idempotent full radio teardown — the zero-background guarantee. */
+    private fun stopHotLockEngine() {
+        if (!hotLockEngineActive) return
+        hotLockEngineActive = false
+        _hotLockRunning.value = false
+        locationProvider.stopHotLockEngine()
+        _pinpoint.value = null
+    }
+
+    private fun onHotLockEstimate(estimate: PinpointEstimate?) {
+        _pinpoint.value = estimate?.let { est ->
+            val now = SystemClock.elapsedRealtimeNanos()
+            val ageMs = BestFixSelector.ageMillis(est.fix, now)
+            PinpointUi(
+                accuracyMeters = est.accuracyMeters.takeIf { it.isFinite() && it > 0f },
+                satellitesUsed = est.satellitesUsed,
+                ready = DirectCapturePolicy.isFreshPinpoint(est, ageMs),
+            )
+        }
+    }
+
+    /** Lifecycle-bound: hot-lock engine + map dot run while resumed; refinement pauses. */
     fun onAppResumed() {
         appResumed = true
         refreshLocationStatus()
         _wifiScanStatus.value = wifiScanChecker.status()
         maybeRefreshResumeFix()
         maybeStartMapDot()
-        maybeStartWarmBurst()
+        syncHotLockEngine()
     }
 
     fun refreshCurrentFix() {
@@ -373,45 +418,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppPaused() {
         appResumed = false
         locationProvider.stopMapDotListener()
-        locationProvider.stopWarmBurst()
+        // HARD SAFETY RULE (v3.3.10): the instant the app is backgrounded,
+        // minimized or closed, 100% of GPS/GNSS listeners shut down — the
+        // hot-lock engine teardown is the very first action here.
+        stopHotLockEngine()
         onPauseRefinement()
-        if (_captureState.value is CaptureUiState.LiveCapture) {
-            // Radios stop the instant the sheet is backgrounded (v3.3.9
-            // thermal contract): no stream survives ON_PAUSE, ever.
-            locationProvider.stopCaptureLocationStream()
+        if (_captureState.value is CaptureUiState.Locking) {
+            // No capture survives ON_PAUSE, ever (v3.3.7 audit M-2): an
+            // interruption must never revert to Idle silently — the worker
+            // needs to know the capture stopped and to tap Capture again.
             captureJob?.cancel()
             captureJob = null
-            liveCaptureState.reset()
             _captureState.value = CaptureUiState.Idle
-            // v3.3.7 audit M-2: an interruption (incoming call, screen off,
-            // task switch) must never revert to Idle silently — the worker
-            // needs to know the capture stopped and to tap Capture again.
             notifyMessage(com.oneclick.locationfinder.ui.strings.MessageKey.CAPTURE_INTERRUPTED)
         }
     }
 
     override fun onCleared() {
         locationProvider.stopMapDotListener()
-        locationProvider.stopWarmBurst()
-        locationProvider.stopCaptureLocationStream()
+        stopHotLockEngine()
         stopDraftRefinementAndClearPill()
         super.onCleared()
     }
 
     /**
-     * v3.3.9: opening capture is instant and can no longer dead-end. With
-     * permission granted and Location ON the LiveCaptureMapSheet opens
-     * immediately (<0.5 s): the immediate-fix cascade seeds the centre and
-     * the 500 ms Fused stream keeps improving it live. Only a denied
-     * permission or Location switched OFF produces a failure prompt (with a
-     * 1-tap settings action in the UI).
+     * v3.3.10 direct 1-tap pinpoint capture — NO full-screen map fly-in.
+     *
+     * After the permission / Location-ON gates (and the non-blocking
+     * `SettingsClient.checkLocationSettings`):
+     *  - Path A (instant hot-lock, < 0.2 s): the [RollingPinpointBuffer]
+     *    already holds a fresh pinpoint (age <= 6 s, accuracy <= 8.5 m) ⇒
+     *    persist the weighted coordinate as a draft (`gpsSource =
+     *    "fused_gps"`) and open the PPPoE Naming & Review Sheet directly —
+     *    zero spinner, zero map animation.
+     *  - Path B (bounded tighten, max 5 s): show the calm non-animated
+     *    locking card while the hot-lock stream keeps improving; lock the
+     *    instant accuracy <= 8.5 m or two fresh fixes converge <= 5 m; at
+     *    the 5 s cap persist the BEST available fix (buffer estimate, else
+     *    the immediate-fix cascade) — never a "No GPS fix found" dead-end
+     *    while any valid fix exists. If the device produced ZERO fixes at
+     *    all, keep waiting calmly up to [NO_FIX_HARD_CAP_MS] and only then
+     *    offer the honest retry prompt (coordinates are never fabricated).
      */
     fun startCapture() {
-        if (_captureState.value is CaptureUiState.LiveCapture || captureJob?.isActive == true) return
+        if (_captureState.value is CaptureUiState.Locking || captureJob?.isActive == true) return
         captureJob?.cancel()
         captureJob = null
-        locationProvider.stopWarmBurst()
-        locationProvider.stopMapDotListener()
         requestLocationSettingsResolution()
         refreshLocationStatus()
         if (!_hasLocationPermission.value) {
@@ -423,19 +475,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _wifiScanStatus.value = wifiScanChecker.status()
-        liveCaptureState.reset()
-        _captureState.value = CaptureUiState.LiveCapture()
-        locationProvider.observeCaptureLocationStream { fix -> onLiveCaptureFix(fix) }
-        captureJob = viewModelScope.launch {
-            try {
-                val immediate = locationProvider.getImmediateBestFix()
-                if (immediate != null) onLiveCaptureFix(immediate)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Never a dead-end: the live stream is already running and
-                // will deliver the first fix (or the pin can be dragged).
+        // Make sure the engine is running even if the user reached Capture
+        // through an unusual path (it normally already warms on Home/Map).
+        syncHotLockEngine()
+        val now = SystemClock.elapsedRealtimeNanos()
+        val estimate = locationProvider.pinpointEstimate(now)
+        // Path A — instant hot-lock: fresh converged pinpoint, zero spinner.
+        if (estimate != null) {
+            val ageMs = BestFixSelector.ageMillis(estimate.fix, now)
+            if (DirectCapturePolicy.isFreshPinpoint(estimate, ageMs)) {
+                lockDirectCapture(estimate.fix)
+                return
             }
+        }
+        // Path B — bounded precision tighten with the calm locking card.
+        val startAccuracy = estimate?.accuracyMeters?.takeIf { it.isFinite() && it > 0f }
+        _captureState.value = CaptureUiState.Locking(
+            startAccuracyMeters = startAccuracy,
+            currentAccuracyMeters = startAccuracy,
+        )
+        captureJob = viewModelScope.launch { runTightenCapture() }
+    }
+
+    /**
+     * Path B loop: polls the hot-lock buffer every 250 ms (no extra radios —
+     * the engine already streams fused + hardware GPS at up to 2 Hz) and
+     * locks per [DirectCapturePolicy]: pinpoint-ready (<= 8.5 m, fresh
+     * <= 6 s), two converged fixes (<= 5 m spread), or the 5 s best-available
+     * cap. A zero-fix device waits calmly until [NO_FIX_HARD_CAP_MS].
+     */
+    private suspend fun CoroutineScope.runTightenCapture() {
+        val startedAt = SystemClock.elapsedRealtime()
+        while (isActive) {
+            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            val now = SystemClock.elapsedRealtimeNanos()
+            val estimate = locationProvider.pinpointEstimate(now)
+            val accuracy = estimate?.accuracyMeters?.takeIf { it.isFinite() && it > 0f }
+            publishLockingAccuracy(accuracy)
+            if (estimate != null) {
+                val ageMs = BestFixSelector.ageMillis(estimate.fix, now)
+                val convergedPair = locationProvider.pinpointBuffer.hasConvergedPair(
+                    now,
+                    DirectCapturePolicy.CONVERGED_PAIR_MAX_METERS,
+                )
+                if (DirectCapturePolicy.shouldLock(estimate, ageMs, convergedPair, elapsedMs)) {
+                    lockDirectCapture(estimate.fix)
+                    return
+                }
+            } else if (elapsedMs >= DirectCapturePolicy.MAX_TIGHTEN_MS) {
+                // 5 s cap with an EMPTY buffer: try the immediate-fix cascade
+                // once (memory / fused last / fused current / platform
+                // last-known). Any valid fix found here is persisted — the
+                // "No GPS fix found" dead-end stays dead.
+                val cascade = try {
+                    withTimeoutOrNull(CASCADE_TIMEOUT_MS) {
+                        locationProvider.getImmediateBestFix()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (cascade != null) {
+                    lockDirectCapture(cascade)
+                    return
+                }
+                if (elapsedMs >= NO_FIX_HARD_CAP_MS) {
+                    // Honest last resort: permission ON, Location ON, yet the
+                    // device produced ZERO fixes for the whole window. Never
+                    // fabricate a coordinate — offer Retry instead.
+                    _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
+                    return
+                }
+            }
+            delay(TIGHTEN_POLL_MS)
+        }
+    }
+
+    /** Publishes the live `±start → ±current` line of the locking card. */
+    private fun publishLockingAccuracy(accuracy: Float?) {
+        val current = _captureState.value as? CaptureUiState.Locking ?: return
+        if (current.currentAccuracyMeters == accuracy) return
+        _captureState.value = current.copy(currentAccuracyMeters = accuracy)
+    }
+
+    /**
+     * Persists the locked pinpoint as a draft (`gpsSource = "fused_gps"`,
+     * weighted coordinate + honest refined accuracy) and opens the PPPoE
+     * Naming & Review Sheet. Silent tightening continues inside the sheet
+     * via [startDraftRefinement] while accuracy is missing or > 6 m.
+     */
+    private fun lockDirectCapture(fix: LocationFix) {
+        captureJob?.cancel()
+        captureJob = null
+        val pinpointFix = fix.copy(source = LiveCapturePolicy.SOURCE_FUSED_GPS)
+        captureJob = viewModelScope.launch {
+            persistDraft(pinpointFix, startRefinement = true)
+            maybeStartMapDot()
         }
     }
 
@@ -454,90 +590,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun publishLiveCaptureState() {
-        if (_captureState.value !is CaptureUiState.LiveCapture) return
-        _captureState.value = CaptureUiState.LiveCapture(
-            liveFix = liveCaptureState.liveFix,
-            userPanned = liveCaptureState.userPanned,
-            centerLatitude = liveCaptureState.centerLatitude,
-            centerLongitude = liveCaptureState.centerLongitude,
-            canConfirm = liveCaptureState.canConfirm,
-        )
-    }
-
-    private fun onLiveCaptureFix(fix: LocationFix) {
-        if (_captureState.value !is CaptureUiState.LiveCapture) return
-        if (!liveCaptureState.onFix(fix)) return
-        _currentFix.value = fix
-        publishLiveCaptureState()
-    }
-
-    /** Technician touched/dragged the live map: GPS must stop auto-centring. */
-    fun onLiveCaptureUserTouch() {
-        if (_captureState.value !is CaptureUiState.LiveCapture) return
-        liveCaptureState.onUserTouch()
-        publishLiveCaptureState()
-    }
-
-    /** My-location FAB: drop the manual override and snap back to the live fix. */
-    fun onLiveCaptureRecenter() {
-        if (_captureState.value !is CaptureUiState.LiveCapture) return
-        liveCaptureState.onRecenter()
-        publishLiveCaptureState()
-    }
-
-    /**
-     * 1-tap Confirm on LiveCaptureMapSheet. Stops the capture stream
-     * immediately (phone stays cool), persists the draft, then opens the
-     * PPPoE form. Manual drags persist as gpsSource="manual_pin" with no
-     * accuracy and NO refinement can overwrite them; auto-follow confirms
-     * persist as "fused_gps" and keep the bounded 15 s refinement only when
-     * accuracy is missing/>8 m.
-     */
-    fun confirmLiveCapture(latitude: Double, longitude: Double) {
-        if (_captureState.value !is CaptureUiState.LiveCapture) return
-        locationProvider.stopCaptureLocationStream()
-        val confirmation = liveCaptureState.confirm(latitude, longitude)
-        if (confirmation == null) {
-            publishLiveCaptureState()
-            return
-        }
-        val manualPin = confirmation.gpsSource == LiveCapturePolicy.SOURCE_MANUAL_PIN
-        val fix = if (manualPin) {
-            LocationFix(
-                latitude = confirmation.latitude,
-                longitude = confirmation.longitude,
-                accuracyMeters = null,
-                source = LiveCapturePolicy.SOURCE_MANUAL_PIN,
-                fixTimeMillis = System.currentTimeMillis(),
-                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
-            )
-        } else {
-            val live = confirmation.liveFix ?: return
-            LocationFix(
-                latitude = confirmation.latitude,
-                longitude = confirmation.longitude,
-                accuracyMeters = confirmation.accuracyMeters,
-                source = LiveCapturePolicy.SOURCE_FUSED_GPS,
-                fixTimeMillis = live.fixTimeMillis,
-                elapsedRealtimeNanos = live.elapsedRealtimeNanos,
-            )
-        }
-        liveCaptureState.reset()
-        val accuracy = confirmation.accuracyMeters
-        val startRefinement = !manualPin && (accuracy == null || accuracy > 8.0f)
-        captureJob?.cancel()
-        captureJob = viewModelScope.launch {
-            persistDraft(fix, startRefinement = startRefinement)
-            maybeStartMapDot()
-        }
-    }
-
     fun cancelCapture() {
         captureJob?.cancel()
         captureJob = null
-        locationProvider.stopCaptureLocationStream()
-        liveCaptureState.reset()
         stopDraftRefinementAndClearPill()
         _wifiScanStatus.value = WifiScanStatus.UNKNOWN
         _captureState.value = CaptureUiState.Idle
@@ -547,8 +602,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun retryCapture() {
         captureJob?.cancel()
         captureJob = null
-        locationProvider.stopCaptureLocationStream()
-        liveCaptureState.reset()
         stopDraftRefinementAndClearPill()
         _captureState.value = CaptureUiState.Idle
         startCapture()
@@ -644,12 +697,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * v3.3.8 live draft refinement while the PPPoE form is open.
+     * v3.3.10 silent draft tightening while the PPPoE Review Sheet is open.
      *
-     * Bounded 15 s stream; accepts only strictly better fixes
-     * (`newAccuracy < current - 0.5 m`), persists latitude/longitude/accuracy
-     * with a `WHERE isDraft = 1` guard, and stops immediately on manual pin
-     * adjust, Save/close, ON_PAUSE, accuracy <= 5.5 m, or the 15 s cap.
+     * Consumes the foreground hot-lock pinpoint buffer (the engine keeps the
+     * radios warm on Home/Map); only a draft re-opened from Saved/Export —
+     * where the engine is not running — starts the bounded 12 s refinement
+     * stream, whose fixes are offered to the same buffer. Accepts only
+     * strictly better fixes (`newAccuracy < current - 0.5 m`), persists
+     * latitude/longitude/accuracy with a `WHERE isDraft = 1` guard, and
+     * stops immediately on manual pin adjust, Save/close, ON_PAUSE,
+     * accuracy <= 5.5 m, or the 12 s cap. `manual_pin`/`pin_adjusted`
+     * drafts are never touched; finalized coordinates stay immutable.
      */
     private fun startDraftRefinement(draft: CustomerLocationEntity) {
         stopDraftRefinementAndClearPill()
@@ -687,12 +745,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             currentAccuracyMeters = initialAccuracy,
             locked = DraftRefinementPolicy.shouldDisplayLocked(initialAccuracy, capReached = false),
         )
-        val channel = Channel<LocationFix>(Channel.CONFLATED)
-        refinementChannel = channel
-        val generation = ++refinementGeneration
-        locationProvider.startLiveRefinement { fix ->
-            channel.trySend(fix)
+        // Transport: the hot-lock engine is the pinpoint source while it
+        // runs; re-opened drafts get the bounded extra stream (its fixes are
+        // offered to the same buffer by the provider).
+        if (!hotLockEngineActive) {
+            locationProvider.startLiveRefinement {}
         }
+        val generation = ++refinementGeneration
         refinementJob = viewModelScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             while (isActive) {
@@ -711,16 +770,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     endRefinementFromLoop(draft.id, capReached = capReached)
                     break
                 }
-                val remainingMs = (DraftRefinementPolicy.STREAM_DURATION_MS - elapsed)
-                    .coerceAtLeast(1L)
-                val fix = try {
-                    withTimeoutOrNull(remainingMs) { channel.receive() }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
-                } ?: continue
-
+                delay(REFINEMENT_POLL_MS)
                 if (!isActive) break
                 if (generation != refinementGeneration ||
                     activeRefinementDraftId != draft.id ||
@@ -730,10 +780,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ) {
                     break
                 }
+                val now = SystemClock.elapsedRealtimeNanos()
+                val estimate = locationProvider.pinpointEstimate(now) ?: continue
+                val newAccuracy = estimate.accuracyMeters
+                    .takeIf { it.isFinite() && it > 0f }
+                    ?: continue
                 val before = _draftRefinement.value ?: break
                 if (before.draftId != draft.id) break
                 if (!DraftRefinementPolicy.shouldAccept(
-                        fix.accuracyMeters,
+                        newAccuracy,
                         before.currentAccuracyMeters,
                     )
                 ) {
@@ -741,7 +796,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val saved = try {
                     withContext(Dispatchers.IO) {
-                        repository.refineDraftCoordinates(draft.id, fix)
+                        repository.refineDraftCoordinates(draft.id, estimate.fix)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -760,14 +815,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val after = _draftRefinement.value ?: break
                 if (after.draftId != draft.id) break
                 if (!DraftRefinementPolicy.shouldAccept(
-                        fix.accuracyMeters,
+                        newAccuracy,
                         after.currentAccuracyMeters,
                     )
                 ) {
                     continue
                 }
-                val newAccuracy = fix.accuracyMeters ?: continue
-                _currentFix.value = fix
+                _currentFix.value = estimate.fix
                 val lockedNow = DraftRefinementPolicy.shouldDisplayLocked(
                     newAccuracy,
                     capReached = false,
@@ -789,8 +843,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val job = refinementJob
         refinementJob = null
         job?.cancel()
-        refinementChannel?.close()
-        refinementChannel = null
         locationProvider.stopLiveRefinement()
         activeRefinementDraftId = null
     }
@@ -817,8 +869,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun endRefinementFromLoop(draftId: String, capReached: Boolean) {
         refinementGeneration++
         refinementJob = null
-        refinementChannel?.close()
-        refinementChannel = null
         locationProvider.stopLiveRefinement()
         if (activeRefinementDraftId == draftId) activeRefinementDraftId = null
         val ui = _draftRefinement.value
@@ -1094,5 +1144,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Non-suspending emit for UI callbacks that already run outside a coroutine. */
     fun notifyMessage(key: com.oneclick.locationfinder.ui.strings.MessageKey) {
         _messages.tryEmit(key)
+    }
+
+    private companion object {
+        /** Buffer poll cadence of the Path B tighten loop (no extra radios). */
+        const val TIGHTEN_POLL_MS = 250L
+
+        /** Buffer poll cadence of the silent draft-tightening loop. */
+        const val REFINEMENT_POLL_MS = 500L
+
+        /** Upper bound for the 5 s-cap immediate-fix cascade lookup. */
+        const val CASCADE_TIMEOUT_MS = 4_000L
+
+        /**
+         * Honest last resort: with permission ON and Location ON, a device
+         * that produces ZERO valid fixes for this whole window gets the
+         * retry prompt — coordinates are never fabricated.
+         */
+        const val NO_FIX_HARD_CAP_MS = 15_000L
     }
 }

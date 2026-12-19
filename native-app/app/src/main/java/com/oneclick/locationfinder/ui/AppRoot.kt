@@ -417,22 +417,16 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     // ---- Global capture overlays ----
 
     when (val state = captureState) {
-        is CaptureUiState.LiveCapture -> {
-            // v3.3.9 Instant Live Map Capture: opens in <0.5 s (cascade seed +
-            // 500 ms Fused stream), auto-follows until the technician drags,
-            // 1-tap Confirm persists the draft and opens the PPPoE form.
-            val fallbackCamera = remember { viewModel.savedMapCamera() }
-            com.oneclick.locationfinder.feature.capture.LiveCaptureMapSheet(
+        is CaptureUiState.Locking -> {
+            // v3.3.10 Path B: compact, calm, NON-ANIMATED locking card while
+            // the foreground hot-lock engine tightens the pinpoint (max 5 s,
+            // best-available fallback — never a map fly-in, never a dead-end
+            // while a valid fix exists).
+            com.oneclick.locationfinder.feature.capture.PinpointLockingCard(
                 strings = strings,
-                liveFix = state.liveFix,
-                userPanned = state.userPanned,
-                fallbackLatitude = fallbackCamera?.first ?: 23.8103,
-                fallbackLongitude = fallbackCamera?.second ?: 90.4125,
-                onUserTouch = { viewModel.onLiveCaptureUserTouch() },
-                onRecenter = { viewModel.onLiveCaptureRecenter() },
-                onConfirm = { lat, lng -> viewModel.confirmLiveCapture(lat, lng) },
+                startAccuracyMeters = state.startAccuracyMeters,
+                currentAccuracyMeters = state.currentAccuracyMeters,
                 onCancel = { viewModel.cancelCapture() },
-                onError = { key -> viewModel.notifyMessage(key) },
             )
         }
 
@@ -517,10 +511,12 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         }
 
         is CaptureUiState.Failed -> {
-            // v3.3.9: with permission granted and Location ON the live sheet
-            // never dead-ends — this prompt exists ONLY for a denied
-            // permission or Location switched OFF (NO_FIX is retained enum
-            // compat and is no longer produced by the capture flow).
+            // v3.3.10: with permission granted and Location ON the direct
+            // capture never dead-ends while ANY valid fix exists (Path A is
+            // instant, Path B locks at the 5 s best-available cap). This
+            // prompt exists for a denied permission / Location OFF, plus the
+            // honest NO_FIX last resort when the device produced ZERO fixes
+            // for the whole bounded window (coordinates are never faked).
             val failedTitle = when (state.reason) {
                 CaptureFailure.PERMISSION_DENIED -> strings.permissionTitle
                 CaptureFailure.LOCATION_OFF -> strings.gpsOffTitle

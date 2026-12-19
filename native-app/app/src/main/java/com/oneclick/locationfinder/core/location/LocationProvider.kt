@@ -32,6 +32,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
@@ -41,12 +42,14 @@ import kotlin.coroutines.resume
  */
 private const val GPS_CAPTURE_INTERVAL_MS = 500L
 
-data class GnssSnapshot(
-    val satellitesUsed: Int? = null,
-    val satellitesVisible: Int? = null,
-    val lastGpsAccuracyMeters: Float? = null,
-    val warmedUp: Boolean = false,
-)
+/**
+ * v3.3.10 foreground hot-lock engine cadence: fused HIGH_ACCURACY at a 1 s
+ * interval with a 500 ms minimum update interval (the provider may deliver
+ * bursts up to 2 Hz while tightening) and hardware GPS_PROVIDER at 1 s.
+ */
+private const val HOT_LOCK_FUSED_INTERVAL_MS = 1_000L
+private const val HOT_LOCK_MIN_UPDATE_INTERVAL_MS = 500L
+private const val HOT_LOCK_GPS_INTERVAL_MS = 1_000L
 
 enum class WifiScanStatus {
     AVAILABLE,
@@ -111,40 +114,45 @@ interface LocationProvider {
      * in-memory fix (<= 60 s, any accuracy) -> fused `lastLocation` ->
      * fused current location (maxUpdateAge 30 s / duration 3 s) -> platform
      * last-known (GPS, then NETWORK). Returns null only when no source has
-     * any fix yet — the live capture sheet opens regardless and the stream
-     * below snaps it onto the user when the first fix lands.
+     * any fix yet — the v3.3.10 direct-capture tighten keeps running on the
+     * hot-lock stream when the first fix lands.
      */
     suspend fun getImmediateBestFix(): LocationFix?
 
     /**
-     * v3.3.9 live capture stream: fused HIGH_ACCURACY at 500 ms
-     * (GRANULARITY_FINE, never wait-for-accurate) with a platform
-     * LocationManager fallback when Play Services is unavailable. Every
-     * valid non-mock fix is delivered — no age/accuracy/satellite gates.
-     * Runs only while the LiveCaptureMapSheet is open; callers must stop it
-     * on confirm/cancel/pause.
+     * v3.3.10 foreground hot-lock buffer: every fix the hot-lock engine (and
+     * the bounded draft-refinement stream) accepts is offered here, so a
+     * Capture tap can read the converged pinpoint synchronously.
      */
-    fun observeCaptureLocationStream(onFix: (LocationFix) -> Unit)
-    fun stopCaptureLocationStream()
+    val pinpointBuffer: RollingPinpointBuffer
 
-    fun gnssSnapshot(): GnssSnapshot
+    /**
+     * v3.3.10 continuous FOREGROUND hot-lock engine: fused HIGH_ACCURACY
+     * (1 s interval, 500 ms min interval, FINE granularity, never
+     * wait-for-accurate) + hardware GPS_PROVIDER (1 s) + GnssStatus
+     * (`usedInFix` read directly). Every valid non-mock fix is offered to
+     * [pinpointBuffer] and the converged estimate (or null) is reported.
+     * Runs ONLY while the app is resumed on Home/Map; [stopHotLockEngine]
+     * is called the instant the app pauses, leaves Home/Map, or the
+     * ViewModel clears — zero background GPS, ever.
+     */
+    fun startHotLockEngine(onEstimate: (PinpointEstimate?) -> Unit)
+    fun stopHotLockEngine()
+
+    fun pinpointEstimate(nowElapsedRealtimeNanos: Long): PinpointEstimate? =
+        pinpointBuffer.estimate(nowElapsedRealtimeNanos)
+
+    fun isPinpointReady(nowElapsedRealtimeNanos: Long): Boolean =
+        pinpointBuffer.isPinpointReady(nowElapsedRealtimeNanos)
 
     /** Gentle low-power blue-dot listener for the Map tab only (no GnssStatus.Callback). */
     fun startMapDotListener()
     fun stopMapDotListener()
 
     /**
-     * v3.3.8: bounded 10 s high-accuracy warm burst on Home/Map resume
-     * (throttled by the ViewModel, no GnssStatus callback). Caches the first
-     * fresh fix as a [WarmFixCache] so a capture tap can skip the spinner.
-     */
-    fun startWarmBurst()
-    fun stopWarmBurst()
-    fun warmFixCache(): WarmFixCache?
-
-    /**
-     * v3.3.8: bounded 15 s live draft-refinement stream while the PPPoE form
-     * is open. No GnssStatus callback; callers apply acceptance/stop rules.
+     * v3.3.8/v3.3.10: bounded 12 s live draft-refinement stream while the
+     * PPPoE form is open. Fixes are also offered to [pinpointBuffer];
+     * callers apply acceptance/stop rules from the buffer estimate.
      */
     fun startLiveRefinement(onFix: (LocationFix) -> Unit)
     fun stopLiveRefinement()
@@ -191,30 +199,32 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
     private val gnssTelemetry = GnssTelemetryStore()
 
     @Volatile private var satellitesUsed: Int? = null
-    @Volatile private var satellitesVisible: Int? = null
     @Volatile private var prewarmLastFix: LocationFix? = null
 
     private var mapDotCallback: LocationCallback? = null
     @Volatile private var mapDotActive = false
 
-    // v3.3.8 lifecycle-bounded warm burst + live refinement + warm cache.
+    // v3.3.10 continuous FOREGROUND hot-lock engine + bounded refinement.
+    // The engine runs ONLY between ON_RESUME and ON_PAUSE on Home/Map; the
+    // AtomicBoolean makes start/stop idempotent so every teardown path
+    // (pause, tab switch, ViewModel clear) unregisters all radios at once.
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var warmBurstCallback: LocationCallback? = null
-    private var warmStopRunnable: Runnable? = null
-    @Volatile private var warmBurstActive = false
-    @Volatile private var lastWarmCache: WarmFixCache? = null
+    private val hotLockRunning = AtomicBoolean(false)
+    private var hotLockCallback: LocationCallback? = null
+    private var hotLockGpsListener: LocationListener? = null
+    private var hotLockGnssCallback: GnssStatus.Callback? = null
+    @Volatile private var hotLockOnEstimate: ((PinpointEstimate?) -> Unit)? = null
 
     private var refinementCallback: LocationCallback? = null
     private var refinementGpsListener: LocationListener? = null
     private var refinementStopRunnable: Runnable? = null
     @Volatile private var refinementActive = false
 
-    // v3.3.9: last usable live fix (cascade step 1 source) + capture stream.
+    // v3.3.9: last usable fix (immediate-fix cascade step 1 source).
     @Volatile private var lastLiveFix: LocationFix? = null
-    private var captureStreamCallback: LocationCallback? = null
-    private var captureStreamGpsListener: LocationListener? = null
-    @Volatile private var captureStreamActive = false
-    @Volatile private var captureStreamOnFix: ((LocationFix) -> Unit)? = null
+
+    /** v3.3.10 rolling pinpoint buffer fed by the hot-lock engine. */
+    override val pinpointBuffer = RollingPinpointBuffer()
 
     /** Remember every usable fix so the next capture cascade starts warm. */
     private fun rememberFix(fix: LocationFix) {
@@ -265,7 +275,6 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                 val telemetry = readGnssTelemetry(status)
                 gnssTelemetry.update(telemetry)
                 satellitesUsed = telemetry.usedInFix
-                satellitesVisible = telemetry.visible
                 onStatus()
             }
         }
@@ -284,26 +293,6 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             manager.unregisterGnssStatusCallback(callback)
         } catch (e: Exception) {
         }
-    }
-
-    override fun gnssSnapshot(): GnssSnapshot {
-        val last = prewarmLastFix
-        val used = satellitesUsed
-        val accuracy = last?.accuracyMeters
-        val fresh = last != null &&
-            BestFixSelector.ageMillis(last, SystemClock.elapsedRealtimeNanos()) <= 30_000L
-        val warmed = used != null &&
-            used >= PrecisionFixAverager.MIN_SATELLITES_USED &&
-            accuracy != null &&
-            accuracy.isFinite() &&
-            accuracy <= PrecisionFixAverager.CLEAN_ACCURACY_METERS &&
-            fresh
-        return GnssSnapshot(
-            satellitesUsed = used,
-            satellitesVisible = satellitesVisible,
-            lastGpsAccuracyMeters = accuracy,
-            warmedUp = warmed,
-        )
     }
 
     override fun startMapDotListener() {
@@ -359,77 +348,146 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
     }
 
     /**
-     * v3.3.8 warm burst: bounded 10 s HIGH_ACCURACY fused request (1 s
-     * interval, GRANULARITY_FINE, no wait-for-accurate, no GnssStatus).
-     * Auto-stops on the first fresh fix <= 8 m; the ViewModel enforces the
-     * 45 s throttle and cancels on pause / tab switch.
+     * v3.3.10 continuous FOREGROUND hot-lock engine. The ViewModel starts it
+     * ONLY on ON_RESUME while Home/Map is active with location permission and
+     * stops it the instant the app pauses, leaves Home/Map, or clears — so
+     * the GNSS chip and [RollingPinpointBuffer] are already locked onto
+     * pinpoint accuracy BEFORE the user taps Capture, and ZERO background
+     * GPS ever runs.
+     *
+     * Radios: fused `PRIORITY_HIGH_ACCURACY` (1 s interval, 500 ms min
+     * update interval, `GRANULARITY_FINE`, never wait-for-accurate) +
+     * hardware `LocationManager.GPS_PROVIDER` (1 s) + `GnssStatus.Callback`
+     * (`usedInFix` read directly). Every valid non-mock fix is offered to
+     * [pinpointBuffer]; the converged weighted estimate (or null while no
+     * fresh sample exists) is reported to [onEstimate]. Idempotent — safe to
+     * call repeatedly while already running.
      */
-    override fun startWarmBurst() {
-        if (warmBurstActive) return
-        val client = fusedClient ?: return
-        val callback = object : LocationCallback() {
-            override fun onLocationResult(result: LocationResult) {
-                if (!warmBurstActive) return
-                val now = SystemClock.elapsedRealtimeNanos()
-                for (location in result.locations) {
-                    val fix = location.toFix(
-                        sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
-                        observedElapsedRealtimeNanos = now,
-                        associateTelemetry = false,
-                    ) ?: continue
-                    val cache = WarmBurstPolicy.cacheIfFresh(fix, now) ?: continue
-                    val existing = lastWarmCache
-                    val existingFresh = existing != null &&
-                        WarmBurstPolicy.canInstantCapture(existing, now)
-                    val existingAcc = existing?.fix?.accuracyMeters
-                    val newAcc = fix.accuracyMeters ?: Float.POSITIVE_INFINITY
-                    if (!existingFresh || existingAcc == null || newAcc <= existingAcc) {
-                        lastWarmCache = cache
-                    }
-                    rememberFix(fix)
-                    if (WarmBurstPolicy.isEarlyStopFix(fix, now)) {
-                        stopWarmBurst()
-                        return
+    override fun startHotLockEngine(onEstimate: (PinpointEstimate?) -> Unit) {
+        hotLockOnEstimate = onEstimate
+        if (!hotLockRunning.compareAndSet(false, true)) return
+        var anySourceStarted = false
+        val client = fusedClient
+        if (client != null) {
+            val callback = object : LocationCallback() {
+                override fun onLocationResult(result: LocationResult) {
+                    if (!hotLockRunning.get()) return
+                    val now = SystemClock.elapsedRealtimeNanos()
+                    for (location in result.locations) {
+                        val fix = location.toFix(
+                            sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
+                            observedElapsedRealtimeNanos = now,
+                            associateTelemetry = true,
+                        ) ?: continue
+                        offerHotLockFix(fix)
                     }
                 }
             }
+            val request = LocationRequest.Builder(
+                Priority.PRIORITY_HIGH_ACCURACY,
+                HOT_LOCK_FUSED_INTERVAL_MS,
+            ).setMinUpdateIntervalMillis(HOT_LOCK_MIN_UPDATE_INTERVAL_MS)
+                .setGranularity(Granularity.GRANULARITY_FINE)
+                .setWaitForAccurateLocation(false)
+                .build()
+            hotLockCallback = callback
+            try {
+                client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                anySourceStarted = true
+            } catch (e: Exception) {
+                hotLockCallback = null
+            }
         }
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            WarmBurstPolicy.UPDATE_INTERVAL_MS,
-        ).setMinUpdateIntervalMillis(WarmBurstPolicy.UPDATE_INTERVAL_MS)
-            .setGranularity(Granularity.GRANULARITY_FINE)
-            .setWaitForAccurateLocation(false)
-            .setDurationMillis(WarmBurstPolicy.BURST_DURATION_MS)
-            .build()
-        warmBurstActive = true
-        warmBurstCallback = callback
-        val stop = Runnable { stopWarmBurst() }
-        warmStopRunnable = stop
-        mainHandler.postDelayed(stop, WarmBurstPolicy.BURST_DURATION_MS)
-        try {
-            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-                .addOnFailureListener { stopWarmBurst() }
-        } catch (e: Exception) {
-            stopWarmBurst()
+        val manager = locationManager
+        if (manager != null) {
+            val gpsListener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (!hotLockRunning.get()) return
+                    val now = SystemClock.elapsedRealtimeNanos()
+                    val fix = location.toFix(
+                        sourceOverride = PrecisionFixAverager.SOURCE_GPS,
+                        observedElapsedRealtimeNanos = now,
+                        associateTelemetry = true,
+                    ) ?: return
+                    offerHotLockFix(fix)
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+            try {
+                manager.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER,
+                    HOT_LOCK_GPS_INTERVAL_MS,
+                    0f,
+                    gpsListener,
+                    Looper.getMainLooper(),
+                )
+                hotLockGpsListener = gpsListener
+                anySourceStarted = true
+            } catch (e: Exception) {
+            }
+            // Direct GnssStatus telemetry: usedInFix feeds the buffer's
+            // honest satellite count (and the C/N0 weighting via
+            // gnssTelemetry association on every fix above).
+            val gnssCallback = newGnssCallback {
+                pinpointBuffer.updateSatellitesUsed(satellitesUsed)
+            }
+            if (registerGnss(manager, gnssCallback)) {
+                hotLockGnssCallback = gnssCallback
+                anySourceStarted = true
+            }
+        }
+        if (!anySourceStarted) {
+            // No radio could start (no Play Services AND no LocationManager):
+            // stay cleanly inactive instead of pretending to run.
+            hotLockRunning.set(false)
+            hotLockOnEstimate = null
         }
     }
 
-    override fun stopWarmBurst() {
-        warmBurstActive = false
-        warmStopRunnable?.let { mainHandler.removeCallbacks(it) }
-        warmStopRunnable = null
-        val callback = warmBurstCallback
-        warmBurstCallback = null
-        if (callback != null) {
+    private fun offerHotLockFix(fix: LocationFix) {
+        if (!LiveCapturePolicy.isUsableLiveFix(fix)) return
+        rememberFix(fix)
+        val estimate = pinpointBuffer.offer(
+            fix,
+            satellitesUsed,
+            SystemClock.elapsedRealtimeNanos(),
+        )
+        hotLockOnEstimate?.invoke(estimate)
+    }
+
+    /**
+     * Idempotent full teardown: unregisters the fused callback, the hardware
+     * GPS listener and the GnssStatus callback together. Called the instant
+     * the app is backgrounded/minimized/closed or leaves Home/Map — after it
+     * returns, ZERO GPS/GNSS listeners of this engine remain registered.
+     */
+    override fun stopHotLockEngine() {
+        hotLockRunning.set(false)
+        hotLockOnEstimate = null
+        hotLockCallback?.let { callback ->
             try {
                 fusedClient?.removeLocationUpdates(callback)
             } catch (e: Exception) {
             }
         }
+        hotLockCallback = null
+        hotLockGpsListener?.let { listener ->
+            try {
+                locationManager?.removeUpdates(listener)
+            } catch (e: Exception) {
+            }
+        }
+        hotLockGpsListener = null
+        hotLockGnssCallback?.let { callback ->
+            val manager = locationManager
+            if (manager != null) unregisterGnss(manager, callback)
+        }
+        hotLockGnssCallback = null
     }
-
-    override fun warmFixCache(): WarmFixCache? = lastWarmCache
 
     /**
      * v3.3.9 initial-fix cascade (see [ImmediateFixCascade]): memory ->
@@ -501,126 +559,13 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
     }
 
     /**
-     * v3.3.9 live capture stream: fused HIGH_ACCURACY every 500 ms, fine
-     * granularity, never waits for an accurate location. Every valid
-     * non-mock fix is delivered immediately (no 4 s age filter, no accuracy
-     * ceiling, no satellite gate). Without Play Services the platform
-     * LocationManager (GPS, then NETWORK) streams instead.
-     */
-    override fun observeCaptureLocationStream(onFix: (LocationFix) -> Unit) {
-        stopCaptureLocationStream()
-        captureStreamOnFix = onFix
-        captureStreamActive = true
-        val client = fusedClient
-        if (client == null) {
-            startCapturePlatformFallback()
-            return
-        }
-        val callback = object : LocationCallback() {
-            override fun onLocationResult(result: LocationResult) {
-                if (!captureStreamActive) return
-                for (location in result.locations) {
-                    val fix = location.toFix(
-                        sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
-                    ) ?: continue
-                    if (!LiveCapturePolicy.isUsableLiveFix(fix)) continue
-                    rememberFix(fix)
-                    captureStreamOnFix?.invoke(fix)
-                }
-            }
-        }
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            LiveCapturePolicy.STREAM_INTERVAL_MS,
-        ).setMinUpdateIntervalMillis(LiveCapturePolicy.STREAM_INTERVAL_MS)
-            .setGranularity(Granularity.GRANULARITY_FINE)
-            .setWaitForAccurateLocation(false)
-            .build()
-        captureStreamCallback = callback
-        try {
-            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-                .addOnFailureListener {
-                    if (captureStreamActive && captureStreamCallback === callback) {
-                        startCapturePlatformFallback()
-                    }
-                }
-        } catch (e: Exception) {
-            startCapturePlatformFallback()
-        }
-    }
-
-    private fun startCapturePlatformFallback() {
-        if (!captureStreamActive || captureStreamGpsListener != null) return
-        val manager = locationManager ?: return
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                if (!captureStreamActive) return
-                val fix = location.toFix() ?: return
-                if (!LiveCapturePolicy.isUsableLiveFix(fix)) return
-                rememberFix(fix)
-                captureStreamOnFix?.invoke(fix)
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
-        }
-        captureStreamGpsListener = listener
-        val provider = try {
-            if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                LocationManager.GPS_PROVIDER
-            } else {
-                LocationManager.NETWORK_PROVIDER
-            }
-        } catch (e: Exception) {
-            LocationManager.GPS_PROVIDER
-        }
-        try {
-            manager.requestLocationUpdates(
-                provider,
-                LiveCapturePolicy.STREAM_INTERVAL_MS,
-                0f,
-                listener,
-                Looper.getMainLooper(),
-            )
-        } catch (e: Exception) {
-            try {
-                manager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    LiveCapturePolicy.STREAM_INTERVAL_MS,
-                    0f,
-                    listener,
-                    Looper.getMainLooper(),
-                )
-            } catch (ignored: Exception) {
-            }
-        }
-    }
-
-    override fun stopCaptureLocationStream() {
-        captureStreamActive = false
-        captureStreamOnFix = null
-        captureStreamCallback?.let { callback ->
-            try {
-                fusedClient?.removeLocationUpdates(callback)
-            } catch (e: Exception) {
-            }
-        }
-        captureStreamCallback = null
-        captureStreamGpsListener?.let { listener ->
-            try {
-                locationManager?.removeUpdates(listener)
-            } catch (e: Exception) {
-            }
-        }
-        captureStreamGpsListener = null
-    }
-
-    /**
-     * v3.3.8 live draft refinement: bounded 15 s background stream (fused
-     * HIGH_ACCURACY 1 s + hardware GPS 500 ms; no GnssStatus callback). The
-     * ViewModel applies acceptance and stop rules and may stop earlier.
+     * v3.3.8/v3.3.10 live draft refinement: bounded 12 s background stream
+     * (fused HIGH_ACCURACY 1 s + hardware GPS 500 ms; no GnssStatus callback),
+     * used ONLY when the foreground hot-lock engine is not running (e.g. a
+     * pending draft re-opened from the Saved/Export tabs). Every usable fix
+     * is also offered to [pinpointBuffer] so the ViewModel's refinement loop
+     * can read the converged estimate through one single source. The ViewModel
+     * applies acceptance and stop rules and may stop earlier.
      */
     override fun startLiveRefinement(onFix: (LocationFix) -> Unit) {
         stopLiveRefinement()
@@ -636,9 +581,11 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                     val fix = location.toFix(
                         sourceOverride = PrecisionFixAverager.SOURCE_GPS,
                         observedElapsedRealtimeNanos = now,
-                        associateTelemetry = false,
+                        associateTelemetry = true,
                     ) ?: return
-                    if (LiveCapturePolicy.isUsableLiveFix(fix)) onFix(fix)
+                    if (!LiveCapturePolicy.isUsableLiveFix(fix)) return
+                    pinpointBuffer.offer(fix, satellitesUsed, now)
+                    onFix(fix)
                 }
 
                 @Deprecated("Deprecated in Java")
@@ -667,9 +614,11 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                         val fix = location.toFix(
                             sourceOverride = PrecisionFixAverager.SOURCE_FUSED,
                             observedElapsedRealtimeNanos = now,
-                            associateTelemetry = false,
+                            associateTelemetry = true,
                         ) ?: continue
-                        if (LiveCapturePolicy.isUsableLiveFix(fix)) onFix(fix)
+                        if (!LiveCapturePolicy.isUsableLiveFix(fix)) continue
+                        pinpointBuffer.offer(fix, satellitesUsed, now)
+                        onFix(fix)
                     }
                 }
             }

@@ -40,6 +40,22 @@ class OsmdroidTileSourcesTest {
     }
 
     @Test
+    fun `esri world imagery clarity is the v3_3_10 satellite base with z y x axis order`() {
+        val spec = OsmdroidTileSources.ESRI_IMAGERY_CLARITY
+        assertEquals(
+            "https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/17/98765/12345",
+            OsmdroidTileSources.tileUrl(spec, zoom = 17, x = 12345, y = 98765),
+        )
+        // Exact official endpoint shape: clarity.maptiles.arcgis.com,
+        // World_Imagery MapServer, {z}/{y}/{x}, png, minZoom 0, maxZoom 18.
+        assertTrue(spec.urlTemplate.startsWith("https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/"))
+        assertTrue(spec.urlTemplate.endsWith("/{z}/{y}/{x}"))
+        assertEquals(0, spec.minZoom)
+        assertEquals(18, spec.maxZoom)
+        assertEquals("png", spec.imageExtension)
+    }
+
+    @Test
     fun `esri boundaries and places uses z y x axis order`() {
         val url = OsmdroidTileSources.tileUrl(OsmdroidTileSources.ESRI_BOUNDARIES_PLACES, zoom = 8, x = 77, y = 88)
         assertEquals(
@@ -62,6 +78,7 @@ class OsmdroidTileSourcesTest {
         assertEquals(19, OsmdroidTileSources.OSM_STREET.maxZoom)
         assertEquals(16, OsmdroidTileSources.ESRI_STREET.maxZoom)
         assertEquals(18, OsmdroidTileSources.ESRI_IMAGERY.maxZoom)
+        assertEquals(18, OsmdroidTileSources.ESRI_IMAGERY_CLARITY.maxZoom)
         assertEquals(16, OsmdroidTileSources.ESRI_BOUNDARIES_PLACES.maxZoom)
         assertEquals(15, OsmdroidTileSources.ESRI_DARK_GRAY_BASE.maxZoom)
     }
@@ -72,6 +89,7 @@ class OsmdroidTileSourcesTest {
             OsmdroidTileSources.OSM_STREET,
             OsmdroidTileSources.ESRI_STREET,
             OsmdroidTileSources.ESRI_IMAGERY,
+            OsmdroidTileSources.ESRI_IMAGERY_CLARITY,
             OsmdroidTileSources.ESRI_BOUNDARIES_PLACES,
             OsmdroidTileSources.ESRI_DARK_GRAY_BASE,
         ).forEach { assertTrue(it.name, it.minZoom == 0) }
@@ -90,11 +108,18 @@ class OsmdroidTileSourcesTest {
     }
 
     @Test
-    fun `satellite mode resolves imagery base with label overlay`() {
+    fun `satellite mode resolves the sharper clarity base with the label overlay`() {
         val sources = OsmdroidTileSources.sourcesForMode(MapLayerMode.SATELLITE)
         assertEquals(2, sources.size)
-        assertEquals(OsmdroidTileSources.ESRI_IMAGERY, sources.first())
+        // v3.3.10: Esri World Imagery Clarity is the base...
+        assertEquals(OsmdroidTileSources.ESRI_IMAGERY_CLARITY, sources.first())
+        // ...with Boundaries-and-Places (maxZoom 16) as the label overlay.
         assertEquals(OsmdroidTileSources.ESRI_BOUNDARIES_PLACES, sources.last())
+        // Classic World Imagery remains defined as the documented fallback.
+        assertEquals(18, OsmdroidTileSources.ESRI_IMAGERY.maxZoom)
+        assertTrue(
+            OsmdroidTileSources.ESRI_IMAGERY.urlTemplate.contains("World_Imagery/MapServer/tile/{z}/{y}/{x}"),
+        )
     }
 
     @Test

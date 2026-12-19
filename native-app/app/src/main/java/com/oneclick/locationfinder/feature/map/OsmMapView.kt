@@ -35,8 +35,6 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.infowindow.InfoWindow
 
-private const val MAP_CAMERA_DURATION_MS = 700
-
 /** Zoom levels added when a cluster badge is tapped (re-clusters below the split threshold or above it). */
 private const val CLUSTER_EXPAND_ZOOM_STEP = 2.0
 
@@ -53,21 +51,39 @@ internal sealed interface MapCameraTarget {
     data class Bounds(val coordinates: List<MapCoordinate>) : MapCameraTarget
 }
 
+/**
+ * One camera move request. v3.3.10: every camera move is a CRISP INSTANT
+ * snap — the multi-frame `animateTo` fly-in (blurry raster blocks flying
+ * across the screen on low-end devices) is gone for good; the `animate`
+ * flag was removed with it.
+ */
 internal data class MapCameraCommand(
     val target: MapCameraTarget,
-    val animate: Boolean = false,
     val requestId: Long = System.nanoTime(),
 )
 
 /**
- * Applies the tile source for [layerMode] and clamps the view zoom range so
- * pinching past the source's native max zoom scales the closest available
- * tiles (osmdroid over-zoom) instead of blanking out.
- *
- * v3.3.6: the over-zoom ceiling is exactly [MapZoomPolicy.ZOOM_OVERSCAN]
- * (1.0) level past the native max — e.g. Esri Satellite z18 -> 19.0, OSM
- * z19 -> 20.0, Esri Street z16 -> 17.0. The old +2.0 ceiling turned
- * satellite imagery into blurry Lego-block pixels.
+ * Crisp instant camera snap: zoom first (so the new centre is never clamped
+ * by the old, lower ceiling), then centre, then one repaint. Zero animation.
+ */
+private fun applyInstantCameraSnap(
+    ctrl: org.osmdroid.api.IMapController,
+    mapView: MapView,
+    latitude: Double,
+    longitude: Double,
+    zoom: Double,
+) {
+    ctrl.setZoom(zoom.coerceIn(mapView.minZoomLevel.toDouble(), mapView.maxZoomLevel.toDouble()))
+    ctrl.setCenter(GeoPoint(latitude, longitude))
+    mapView.invalidate()
+}
+
+/**
+ * Applies the tile source for [layerMode] and clamps the view zoom range
+ * STRICTLY to the source's native sharp zoom — v3.3.10: Esri Satellite /
+ * Clarity z18 -> 18.0, OSM Street z19 -> 19.0, Esri Street z16 -> 16.0,
+ * Dark z15 -> 15.0. The old +1 over-zoom level still stretched raster
+ * tiles into soft blocks, so satellite over-zoom is gone entirely.
  *
  * Only ever invoked on construction and on layer-mode changes — never
  * from AndroidView.update, so unrelated recompositions can never rebuild
@@ -344,16 +360,16 @@ internal fun OsmdroidMapView(
                         setInfoWindow(null as InfoWindow?)
                     }
                     marker.setOnMarkerClickListener { _, _ ->
-                        // v3.3.7 audit L-7: ONE smooth camera call — compute
-                        // the target zoom from the live double zoom and pass
-                        // it to animateTo directly, instead of the old
-                        // animateTo followed by an abrupt setZoom jump.
-                        val targetZoom = (mv.zoomLevelDouble + CLUSTER_EXPAND_ZOOM_STEP)
-                            .coerceIn(mv.minZoomLevel, mv.maxZoomLevel)
-                        ctrl.animateTo(
-                            GeoPoint(item.latitude, item.longitude),
-                            targetZoom,
-                            MAP_CAMERA_DURATION_MS.toLong(),
+                        // v3.3.10: crisp instant snap onto the cluster — the
+                        // old animateTo fly-in flew blurry raster blocks
+                        // across the screen on low-end devices.
+                        val targetZoom = mv.zoomLevelDouble + CLUSTER_EXPAND_ZOOM_STEP
+                        applyInstantCameraSnap(
+                            ctrl = ctrl,
+                            mapView = mv,
+                            latitude = item.latitude,
+                            longitude = item.longitude,
+                            zoom = targetZoom,
                         )
                         true
                     }
@@ -391,21 +407,32 @@ internal fun OsmdroidMapView(
         val command = cameraCommand ?: return@LaunchedEffect
         if (command == appliedCameraCommand) return@LaunchedEffect
         when (val target = command.target) {
+            // v3.3.10: every camera command is a crisp instant snap
+            // (setZoom -> setCenter -> invalidate). No animateTo, no flying
+            // raster blocks, no blurry multi-frame transitions.
             is MapCameraTarget.Position -> {
-                val targetPoint = GeoPoint(target.coordinate.latitude, target.coordinate.longitude)
-                if (command.animate) {
-                    ctrl.animateTo(targetPoint, null, MAP_CAMERA_DURATION_MS.toLong())
-                } else {
-                    ctrl.setCenter(targetPoint)
-                }
-                ctrl.setZoom(target.zoom.toDouble().coerceIn(MapZoomPolicy.MIN_ZOOM, MapZoomPolicy.MAX_ZOOM_CEILING))
+                applyInstantCameraSnap(
+                    ctrl = ctrl,
+                    mapView = mapViewRef,
+                    latitude = target.coordinate.latitude,
+                    longitude = target.coordinate.longitude,
+                    zoom = target.zoom.toDouble().coerceIn(
+                        MapZoomPolicy.MIN_ZOOM,
+                        MapZoomPolicy.MAX_ZOOM_CEILING,
+                    ),
+                )
             }
             is MapCameraTarget.Bounds -> {
                 if (target.coordinates.isEmpty()) return@LaunchedEffect
                 val centerLat = target.coordinates.map { it.latitude }.average()
                 val centerLng = target.coordinates.map { it.longitude }.average()
-                ctrl.setCenter(GeoPoint(centerLat, centerLng))
-                ctrl.setZoom(BOUNDS_FIT_ZOOM)
+                applyInstantCameraSnap(
+                    ctrl = ctrl,
+                    mapView = mapViewRef,
+                    latitude = centerLat,
+                    longitude = centerLng,
+                    zoom = BOUNDS_FIT_ZOOM,
+                )
             }
         }
         appliedCameraCommand = command

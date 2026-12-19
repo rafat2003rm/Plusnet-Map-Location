@@ -297,11 +297,16 @@ class PrecisionFixAveragerTest {
     // ---- v3.3.3 regression fixes: cold-start timeout, coarse gate, escape ----
 
     @Test
-    fun `v3_3_9 live stream interval is five hundred milliseconds with no spinner cap`() {
-        // v3.3.9 replaces the 12 s spinner timeout (and its failure dead-end)
-        // with an instant live map fed by a 500 ms Fused stream; the sheet
-        // stays open until Confirm/Cancel/ON_PAUSE instead of timing out.
-        assertEquals(500L, LiveCapturePolicy.STREAM_INTERVAL_MS)
+    fun `v3_3_10 direct capture tightens for at most five seconds with no dead-end`() {
+        // v3.3.9 replaced the 12 s spinner timeout with an instant live map;
+        // v3.3.10 replaces that map with the continuous foreground hot-lock
+        // engine: capture Path B tightens for at most 5 s
+        // (DirectCapturePolicy.MAX_TIGHTEN_MS) against the rolling buffer and
+        // never times out into a "no fix" dead-end while a valid fix exists.
+        assertEquals(5_000L, DirectCapturePolicy.MAX_TIGHTEN_MS)
+        assertEquals(8.5f, DirectCapturePolicy.PINPOINT_MAX_ACCURACY_METERS, 0.0f)
+        assertEquals(6_000L, DirectCapturePolicy.PINPOINT_MAX_AGE_MS)
+        assertEquals(5.0, DirectCapturePolicy.CONVERGED_PAIR_MAX_METERS, 0.0)
     }
 
     @Test

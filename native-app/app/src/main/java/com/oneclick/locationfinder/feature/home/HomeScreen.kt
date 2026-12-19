@@ -89,6 +89,10 @@ fun HomeScreen(
     val hasPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
     val locationOn by viewModel.isLocationEnabled.collectAsStateWithLifecycle()
     val currentFix by viewModel.currentFix.collectAsStateWithLifecycle()
+    // v3.3.10 foreground hot-lock status for the honest Home GPS pill:
+    // "Warming GPS… ±14.2 m (4 sats)" → "✓ Pinpoint Ready · ±4.6 m (11 sats)".
+    val pinpoint by viewModel.pinpoint.collectAsStateWithLifecycle()
+    val hotLockRunning by viewModel.hotLockRunning.collectAsStateWithLifecycle()
 
     // Home customer search: queries the local Room database via searchFlow
     // (partial, case-insensitive LIKE on name/notes/category/address/coords).
@@ -131,7 +135,7 @@ fun HomeScreen(
         }
     }
 
-    val isLocating = captureState is CaptureUiState.LiveCapture
+    val isLocating = captureState is CaptureUiState.Locking
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -168,6 +172,10 @@ fun HomeScreen(
                 isLocating = isLocating,
                 hasPermission = hasPermission,
                 locationOn = locationOn,
+                hotLockRunning = hotLockRunning,
+                pinpointAccuracyMeters = pinpoint?.accuracyMeters,
+                pinpointSatellitesUsed = pinpoint?.satellitesUsed,
+                pinpointReady = pinpoint?.ready == true,
                 totalCount = totalCount,
                 todayCount = todayCount,
                 pendingCount = drafts.size,

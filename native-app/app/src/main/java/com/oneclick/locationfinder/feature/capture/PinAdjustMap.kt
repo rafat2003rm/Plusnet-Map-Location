@@ -64,7 +64,12 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.tileprovider.tilesource.ITileSource
 
-private const val PIN_ADJUST_ZOOM = 17f
+/**
+ * v3.3.10: the picker opens with a crisp INSTANT snap (setCenter + zoomTo,
+ * never an animated fly-in) at the shared sharp default detail zoom — every
+ * roof tile renders razor-sharp immediately instead of the over-zoomed 18.5.
+ */
+private val PIN_ADJUST_ZOOM = MapZoomPolicy.DEFAULT_DETAIL_ZOOM
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -370,9 +375,9 @@ private fun OsmdroidPinAdjustCanvas(
             setTileSource(tileSourceFor(spec))
             isTilesScaledToDpi = true
             setMinZoomLevel(MapZoomPolicy.MIN_ZOOM)
-            // v3.3.6: sharp over-zoom only — native max + 1 level per source
-            // (Esri Street z16 -> 17, Imagery z18 -> 19), never the old flat
-            // 21.0 that scaled z16 tiles into blurry blocks.
+            // v3.3.10: STRICT native sharp zoom per source (Esri Street
+            // z16 -> 16, Imagery/Clarity z18 -> 18) — no over-zoom level at
+            // all, so satellite tiles are never stretched into blurry blocks.
             setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
             setMultiTouchControls(true)
             // v3.3.5: hide osmdroid's own white -/+ buttons so they never
@@ -425,7 +430,7 @@ private fun OsmdroidPinAdjustCanvas(
     LaunchedEffect(mapViewRef, layerMode) {
         val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
         mapViewRef.setTileSource(tileSourceFor(spec))
-        // Keep the sharp over-zoom ceiling in sync with the new source.
+        // Keep the strict native zoom ceiling in sync with the new source.
         mapViewRef.setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
     }
 

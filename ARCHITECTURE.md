@@ -363,38 +363,54 @@ never reused or moved, hence 11 = v3.2.7. Features identical across
   **Plusweb Location** (Plusweb Solution Ltd., Founder Rafat); package,
   DB, repo, release-asset filename and backup id are unchanged contracts.
 
-## Capture workflow (critical path)
+## Capture workflow (critical path, v3.3.10)
 
 ```
+(ON_RESUME on Home/Map + permission)
+  ──► Foreground Hot-Lock Engine runs CONTINUOUSLY (owner-approved):
+       fused HIGH_ACCURACY 1 s/500 ms FINE + hardware GPS_PROVIDER 1 s +
+       GnssStatus(usedInFix) → RollingPinpointBuffer (fresh ≤8 s, max 6,
+       >15 m spike rejection, C/N0 + inverse-variance weighted pinpoint).
+       Home pill: "Warming GPS… ±14.2 m (4 sats)" → green
+       "✓ Pinpoint Ready · ±4.6 m (11 sats)" (fresh ≤6 s, ≤8.5 m).
+       ON_PAUSE / route switch off Home/Map / onCleared ⇒ idempotent
+       stopHotLockEngine(): fused + GPS + GNSS unregistered together —
+       ZERO background GPS, ever, no WorkManager location polling.
+
 Tap CAPTURE ──► permission/location gates (failure prompts ONLY for denied
                   permission / Location OFF, each with a settings action;
                   Play-Services-safe settings check never blocks)
-  ──► Instant Live Map Capture sheet (<0.5 s, Satellite Hybrid, zoom 18.5)
-       ├─ seed: ImmediateFixCascade (memory ≤60 s any accuracy → fused
-       │   lastLocation → fused current 30 s/3 s → platform GPS→NETWORK)
-       ├─ live: 500 ms Fused stream, every valid non-mock fix (NO 4 s age,
-       │   ≤12 m, ≤25 m or satellite gates — no "No GPS fix" dead-end)
-       ├─ auto-follow while userPanned=false; drag ⇒ centre freezes (manual)
-       └─ Confirm Location (1 tap; stream stops instantly)
+  ──► Path A (instant hot-lock, <0.2 s): buffer holds a fresh pinpoint
+       (≤6 s, ≤8.5 m) ⇒ persist weighted coordinate DIRECTLY — zero
+       spinner, zero map fly-in (LiveCaptureMapSheet is deleted)
+  ──► Path B (bounded tighten, max 5 s): calm NON-ANIMATED locking card
+       ("Locking pinpoint location… ±13 m → ±6.2 m") on the same stream;
+       locks on ≤8.5 m pinpoint OR two converged fixes (≤5 m spread);
+       at 5 s persists the BEST available fix (buffer estimate, else the
+       ≤60 s immediate-fix cascade) — never a dead-end while a fix exists;
+       a device with ZERO fixes waits calmly to the 15 s hard cap, then
+       the honest retry prompt (coordinates are never fabricated)
   ──► Repository.createDraft  ★ Room INSERT happens HERE ★
-      (gpsSource=fused_gps + live accuracy, or manual_pin + null accuracy)
-  ──► AwaitingName sheet + bounded 15 s live draft refinement while typing
-      (only for auto-follow confirms with accuracy >8 m; accept only
-       newAccuracy < current − 0.5 m; Room UPDATE ... WHERE isDraft = 1;
-       header pill: Refining GPS… start → current, then ✓ Precision locked ·
-       current at ≤6 m or 15 s cap; stops on Save/close, manual pin adjust,
-       ON_PAUSE, ≤5.5 m; never touches manual_pin drafts)
+       (gpsSource=fused_gps + honest refined accuracy; PinAdjustMap moves
+        stay pin_adjusted / legacy manual_pin)
+  ──► PPPoE Naming & Review Sheet + SILENT tightening from the hot-lock
+       buffer while open (accuracy missing or >6 m; bounded 12 s; accept
+        only newAccuracy < current − 0.5 m; Room UPDATE ... WHERE isDraft = 1;
+        header pill: Refining GPS… start → current, then ✓ Precision locked ·
+        current at ≤6 m or 12 s cap; stops on Save/close, manual pin adjust,
+        ON_PAUSE, ≤5.5 m; never touches manual_pin/pin_adjusted drafts)
+       + prominent accuracy summary + "Review / Adjust Pin on Map" button
+       (map opens ONLY for verify/adjust — crisp instant camera, zoom 17.2)
   ──► completeDraft (PPPoE / Customer ID required; coords unchanged)
 ```
 
-Location is requested on explicit Capture taps (the live sheet) and the
-bounded v3.3.8 foreground warm burst (Home/Map `ON_RESUME` → `ON_PAUSE`, one
-≤10 s `PRIORITY_HIGH_ACCURACY` request per 45 s, auto-stop at the first fresh
-fix ≤8 m, cancelled on pause or switching to Saved/Export). There is no
-background tracking and no foreground service; every capture radio stops on
-Confirm/Cancel/`ON_PAUSE`. Unified accuracy tiers are ≤8 m High precision,
-8.1–15 m Fair accuracy, and >15 m Indoor drift (with the dynamic 1-tap
-Satellite Roof-Snap highlight, suppressed for manual pins).
+Location is requested on explicit Capture taps (Path B only — Path A reads
+the already-warm buffer synchronously) and by the foreground hot-lock engine
+(Home/Map `ON_RESUME` → `ON_PAUSE`). There is no background tracking and no
+foreground service; every radio stops on pause / tab switch / clear.
+Unified accuracy tiers are ≤8 m High precision, 8.1–15 m Fair accuracy, and
+>15 m Indoor drift (with the dynamic 1-tap Satellite Roof-Snap highlight,
+suppressed for manual pins).
 
 ## Automatic update architecture
 
@@ -679,6 +695,99 @@ untouched), no new dependency, finalized coordinates immutable.
 - **Tests:** `LiveCapturePolicyTest` pins indoor 18–35 m acceptance at any
   age, cascade priority/window/mock rules, auto-follow→pan-freeze→recenter,
   manual_pin vs fused_gps, and stale-arrival rejection.
+
+## v3.3.10 — foreground hot-lock pinpoint GPS, direct capture, crisp map (versionCode 25)
+
+Owner-approved responsiveness + precision pass. No schema change (Room v3
+untouched, zero migration, zero data loss), no new dependency, finalized
+coordinates remain immutable, PPPoE-first workflow and bilingual UI preserved.
+
+- **Foreground Hot-Lock GPS Engine (`LocationProvider.startHotLockEngine` /
+  `stopHotLockEngine`, `MainViewModel.syncHotLockEngine`):** while the app is
+  resumed on Home or Map with location permission, a CONTINUOUS foreground
+  engine keeps the GNSS chip locked onto pinpoint accuracy before Capture is
+  ever tapped: fused `PRIORITY_HIGH_ACCURACY` (1 s interval, 500 ms min
+  update interval, `GRANULARITY_FINE`, `setWaitForAccurateLocation(false)`) +
+  hardware `LocationManager.GPS_PROVIDER` (1 s) + `GnssStatus.Callback`
+  (`usedInFix` read directly, median C/N0 associated with every fix). The
+  v3.3.8 warm burst (`WarmBurstPolicy`/`WarmFixCache`), the v3.3.9 capture
+  stream (`observeCaptureLocationStream`) and the dead `GnssSnapshot` are
+  deleted. **Hard safety rule:** `ON_PAUSE`, switching to Saved/Export or
+  `onCleared()` calls the idempotent `stopHotLockEngine()`
+  (`AtomicBoolean`-guarded) which unregisters fused + GPS + GNSS together —
+  100% of GPS/GNSS listeners shut down immediately, ZERO background GPS ever,
+  no service, no WorkManager location polling.
+- **`RollingPinpointBuffer` (pure, `core/location/RollingPinpointBuffer.kt`,
+  JVM-tested):** rolling window of the latest fresh (age ≤ 8 s) valid non-mock
+  fixes (max 6 samples); spike outliers (> 15 m from the rolling 2-D median
+  once ≥ 3 samples exist) are rejected; the pinpoint coordinate is the C/N0 +
+  inverse-variance weighted average (`w = max(cn0, 15)² / max(accuracy, 1)²`,
+  neutral C/N0 when unknown) with an honest weighted-RMS accuracy clamped to
+  `[1.5 m, median σ]` plus the latest used-satellite count.
+  `isPinpointReady` = fresh (≤ 6 s) converged estimate at ≤ 8.5 m;
+  `hasConvergedPair` = two distinct fresh samples within ≤ 5 m. The Home
+  status pill stays honest while warming: `Warming GPS… ±14.2 m (4 sats)` →
+  green `✓ Pinpoint Ready · ±4.6 m (11 sats)` (satellite count omitted until
+  GNSS telemetry arrives).
+- **Direct 1-tap capture (`MainViewModel.startCapture`, `DirectCapturePolicy`,
+  `feature/capture/PinpointLockingCard.kt`):** the full-screen
+  `LiveCaptureMapSheet` fly-in and the `LiveCaptureState`/`LiveCaptureConfirmation`
+  reducer are DELETED. Capture tap → permission/Location-ON gates (the only
+  failure prompts, each with a settings action) + non-blocking
+  `SettingsClient.checkLocationSettings` → **Path A:** a fresh pinpoint in the
+  buffer (≤ 6 s, ≤ 8.5 m) is persisted synchronously (`gpsSource =
+  "fused_gps"`, weighted coordinate, honest refined accuracy) and the PPPoE
+  Naming & Review Sheet opens with ZERO spinner and ZERO map animation
+  (< 0.2 s). **Path B:** a compact, calm, NON-ANIMATED locking card
+  (`Locking pinpoint location… ±13 m → ±6.2 m`) rides the already-running
+  hot-lock stream (250 ms buffer polls, no extra radios) and locks the instant
+  accuracy ≤ 8.5 m or two fresh fixes converge ≤ 5 m; at the 5 s cap the BEST
+  available fix is persisted (buffer estimate, else the ≤60 s
+  `getImmediateBestFix()` cascade, 4 s bounded) — there is NO "No GPS fix
+  found" dead-end while any valid fix exists. A device that produced ZERO
+  fixes keeps the calm card until the 15 s hard cap, then shows the honest
+  retry prompt (coordinates are never fabricated, never (0,0)).
+- **Silent tightening inside the open Review Sheet (`DraftRefinementPolicy`,
+  `MainViewModel.startDraftRefinement`):** while the freshly captured draft
+  sheet is open and `draftPinManuallyAdjusted == false`, accuracy missing or
+  > 6.0 m keeps tightening silently from the active hot-lock buffer for up to
+  12 s (was 15 s), persisting via `refineDraftCoordinates`
+  (`WHERE isDraft = 1`) whenever `newAccuracy < currentAccuracy − 0.5 m`, and
+  stopping immediately on Save / Close / Adjust Pin / `ON_PAUSE` / ≤ 5.5 m /
+  the 12 s cap. `manual_pin`/`pin_adjusted` drafts are never touched. The
+  sheet shows the prominent accuracy tier + refinement pills and the
+  always-available **Review / Adjust Pin on Map** button (label updated in
+  both languages) so the technician opens the map only to verify or fine-tune
+  roof placement. Drafts re-opened from Saved/Export (engine not running)
+  still get the bounded 12 s refinement stream, whose fixes are offered to
+  the same buffer.
+- **Crisp zero-animation map + Esri Clarity satellite
+  (`OsmdroidTileSources`, `MapZoomPolicy`, `OsmMapView`, `MapScreen`,
+  `PinAdjustMap`):** every multi-frame `animateTo` fly-in (recenter FAB,
+  search-result select, Show-on-map, cluster tap, Pin-Adjust open) is
+  replaced with crisp instant camera snaps — `setZoom(target)` →
+  `setCenter(GeoPoint)` → `invalidate()` (`applyInstantCameraSnap`); the
+  `MapCameraCommand.animate` flag is gone. Satellite Hybrid base upgrades to
+  Esri's official free **World Imagery Clarity**
+  (`https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+  minZoom 0 / maxZoom 18, `{z}/{y}/{x}`), keeping
+  `Reference/World_Boundaries_and_Places` (maxZoom 16) as the label overlay
+  and classic World Imagery as the documented fallback.
+  `MapZoomPolicy.viewMaxZoomFor` now clamps STRICTLY to native sharp zoom
+  (Satellite/Clarity 18.0, Esri Street 16.0, Dark 15.0, OSM Street 19.0 —
+  `ZOOM_OVERSCAN` deleted; the +1 level still stretched raster into soft
+  blocks), and recenter / Show-on-map / Pin-Adjust default to the crisp
+  `DEFAULT_DETAIL_ZOOM = 17.2` (was 18.5). `PinAdjustMap` keeps its v3.3.7
+  H-3 pre-layout geometry guard (`isLayoutOccurred && width > 0 && height > 0`).
+- **Tests:** new `RollingPinpointBufferTest` (rolling C/N0 + inverse-variance
+  weighting, spike rejection, 8 s window / 6-sample cap, `isPinpointReady`
+  boundaries ≤ 8.5 m & ≤ 6 s, converged-pair rule, empty/stale/mock handling,
+  full `DirectCapturePolicy` matrix incl. the 5 s best-available fallback
+  without any "no fix" outcome); `MapZoomPolicyTest`/`OsmdroidTileSourcesTest`
+  pin the Clarity `{z}/{y}/{x}` URL + strict native ceilings + 17.2 default;
+  `LocationCapturePolicyTest`/`LiveCapturePolicyTest`/`MapCameraCommandTest`
+  updated for the 12 s cap, the > 6 m start rule and the removed fly-in flag.
+  Device/CI verification is reported honestly per release (local vs hosted).
 
 ## Known limitations
 

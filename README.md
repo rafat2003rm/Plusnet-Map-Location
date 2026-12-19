@@ -25,29 +25,29 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
 
 ## Features
 
-- **One-tap GPS capture** — the coordinate is written to the local database
-  *before* the name sheet opens (draft-first), so dismissing the sheet, a
-  crash or a restart can never lose a capture. The Hybrid Precision engine
-  uses free Google Play Services fused fixes when available and falls back
-  to platform GPS. Since v3.3.9 tapping Capture opens an instant live
-  satellite map (<0.5 s): an immediate-fix cascade (in-memory fix → fused
-  last location → fused current location → platform last-known, any valid
-  accuracy within 60 s) seeds the centre pin, and a 500 ms fused stream
-  keeps improving it live — indoor fixes of 15–40 m are accepted and shown,
-  never rejected, so there is no "No GPS fix found" dead-end while Location
-  is on. The map auto-follows fresher fixes until the technician drags it
-  (manual pin), then one tap on **Confirm Location** saves the draft
-  (`fused_gps` or `manual_pin`) and opens the PPPoE form. A bounded 10 s
-  Home/Map warm burst (at most one launch per 45 s, cancelled on pause or
-  leaving Home/Map) keeps the cascade warm. While the PPPoE form is open, the unnamed draft
-  refines live for up to 15 s (strictly better fixes only; stops on Save,
-  close, manual pin adjust, pause, ≤5.5 m, or the cap) with unified tiers —
-  ≤8 m High precision, 8.1–15 m Fair accuracy, >15 m Indoor drift with a
-  dynamic Satellite Roof-Snap highlight — and no blocking low-accuracy
-  modal. Home/Map run only the bounded warm burst plus a gentle Map-only
-  low-power blue-dot listener; Saved/Export and background run zero
-  continuous GPS/GNSS listeners (only a throttled last-known fix on resume).
-  The optional Pre-warm switch (default off) is Map-only.
+- **One-tap GPS capture with foreground hot-lock pinpoint (v3.3.10)** —
+  while the app is open on Home/Map, a continuous **foreground** GPS engine
+  (fused high-accuracy + hardware GPS + live satellite telemetry) keeps a
+  rolling pinpoint buffer locked onto ±3–6 m accuracy *before* you tap
+  Capture — and **100% of GPS/GNSS listeners shut down the instant the app
+  is backgrounded, minimized or closed**: zero background GPS, ever. Tapping
+  **Capture Location** persists the weighted pinpoint coordinate directly
+  (<0.2 s when already locked — no map, no animation) or, while still
+  warming, shows a calm non-animated locking card (`±13 m → ±6.2 m`) that
+  locks within ~5 s on the best available fix — there is no "No GPS fix
+  found" dead-end while any valid fix exists (only denied permission /
+  Location OFF show a prompt). The coordinate is written to the local
+  database *before* the PPPoE Naming & Review Sheet opens (draft-first,
+  `fused_gps`), so dismissing the sheet, a crash or a restart can never lose
+  a capture. Inside the sheet the draft keeps tightening silently for up to
+  12 s (strictly better fixes only; stops on Save, close, manual pin
+  adjust, pause, ≤5.5 m, or the cap) with unified tiers — ≤8 m High
+  precision, 8.1–15 m Fair accuracy, >15 m Indoor drift with a dynamic
+  Satellite Roof-Snap highlight — and a prominent **Review / Adjust Pin on
+  Map** button so you open the map only to verify or fine-tune the pin.
+  Saved/Export and background run zero continuous GPS/GNSS listeners (only
+  a throttled last-known fix on resume) plus a gentle Map-only low-power
+  blue-dot listener. The optional Pre-warm switch (default off) is Map-only.
 - **Saved customers & ISP field details** — required PPPoE / Customer ID with
   an optional customer name, optional phone (tap to dial, long-press to
   copy), Floor/Flat/Landmark, TJ
@@ -62,11 +62,14 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
   virtually every normal phone), while weak accuracy/C/N0 automatically
   offers a one-tap Satellite Roof View crosshair for approximately 1–2 m
   placement.
-- **Permanent embedded map** — every saved customer is a marker from the
-  same database, with a high-contrast Street / Raster Street / Dark Street /
-  Satellite Hybrid layer switcher, native clustering for hundreds of pins,
-  "© Esri · © OpenStreetMap contributors" attribution, explicit raster
-  `maxzoom` over-zoom without gray high-zoom tiles,
+- **Permanent embedded map — crisp, zero-animation (v3.3.10)** — every
+  saved customer is a marker from the same database, with a high-contrast
+  Street / Raster Street / Dark Street / **Satellite Hybrid (Esri World
+  Imagery Clarity — the sharper official Esri endpoint)** layer switcher,
+  native clustering for hundreds of pins, "© Esri · © OpenStreetMap
+  contributors" attribution, camera moves that snap instantly (no blurry
+  flying-raster fly-ins) clamped strictly to each source's native sharp
+  zoom (no stretched satellite blocks), a crisp 17.2 default detail zoom,
   offline-degraded list fallback, the green my-location FAB (fused-first
   single-shot lookup that works indoors), hidden osmdroid zoom buttons so
   nothing overlaps the attribution pill, and one-tap navigation into any installed

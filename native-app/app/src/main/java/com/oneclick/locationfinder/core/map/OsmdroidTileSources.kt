@@ -45,6 +45,24 @@ object OsmdroidTileSources {
         urlTemplate = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
     )
 
+    /**
+     * v3.3.10 Satellite Hybrid base: Esri's official free **World Imagery
+     * Clarity** endpoint — the sharper, clarity-optimized render of the same
+     * imagery ({z}/{y}/{x} axis, native max zoom 18). Replaces the classic
+     * World Imagery service as the default base because it stays crisp at
+     * roof level on low-end devices.
+     */
+    val ESRI_IMAGERY_CLARITY = TileSourceSpec(
+        name = "Esri World Imagery Clarity",
+        minZoom = 0,
+        maxZoom = 18,
+        urlTemplate = "https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    )
+
+    /**
+     * Classic Esri World Imagery — retained as the documented fallback base
+     * for Satellite Hybrid (same {z}/{y}/{x} axis, native max zoom 18).
+     */
     val ESRI_IMAGERY = TileSourceSpec(
         name = "Esri World Imagery",
         minZoom = 0,
@@ -78,7 +96,10 @@ object OsmdroidTileSources {
     /** Layer resolution for the MapLayerMode switcher. */
     fun sourcesForMode(mode: MapLayerMode): List<TileSourceSpec> = when (mode) {
         MapLayerMode.STREET, MapLayerMode.RASTER_STREET -> listOf(OSM_STREET)
-        MapLayerMode.SATELLITE -> listOf(ESRI_IMAGERY, ESRI_BOUNDARIES_PLACES)
+        // v3.3.10: sharper Esri World Imagery Clarity base + the same
+        // Boundaries-and-Places label overlay (maxZoom 16); classic World
+        // Imagery ([ESRI_IMAGERY]) remains the fallback base.
+        MapLayerMode.SATELLITE -> listOf(ESRI_IMAGERY_CLARITY, ESRI_BOUNDARIES_PLACES)
         MapLayerMode.DARK -> listOf(ESRI_DARK_GRAY_BASE)
     }
 

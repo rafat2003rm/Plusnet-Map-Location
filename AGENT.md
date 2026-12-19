@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.9 (`versionCode 24`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.10 (`versionCode 25`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -76,7 +76,8 @@ WebP gate/pole photos, and one-tap KML export),
 21 = v3.3.6 (Google-Maps-quality vector map pins with cached marker bitmaps + count-badge clusters, GPS target FAB icon, clickable "GPS ready — tap to capture" pill, zoom-synced debounced clustering, sharp +1 over-zoom ceiling, explicit osmdroid onDetach leak fix, cleaner lintRelease),
  22 = v3.3.7 (v3.3.6 audit fix release: separator-insensitive PPPoE/Customer-ID duplicate detection + search, honest backup photo-exclusion notice, PinAdjustMap pre-layout (0,0) overwrite race fixed, tap-to-select pin highlight in place, ON_PAUSE capture-interruption message, update-cancel APK cleanup, startup orphan-photo/camera-temp sweep off the main thread, WorkManager keep rule, PPPoE-first search hints, no permanent skip on optional-update swipe, bounded cluster-badge LRU, DST-safe endOfDay, process-death-safe export, shared-export cache cleanup, smooth cluster tap zoom, strict MiniJson literals),
  23 = v3.3.8 (bounded 10 s Home/Map warm burst throttled 45 s + instant draft entry from fresh warm cache, fast 5 s indoor entry + 12 s spinner cap, silent 15 s live draft refinement with header pill + manual-adjust/save/pause/accuracy stop rules, unified 8 m/15 m accuracy tiers + Satellite Roof-Snap highlight, Play-Services-safe location settings resolution, blocking low-accuracy dialog removed, pure JVM policy tests),
- 24 = v3.3.9 (instant live map capture killing the "No GPS fix found" dead-end: immediate-fix cascade ≤60 s any accuracy + 500 ms Fused stream with no 4 s/12 m/25 m gates, Satellite-Hybrid LiveCaptureMapSheet with auto-follow vs manual thumb override, 1-tap Confirm as fused_gps/manual_pin, pure LiveCaptureState/cascade JVM tests).
+ 24 = v3.3.9 (instant live map capture killing the "No GPS fix found" dead-end: immediate-fix cascade ≤60 s any accuracy + 500 ms Fused stream with no 4 s/12 m/25 m gates, Satellite-Hybrid LiveCaptureMapSheet with auto-follow vs manual thumb override, 1-tap Confirm as fused_gps/manual_pin, pure LiveCaptureState/cascade JVM tests),
+  25 = v3.3.10 (owner-approved foreground hot-lock pinpoint GPS — continuous ON_RESUME..ON_PAUSE fused+GPS+GnssStatus engine feeding the pure RollingPinpointBuffer, 100% radio teardown on pause/route-change/clear, zero background GPS — + direct 1-tap capture into the PPPoE Review Sheet: instant <0.2 s hot-lock path or a calm non-animated ≤5 s tighten card with best-available fallback (no dead-end while a fix exists), LiveCaptureMapSheet/LiveCaptureState/warm-burst machinery deleted, silent ≤12 s draft tightening from the buffer (>6 m start), crisp zero-animation Esri World Imagery Clarity satellite base with STRICT native zoom ceilings and 17.2 default detail zoom).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -111,7 +112,9 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
     common/                  Validation, Format, GeoDistance (pure, unit-tested)
     database/                Room entity/DAO/AppDatabase (schema v3)
     data/                    CustomerRepository (all business rules)
-    location/                LocationFix, BestFixSelector (pure), LocationProvider
+    location/                LocationFix, BestFixSelector, RollingPinpointBuffer
+                             + DirectCapturePolicy (pure), LocationProvider
+                             (foreground hot-lock engine)
     permissions/             permission helpers
     preferences/             AppPreferences (language/theme/map camera)
     map/                     Esri/OSM raster config + MapProviderConfig
@@ -143,27 +146,42 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   photos stay in app-private storage and are not exposed by backup JSON; the
   indoor rooftop card may adjust only a draft; every osmdroid raster source
   declares an explicit `maxzoom`, and CARTO URLs are forbidden.
-- **Capture workflow (do not break):** Capture tap ⇒ Instant Live Map
-  Capture sheet opens immediately (<0.5 s; immediate-fix cascade seeds it,
-  500 ms Fused stream improves it live — NO 4 s/12 m/25 m rejection gates and
-  NO "No GPS fix found" dead-end while permission+Location are ON; failures
-  only for denied permission / Location OFF, each with a settings action).
-  The sheet auto-follows fresher fixes until the technician drags
-  (`userPanned`), then 1-tap Confirm stops the stream and
-  `CustomerRepository.createDraft` inserts a Room row (`isDraft=1`,
-  `gpsSource = fused_gps` with live accuracy, or `manual_pin` with null
-  accuracy) *before* the PPPoE sheet appears. Dismissing the sheet, a crash
-  or a restart keeps the coordinate. Coordinates are never fabricated, never
-  (0,0), and never changed by edits. A capture request begins only on an
-  explicit Capture tap. Foreground pre-warm/warm-burst may run only on
-  Home/Map between ON_RESUME and ON_PAUSE and is bounded (v3.3.8: one ≤10 s
-  request per 45 s, no continuous tracking, cancelled on pause or switching
-  to Saved/Export); it is never a service and never tracks in the background.
-  Live draft refinement (v3.3.8, kept) runs only while the unnamed-draft form
-  is open for auto-follow confirms with accuracy >8 m, is bounded to 15 s,
-  accepts only strictly better fixes, updates only `isDraft = 1` rows, never
-  touches `manual_pin` drafts, and stops on Save/close, manual pin adjust,
-  pause, or `<= 5.5 m`; finalized coordinates stay immutable.
+- **Capture workflow (do not break; v3.3.10 direct hot-lock capture):**
+  Capture tap ⇒ permission/Location-ON gates (failure prompts ONLY for
+  denied permission / Location OFF, each with a settings action;
+  Play-Services-safe settings check never blocks) ⇒ **Path A:** if the
+  foreground hot-lock buffer already holds a fresh pinpoint (age ≤6 s,
+  accuracy ≤8.5 m), the weighted coordinate is persisted instantly and the
+  PPPoE Naming & Review Sheet opens directly (<0.2 s — ZERO spinner, ZERO
+  map fly-in; `LiveCaptureMapSheet` is deleted). **Path B:** while still
+  warming, a compact non-animated locking card rides the hot-lock stream and
+  locks on ≤8.5 m pinpoint or two converged fixes (≤5 m spread); at the 5 s
+  cap the BEST available fix (buffer estimate, else the ≤60 s
+  immediate-fix cascade) is persisted — there is NO "No GPS fix found"
+  dead-end while any valid fix exists (the honest retry prompt only covers
+  a device that produced ZERO fixes for the whole bounded window;
+  coordinates are never fabricated, never (0,0), and never changed by
+  edits). `CustomerRepository.createDraft` inserts the Room row
+  (`isDraft=1`, `gpsSource = fused_gps` with the honest refined accuracy;
+  PinAdjustMap moves stay `pin_adjusted`/`manual_pin`) *before* the PPPoE
+  sheet appears. Dismissing the sheet, a crash or a restart keeps the
+  coordinate. A capture request begins only on an explicit Capture tap.
+  **Foreground hot-lock engine (owner-approved, v3.3.10):** continuous fused
+  HIGH_ACCURACY (1 s/500 ms, FINE, never wait-for-accurate) + hardware
+  GPS_PROVIDER (1 s) + `GnssStatus` may run ONLY on Home/Map between
+  ON_RESUME and ON_PAUSE; the idempotent `stopHotLockEngine()` must tear
+  down 100% of GPS/GNSS listeners the instant the app pauses, leaves
+  Home/Map, or the ViewModel clears — zero background GPS, never a service,
+  no WorkManager location polling. The Home pill stays honest
+  (`Warming GPS… ±x m (n sats)` → `✓ Pinpoint Ready · ±x m (n sats)`).
+  Live draft refinement (v3.3.10) runs only while the unnamed-draft sheet is
+  open with accuracy missing or >6 m, is bounded to 12 s, consumes the
+  hot-lock buffer (a bounded extra stream serves drafts re-opened from
+  Saved/Export), accepts only strictly better fixes
+  (`newAccuracy < current − 0.5 m`), updates only `isDraft = 1` rows, never
+  touches `manual_pin`/`pin_adjusted` drafts, and stops on Save/close,
+  manual pin adjust, pause, or `<= 5.5 m`; finalized coordinates stay
+  immutable.
 
 ## Project Structure, File Organization & Code Hygiene Rules (Mandatory for All Future AI Agents)
 

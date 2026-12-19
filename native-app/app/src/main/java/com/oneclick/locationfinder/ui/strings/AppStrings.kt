@@ -396,39 +396,48 @@ data class AppStrings(
         if (isBangla) "✓ নির্ভুলতা নিশ্চিত · $accuracyText"
         else "✓ Precision locked · $accuracyText"
 
-    // ---- v3.3.9 Instant Live Map Capture (computed — the data-class
-    // constructor is already at the JVM 255-arg ceiling; see backupPhotoNote) ----
+    // ---- v3.3.10 foreground hot-lock + direct capture (computed — the
+    // data-class constructor is already at the JVM 255-arg ceiling; see
+    // backupPhotoNote) ----
 
-    val liveCaptureTitle: String
-        get() = if (isBangla) "আপনার লোকেশন নিশ্চিত করুন" else "Confirm your location"
-
-    val liveCaptureHint: String
-        get() = if (isBangla) {
-            "ম্যাপ টেনে পিনটি সঠিক বাড়ি/গেটের ওপর রাখুন, তারপর নিশ্চিত করুন।"
-        } else {
-            "Drag the map to place the pin on the exact roof or gate, then confirm."
+    /**
+     * Home GPS pill while the hot-lock engine warms:
+     * `Warming GPS… ±14.2 m (4 sats)`. Accuracy/satellite parts are omitted
+     * honestly while unknown; data digits stay Latin.
+     */
+    fun gpsWarming(accuracyText: String?, satellitesText: String?): String {
+        val base = if (isBangla) "GPS লক হচ্ছে…" else "Warming GPS…"
+        val accuracy = accuracyText?.takeIf { it.isNotBlank() }
+        val satellites = satellitesText?.takeIf { it.isNotBlank() }
+        return when {
+            accuracy != null && satellites != null -> "$base $accuracy ($satellites sats)"
+            accuracy != null -> "$base $accuracy"
+            else -> base
         }
+    }
 
-    val liveCaptureLocating: String
-        get() = if (isBangla) "GPS খোঁজা হচ্ছে…" else "Locating…"
+    /**
+     * Home GPS pill once the buffer converges (fresh <= 6 s, <= 8.5 m):
+     * `✓ Pinpoint Ready · ±4.6 m (11 sats)`.
+     */
+    fun gpsPinpointReady(accuracyText: String, satellitesText: String?): String {
+        val base = if (isBangla) "✓ পিনপয়েন্ট প্রস্তুত" else "✓ Pinpoint Ready"
+        val accuracy = accuracyText.takeIf { it.isNotBlank() }
+        val satellites = satellitesText?.takeIf { it.isNotBlank() }
+        return when {
+            accuracy != null && satellites != null -> "$base · $accuracy ($satellites sats)"
+            accuracy != null -> "$base · $accuracy"
+            else -> base
+        }
+    }
 
-    val liveCaptureConfirm: String
-        get() = if (isBangla) "লোকেশন নিশ্চিত করুন" else "Confirm Location"
+    /** Path B bounded-tighten card title: `Locking pinpoint location…`. */
+    val pinpointLockingTitle: String
+        get() = if (isBangla) "পিনপয়েন্ট লক হচ্ছে…" else "Locking pinpoint location…"
 
-    /** Live pill at <= 8 m: `✓ High precision · ±4.8 m`. */
-    fun liveCaptureHighPrecision(accuracyText: String): String =
-        if (isBangla) "✓ উচ্চ নির্ভুলতা · $accuracyText"
-        else "✓ High precision · $accuracyText"
-
-    /** Live pill at 8.1-15 m: `Refining GPS · ±12.4 m — drag map if needed`. */
-    fun liveCaptureRefining(accuracyText: String): String =
-        if (isBangla) "GPS উন্নত হচ্ছে · $accuracyText — প্রয়োজনে ম্যাপ টেনে সরান"
-        else "Refining GPS · $accuracyText — drag map if needed"
-
-    /** Live pill above 15 m: `Indoor GPS (±19 m) — move pin onto roof/gate`. */
-    fun liveCaptureIndoor(accuracyText: String): String =
-        if (isBangla) "ইনডোর GPS ($accuracyText) — পিনটি ছাদ/গেটের ওপর সরান"
-        else "Indoor GPS ($accuracyText) — move pin onto roof/gate"
+    /** Path B live accuracy transition: `±13 m → ±6.2 m`. */
+    fun pinpointLockingProgress(startAccuracyText: String, currentAccuracyText: String): String =
+        "$startAccuracyText → $currentAccuracyText"
 }
 
 private val Bangla = AppStrings(
@@ -558,10 +567,10 @@ private val Bangla = AppStrings(
     captureIndoorHint = "ভবনের ভেতরে নির্ভুলতা পাওয়া যাচ্ছে না। ম্যাপে পিন সমন্বয় করুন।",
     captureSignalQuality = "সিগন্যাল মান",
     verifyInGoogleMaps = "Google Maps-এ যাচাই করুন",
-    adjustPinHighlighted = "স্যাটেলাইট ম্যাপে পিন সমন্বয় করুন",
+    adjustPinHighlighted = "স্যাটেলাইট ম্যাপে পিন পর্যালোচনা / সমন্বয়",
     networkFallbackWarning = "স্যাটেলাইট GPS পাওয়া যায়নি। নেটওয়ার্ক-ভিত্তিক আনুমানিক লোকেশন (নির্ভুলতা কম) ব্যবহার করা হবে।",
     saveApproximateAnyway = "আনুমানিক লোকেশন সংরক্ষণ করুন",
-    adjustPinButton = "ম্যাপে পিন সমন্বয় করুন",
+    adjustPinButton = "ম্যাপে পিন পর্যালোচনা / সমন্বয়",
     // v3.3.5: shown ONLY when Wi-Fi is genuinely switched OFF, so the copy
     // asks the user to turn Wi-Fi on (never reports scan throttling).
     wifiScanLimitedTitle = "Wi-Fi বন্ধ আছে",
@@ -810,10 +819,10 @@ private val English = AppStrings(
     captureIndoorHint = "The building is blocking satellite precision. Adjust the pin on the map.",
     captureSignalQuality = "Signal quality",
     verifyInGoogleMaps = "Verify in Google Maps",
-    adjustPinHighlighted = "Adjust pin on Satellite Map",
+    adjustPinHighlighted = "Review / Adjust Pin on Satellite Map",
     networkFallbackWarning = "No satellite GPS lock. An approximate network-based location (low accuracy) will be used.",
     saveApproximateAnyway = "Save approximate location anyway",
-    adjustPinButton = "Adjust pin on map",
+    adjustPinButton = "Review / Adjust Pin on Map",
     wifiScanLimitedTitle = "Wi-Fi is off",
     wifiScanLimitedBody = "Turn on Wi-Fi for faster indoor positioning.",
     openWifiScanSettings = "Open Wi-Fi / Location settings",

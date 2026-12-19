@@ -3,11 +3,19 @@ package com.oneclick.locationfinder.core.map
 import kotlin.math.abs
 
 /**
- * Pure zoom + clustering policy for the osmdroid map (v3.3.6).
+ * Pure zoom + clustering policy for the osmdroid map (v3.3.6, v3.3.10 crisp
+ * no-over-zoom revision).
  *
  * Single source of truth for:
- *  - the view zoom ceiling per tile source (native max + 1 level of sharp
- *    over-zoom; the old +2 turned satellite imagery into blurry blocks),
+ *  - the view zoom ceiling per tile source — v3.3.10 clamps STRICTLY to the
+ *    native sharp zoom (Satellite/Clarity 18.0, OSM Street 19.0, Esri Street
+ *    16.0, Dark 15.0). The old +1 over-zoom level still stretched raster
+ *    tiles into soft blocks on low-density screens, so satellite over-zoom
+ *    is gone entirely: osmdroid keeps the sharpest available tile and the
+ *    user stops exactly where the provider's detail ends,
+ *  - the crisp default camera zoom for recenter / Show-on-map / Pin-Adjust
+ *    ([DEFAULT_DETAIL_ZOOM] = 17.2 — every roof tile renders razor-sharp
+ *    immediately, instead of the over-zoomed 18.5),
  *  - the cluster/split zoom threshold, and
  *  - the debounced re-cluster rule used by the MapView zoom listener, so
  *    pinching never rebuilds markers on every frame but ALWAYS rebuilds
@@ -20,16 +28,15 @@ object MapZoomPolicy {
     /** Shallowest zoom the map ever shows (whole-world context). */
     const val MIN_ZOOM = 4.0
 
-    /**
-     * Over-zoom levels allowed past the active tile source's native max zoom.
-     * osmdroid scales the sharpest available tile beyond the native ceiling;
-     * one level stays crisp, two levels turned Esri Satellite into Lego
-     * blocks (v3.3.6 fix: 2.0 -> 1.0).
-     */
-    const val ZOOM_OVERSCAN = 1.0
-
     /** Hard ceiling so no layer can ever over-zoom past a sensible limit. */
     const val MAX_ZOOM_CEILING = 21.0
+
+    /**
+     * Crisp default camera zoom for the my-location recenter, the
+     * "Show on map" handoff and the PinAdjustMap picker: roof/gate level
+     * detail without stretching any raster tile (v3.3.10, was 18.5).
+     */
+    const val DEFAULT_DETAIL_ZOOM = 17.2
 
     /** Clusters split into individual clickable pins at/above this zoom level. */
     const val CLUSTER_ZOOM_THRESHOLD = 15.5
@@ -42,12 +49,13 @@ object MapZoomPolicy {
     const val RECLUSTER_STEP = 0.4
 
     /**
-     * View max zoom for a tile source with [nativeMaxZoom]: the native sharp
-     * ceiling plus exactly [ZOOM_OVERSCAN] level of over-zoom, clamped to
-     * [MIN_ZOOM]..[MAX_ZOOM_CEILING].
+     * View max zoom for a tile source with [nativeMaxZoom]: strictly the
+     * native sharp ceiling, clamped to [MIN_ZOOM]..[MAX_ZOOM_CEILING]. No
+     * over-zoom level is added — satellite imagery must never be stretched
+     * into blurry blocks (v3.3.10).
      */
     fun viewMaxZoomFor(nativeMaxZoom: Int): Double =
-        (nativeMaxZoom + ZOOM_OVERSCAN).coerceIn(MIN_ZOOM, MAX_ZOOM_CEILING)
+        nativeMaxZoom.toDouble().coerceIn(MIN_ZOOM, MAX_ZOOM_CEILING)
 
     /**
      * True when [candidateZoom] is far enough from [lastReportedZoom] that

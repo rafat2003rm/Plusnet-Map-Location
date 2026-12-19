@@ -3,22 +3,20 @@ package com.oneclick.locationfinder.core.location
 import com.oneclick.locationfinder.core.common.Validation
 
 /**
- * Pure v3.3.9 instant-live-capture rules.
+ * Pure instant-capture rules (v3.3.9, retained for v3.3.10 direct capture).
  *
  * Root cause fixed here: v3.3.8's strict gates (4 s fix age, <=12 m warm-cache
  * rejection, <=25 m 5 s fallback, 12 s hard failure) threw away perfectly
  * valid stationary indoor FusedLocationProvider fixes (often 15-35 m or
  * 5-20 s old indoors) and dead-ended in "No GPS fix found" even while Home
- * showed a live GPS fix. The v3.3.9 capture path therefore trusts
- * FusedLocationProvider directly: every valid non-mock streamed fix is shown
- * live on the map, and the technician confirms it (or drags the pin) in one
- * tap. No age/accuracy rejection exists on this path.
+ * showed a live GPS fix. The capture path therefore trusts
+ * FusedLocationProvider directly: every valid non-mock streamed fix is
+ * usable. v3.3.10 feeds those fixes into the foreground hot-lock buffer and
+ * persists the pinpoint directly (no live map sheet); this file keeps the
+ * usability rule and the immediate-fix cascade used as the 5 s fallback.
  */
 object LiveCapturePolicy {
-    /** Stream interval requested from FusedLocationProvider during capture. */
-    const val STREAM_INTERVAL_MS = 500L
-
-    /** Persisted gpsSource when the technician confirms the live GPS fix. */
+    /** Persisted gpsSource for a foreground hot-lock pinpoint capture. */
     const val SOURCE_FUSED_GPS = "fused_gps"
 
     /** Persisted gpsSource when the technician drags the pin themselves. */
@@ -94,122 +92,4 @@ object ImmediateFixCascade {
         ),
         nowElapsedRealtimeNanos,
     )
-}
-
-/**
- * What tapping "Confirm Location" persists: the exact map-center coordinate
- * (manual drag) or the live device fix (auto-follow), with the source label
- * stored in Room. Accuracy is null for a manual pin — the technician's thumb
- * on the roof/gate is the measurement, so a stale GPS radius must not lie in
- * the record.
- */
-data class LiveCaptureConfirmation(
-    val latitude: Double,
-    val longitude: Double,
-    val accuracyMeters: Float?,
-    val gpsSource: String,
-    val liveFix: LocationFix?,
-)
-
-/**
- * Pure reducer behind the Instant Live Map Capture sheet (v3.3.9).
- *
- * - Starts auto-follow (`userPanned = false`): every accepted fresher fix
- *   moves both the blue dot and the map centre onto the improving GPS point.
- * - The instant the technician touches/drags the map, [onUserTouch] flips
- *   `userPanned = true`: fixes keep moving the blue dot but NEVER yank the
- *   map centre away from their finger again.
- * - [onRecenter] (my-location FAB) clears the override and snaps the centre
- *   back onto the latest live fix.
- * - [confirm] is 1-tap: manual pin coordinates + `manual_pin` when panned,
- *   otherwise the live fix itself + `fused_gps` with its real accuracy.
- *
- * There is intentionally no "no fix" failure state here: with no fix yet the
- * sheet simply shows "Locating…" (and lets the technician pan anywhere and
- * confirm manually). Confirmation only refuses an invalid coordinate or an
- * auto-follow confirm before any fix has ever arrived.
- */
-class LiveCaptureState {
-    var liveFix: LocationFix? = null
-        private set
-
-    var userPanned: Boolean = false
-        private set
-
-    /** Centre latitude in auto-follow (== liveFix) or last known centre. */
-    var centerLatitude: Double? = null
-        private set
-
-    var centerLongitude: Double? = null
-        private set
-
-    /** Confirm is possible once a fix arrived OR the user grabbed the map. */
-    val canConfirm: Boolean
-        get() = liveFix != null || userPanned
-
-    fun reset() {
-        liveFix = null
-        userPanned = false
-        centerLatitude = null
-        centerLongitude = null
-    }
-
-    /**
-     * Accept a streamed/immediate fix. Returns false (state untouched) for
-     * mock/invalid fixes and for fixes older than the one already shown
-     * (a cached cascade result must never overwrite a fresher stream fix).
-     */
-    fun onFix(fix: LocationFix): Boolean {
-        if (!LiveCapturePolicy.isUsableLiveFix(fix)) return false
-        val current = liveFix
-        if (current != null && fix.elapsedRealtimeNanos < current.elapsedRealtimeNanos) {
-            return false
-        }
-        liveFix = fix
-        if (!userPanned) {
-            centerLatitude = fix.latitude
-            centerLongitude = fix.longitude
-        }
-        return true
-    }
-
-    /** Technician touched/dragged the map: stop auto-following immediately. */
-    fun onUserTouch() {
-        userPanned = true
-    }
-
-    /** My-location FAB: drop the manual override, snap back to the live fix. */
-    fun onRecenter() {
-        userPanned = false
-        liveFix?.let { fix ->
-            centerLatitude = fix.latitude
-            centerLongitude = fix.longitude
-        }
-    }
-
-    /**
-     * 1-tap confirm. [latitude]/[longitude] is the sheet's current polled map
-     * centre; it is authoritative for a manual pin. In auto-follow the live
-     * device fix itself is persisted (the centre tracks it exactly).
-     */
-    fun confirm(latitude: Double, longitude: Double): LiveCaptureConfirmation? {
-        if (!Validation.isValidCoordinate(latitude, longitude)) return null
-        if (userPanned) {
-            return LiveCaptureConfirmation(
-                latitude = latitude,
-                longitude = longitude,
-                accuracyMeters = null,
-                gpsSource = LiveCapturePolicy.SOURCE_MANUAL_PIN,
-                liveFix = liveFix,
-            )
-        }
-        val fix = liveFix ?: return null
-        return LiveCaptureConfirmation(
-            latitude = fix.latitude,
-            longitude = fix.longitude,
-            accuracyMeters = fix.accuracyMeters,
-            gpsSource = LiveCapturePolicy.SOURCE_FUSED_GPS,
-            liveFix = fix,
-        )
-    }
 }

@@ -6,23 +6,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * v3.3.6 pure zoom/cluster policy: per-source sharp over-zoom ceilings and
- * the debounced re-cluster rule behind the osmdroid zoom listener.
+ * v3.3.10 pure zoom/cluster policy: STRICT native sharp zoom ceilings (no
+ * over-zoom stretching on satellite) and the debounced re-cluster rule
+ * behind the osmdroid zoom listener.
  */
 class MapZoomPolicyTest {
 
     // ---- View zoom ceilings (pin/zoom ceiling assertions) ----
 
     @Test
-    fun `view max zoom is the native max plus exactly one over-zoom level`() {
-        // OSM Street (native 19) -> 20.0
-        assertEquals(20.0, MapZoomPolicy.viewMaxZoomFor(19), 0.0)
-        // Esri World Imagery (native 18) -> 19.0
-        assertEquals(19.0, MapZoomPolicy.viewMaxZoomFor(18), 0.0)
-        // Esri Street / Boundaries+Places (native 16) -> 17.0
-        assertEquals(17.0, MapZoomPolicy.viewMaxZoomFor(16), 0.0)
-        // Esri Dark Gray Base (native 15) -> 16.0
-        assertEquals(16.0, MapZoomPolicy.viewMaxZoomFor(15), 0.0)
+    fun `view max zoom clamps strictly to the native sharp zoom`() {
+        // v3.3.10: NO over-zoom level is added anymore.
+        // OSM Street (native 19) -> 19.0
+        assertEquals(19.0, MapZoomPolicy.viewMaxZoomFor(19), 0.0)
+        // Esri World Imagery / Clarity (native 18) -> 18.0
+        assertEquals(18.0, MapZoomPolicy.viewMaxZoomFor(18), 0.0)
+        // Esri Street / Boundaries+Places (native 16) -> 16.0
+        assertEquals(16.0, MapZoomPolicy.viewMaxZoomFor(16), 0.0)
+        // Esri Dark Gray Base (native 15) -> 15.0
+        assertEquals(15.0, MapZoomPolicy.viewMaxZoomFor(15), 0.0)
     }
 
     @Test
@@ -38,27 +40,47 @@ class MapZoomPolicyTest {
     }
 
     @Test
-    fun `the v3_3_5 two-level overscan regression cannot come back`() {
-        // The old code used +2.0 (e.g. satellite 18 -> 20, blurry Lego
-        // blocks). Every real source must now stop at native + 1.
+    fun `the blurry satellite over-zoom regressions cannot come back`() {
+        // v3.3.5 used +2.0 (satellite 18 -> 20: blurry Lego blocks) and
+        // v3.3.6 used +1.0 (18 -> 19: still soft on low-density screens).
+        // v3.3.10 clamps EVERY real source strictly at its native max.
         listOf(
             OsmdroidTileSources.OSM_STREET,
             OsmdroidTileSources.ESRI_STREET,
             OsmdroidTileSources.ESRI_IMAGERY,
+            OsmdroidTileSources.ESRI_IMAGERY_CLARITY,
             OsmdroidTileSources.ESRI_BOUNDARIES_PLACES,
             OsmdroidTileSources.ESRI_DARK_GRAY_BASE,
         ).forEach { spec ->
             assertEquals(
-                "source ${spec.name} must clamp to native+1",
-                spec.maxZoom + MapZoomPolicy.ZOOM_OVERSCAN,
+                "source ${spec.name} must clamp to its native max zoom",
+                spec.maxZoom.toDouble(),
                 MapZoomPolicy.viewMaxZoomFor(spec.maxZoom),
                 0.0,
             )
             assertTrue(
-                "source ${spec.name} overscan must stay at 1 level",
-                MapZoomPolicy.viewMaxZoomFor(spec.maxZoom) - spec.maxZoom <= 1.0 + 1e-9,
+                "source ${spec.name} must not over-zoom at all",
+                MapZoomPolicy.viewMaxZoomFor(spec.maxZoom) <= spec.maxZoom + 1e-9,
             )
         }
+        // The exact ceilings the directive pins: Satellite 18, Esri Street
+        // 16, Dark 15, OSM Street 19.
+        assertEquals(18.0, MapZoomPolicy.viewMaxZoomFor(OsmdroidTileSources.ESRI_IMAGERY_CLARITY.maxZoom), 0.0)
+        assertEquals(16.0, MapZoomPolicy.viewMaxZoomFor(OsmdroidTileSources.ESRI_STREET.maxZoom), 0.0)
+        assertEquals(15.0, MapZoomPolicy.viewMaxZoomFor(OsmdroidTileSources.ESRI_DARK_GRAY_BASE.maxZoom), 0.0)
+        assertEquals(19.0, MapZoomPolicy.viewMaxZoomFor(OsmdroidTileSources.OSM_STREET.maxZoom), 0.0)
+    }
+
+    @Test
+    fun `crisp default detail zoom is seventeen point two`() {
+        // v3.3.10: recenter / Show-on-map / Pin-Adjust open at 17.2 — roof
+        // level detail with every tile still natively sharp (was 18.5).
+        assertEquals(17.2, MapZoomPolicy.DEFAULT_DETAIL_ZOOM, 0.0)
+        assertTrue(
+            "default detail zoom must stay under the satellite native ceiling",
+            MapZoomPolicy.DEFAULT_DETAIL_ZOOM <=
+                OsmdroidTileSources.ESRI_IMAGERY_CLARITY.maxZoom.toDouble(),
+        )
     }
 
     // ---- Debounced re-cluster rule ----

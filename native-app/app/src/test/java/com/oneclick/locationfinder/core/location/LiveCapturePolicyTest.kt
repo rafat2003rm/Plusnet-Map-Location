@@ -8,8 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure JVM tests for the v3.3.9 instant-live-capture rules: the phone's own
- * indoor Fused fix must never be thrown away again. No Android classes.
+ * Pure JVM tests for the instant-capture usability rules and the
+ * immediate-fix cascade that v3.3.10 direct capture still uses as its 5 s
+ * best-available fallback: the phone's own indoor Fused fix must never be
+ * thrown away again. No Android classes.
  */
 class LiveCapturePolicyTest {
 
@@ -146,112 +148,15 @@ class LiveCapturePolicyTest {
         )
     }
 
-    // ---- LiveCaptureState reducer ----
+    // ---- v3.3.10 persisted-source contract ----
 
     @Test
-    fun `state cannot confirm before any fix or pan but never dead-ends indoors`() {
-        val state = LiveCaptureState()
-        assertFalse(state.canConfirm)
-        assertFalse(state.userPanned)
-        // Indoor reality: first fix is 35 m / ages old — accepted like any fix.
-        assertTrue(
-            state.onFix(
-                fix(accuracy = 35f, elapsedNanos = baseNanos - 20_000_000_000L),
-            ),
-        )
-        assertTrue(state.canConfirm)
-        val confirmed = state.confirm(23.810332, 90.412518)
-        assertEquals("fused_gps", confirmed?.gpsSource)
-        assertEquals(35f, confirmed?.accuracyMeters)
-        assertEquals(23.810332, confirmed!!.latitude, 0.0)
-    }
-
-    @Test
-    fun `auto-follow tracks fresher fixes until the user grabs the map`() {
-        val state = LiveCaptureState()
-        val t0 = baseNanos
-        assertTrue(state.onFix(fix(accuracy = 24f, elapsedNanos = t0, lat = 23.810332)))
-        assertEquals(23.810332, state.centerLatitude!!, 0.0)
-        // A tighter, fresher fix recentres automatically (outdoor lock-on).
-        assertTrue(
-            state.onFix(
-                fix(accuracy = 5f, elapsedNanos = t0 + 1_000_000_000L, lat = 23.810432),
-            ),
-        )
-        assertEquals(23.810432, state.centerLatitude!!, 0.0)
-
-        // Technician drags: fixes keep updating the blue dot (liveFix) but the
-        // centre must never yank away from their finger again.
-        state.onUserTouch()
-        assertTrue(state.userPanned)
-        val betterElsewhere = fix(
-            accuracy = 3f,
-            elapsedNanos = t0 + 2_000_000_000L,
-            lat = 23.811000,
-        )
-        assertTrue(state.onFix(betterElsewhere))
-        assertSame(betterElsewhere, state.liveFix)
-        assertEquals(23.810432, state.centerLatitude!!, 0.0)
-    }
-
-    @Test
-    fun `manual pan confirm records manual_pin with null accuracy at the pin`() {
-        val state = LiveCaptureState()
-        state.onFix(fix(accuracy = 19f, elapsedNanos = baseNanos))
-        state.onUserTouch()
-        // Technician placed the pin on the exact gate, ~30 m from raw GPS.
-        val confirmed = state.confirm(23.810700, 90.412900)
-        assertEquals("manual_pin", confirmed?.gpsSource)
-        assertNull(confirmed?.accuracyMeters)
-        assertEquals(23.810700, confirmed!!.latitude, 0.0)
-        assertEquals(90.412900, confirmed.longitude, 0.0)
-    }
-
-    @Test
-    fun `pan before any fix still confirms manually and recenter restores gps source`() {
-        val state = LiveCaptureState()
-        state.onUserTouch()
-        assertTrue(state.canConfirm)
-        assertEquals(
-            "manual_pin",
-            state.confirm(23.820000, 90.420000)?.gpsSource,
-        )
-
-        // Recenter FAB: override dropped, next confirm is the live GPS fix.
-        assertTrue(state.onFix(fix(accuracy = 12f, elapsedNanos = baseNanos)))
-        state.onRecenter()
-        assertFalse(state.userPanned)
-        assertEquals(23.810332, state.centerLatitude!!, 0.0)
-        val confirmed = state.confirm(0.0, 0.0)
-        // (0,0) sheet centre is refused even in auto-follow…
-        assertNull(confirmed)
-        val gpsConfirmed = state.confirm(23.810332, 90.412518)
-        assertEquals("fused_gps", gpsConfirmed?.gpsSource)
-        assertEquals(12f, gpsConfirmed?.accuracyMeters)
-    }
-
-    @Test
-    fun `stale arrivals and mocks never overwrite the live fix`() {
-        val state = LiveCaptureState()
-        val fresh = fix(accuracy = 8f, elapsedNanos = baseNanos + 5_000_000_000L)
-        assertTrue(state.onFix(fresh))
-        // An older cached cascade result arriving late must not rewind state.
-        assertFalse(state.onFix(fix(accuracy = 4f, elapsedNanos = baseNanos)))
-        assertSame(fresh, state.liveFix)
-        assertFalse(state.onFix(fix(isMock = true, elapsedNanos = baseNanos + 9_000_000_000L)))
-        assertSame(fresh, state.liveFix)
-    }
-
-    @Test
-    fun `reset clears fix pan and centre for the next capture`() {
-        val state = LiveCaptureState()
-        state.onFix(fix(elapsedNanos = baseNanos))
-        state.onUserTouch()
-        state.reset()
-        assertNull(state.liveFix)
-        assertFalse(state.userPanned)
-        assertNull(state.centerLatitude)
-        assertFalse(state.canConfirm)
-        assertNull(state.confirm(23.810332, 90.412518))
+    fun `direct capture persists fused_gps and pin adjust keeps manual_pin semantics`() {
+        // The v3.3.10 direct-capture path labels its weighted pinpoint as
+        // fused_gps; the technician-driven PinAdjustMap keeps pin_adjusted
+        // (repository) and legacy manual_pin rows keep their refinement-proof
+        // meaning.
+        assertEquals("fused_gps", LiveCapturePolicy.SOURCE_FUSED_GPS)
+        assertEquals("manual_pin", LiveCapturePolicy.SOURCE_MANUAL_PIN)
     }
 }

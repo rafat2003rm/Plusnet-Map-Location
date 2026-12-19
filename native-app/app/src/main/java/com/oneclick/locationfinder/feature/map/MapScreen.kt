@@ -58,6 +58,7 @@ import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.location.BestFixSelector
 import com.oneclick.locationfinder.core.location.LocationFix
+import com.oneclick.locationfinder.core.map.MapZoomPolicy
 import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.permissions.PermissionUtils
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
@@ -193,7 +194,7 @@ fun MapScreen(
                 },
             )
         }
-        cameraCommand = MapCameraCommand(target, animate = false)
+        cameraCommand = MapCameraCommand(target)
         cameraInitialized = true
     }
 
@@ -215,8 +216,9 @@ fun MapScreen(
         }
     }
 
-    // "Show on map" handoff: center on the customer (zoom 18.5) + select once,
-    // then consume so the selection does not stick across future tab switches.
+    // "Show on map" handoff: crisp instant snap onto the customer at the
+    // sharp 17.2 default detail zoom (v3.3.10 — no fly-in animation), select
+    // once, then consume so the selection does not stick across tab switches.
     val pendingCustomer by viewModel.pendingMapCustomer.collectAsStateWithLifecycle()
     LaunchedEffect(pendingCustomer) {
         val customer = pendingCustomer ?: return@LaunchedEffect
@@ -225,9 +227,8 @@ fun MapScreen(
         cameraCommand = MapCameraCommand(
             target = MapCameraTarget.Position(
                 coordinate = MapCoordinate(toSelect.latitude, toSelect.longitude),
-                zoom = 18.5f,
+                zoom = MapZoomPolicy.DEFAULT_DETAIL_ZOOM.toFloat(),
             ),
-            animate = true,
         )
         viewModel.consumePendingMapCustomer()
     }
@@ -374,10 +375,11 @@ fun MapScreen(
                         return@launch
                     }
 
-                    // A valid current/blue-dot fix wins: animate straight to it
-                    // at zoom 18 (a new requestId each tap, so the camera
-                    // command always re-triggers). v3.3.5: the ViewModel's
-                    // currentFix is checked too, not just the local dot state.
+                    // A valid current/blue-dot fix wins: crisp instant snap
+                    // onto it at the sharp 17.2 default detail zoom (a new
+                    // requestId each tap, so the camera command always
+                    // re-triggers). v3.3.5: the ViewModel's currentFix is
+                    // checked too, not just the local dot state.
                     val existing = currentFix?.let { fix ->
                         MapCoordinate(fix.latitude, fix.longitude)
                     } ?: myLocation
@@ -387,9 +389,8 @@ fun MapScreen(
                         cameraCommand = MapCameraCommand(
                             target = MapCameraTarget.Position(
                                 existing,
-                                zoom = 18.0f,
+                                zoom = MapZoomPolicy.DEFAULT_DETAIL_ZOOM.toFloat(),
                             ),
-                            animate = true,
                         )
                         return@launch
                     }
@@ -411,8 +412,10 @@ fun MapScreen(
                     myLocationAccuracy = fix.accuracyMeters
                     viewModel.publishCurrentFix(fix)
                     cameraCommand = MapCameraCommand(
-                        target = MapCameraTarget.Position(location, zoom = 18.0f),
-                        animate = true,
+                        target = MapCameraTarget.Position(
+                            location,
+                            zoom = MapZoomPolicy.DEFAULT_DETAIL_ZOOM.toFloat(),
+                        ),
                     )
                 }
             },

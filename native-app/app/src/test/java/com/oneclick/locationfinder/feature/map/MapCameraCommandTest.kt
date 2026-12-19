@@ -7,17 +7,18 @@ import org.junit.Test
 /**
  * Tests for MapCameraCommand requestId behavior.
  * Verifies that repeated calls with the same coordinate generate unique requestIds
- * so that LaunchedEffect always re-triggers.
+ * so that LaunchedEffect always re-triggers. v3.3.10: every camera command is
+ * a crisp instant snap — the old `animate` fly-in flag is gone.
  */
 class MapCameraCommandTest {
 
     @Test
     fun `default requestId is unique across multiple commands`() {
         val coord = MapCoordinate(23.8103, 90.4125)
-        val target = MapCameraTarget.Position(coord, 18.0f)
+        val target = MapCameraTarget.Position(coord, 17.2f)
 
-        val cmd1 = MapCameraCommand(target, animate = true)
-        val cmd2 = MapCameraCommand(target, animate = true)
+        val cmd1 = MapCameraCommand(target)
+        val cmd2 = MapCameraCommand(target)
 
         // Each command should have a unique requestId due to System.nanoTime() default
         assertNotEquals("requestId should be unique for each command", cmd1.requestId, cmd2.requestId)
@@ -26,11 +27,11 @@ class MapCameraCommandTest {
     @Test
     fun `explicit requestId overrides default`() {
         val coord = MapCoordinate(23.8103, 90.4125)
-        val target = MapCameraTarget.Position(coord, 18.0f)
+        val target = MapCameraTarget.Position(coord, 17.2f)
         val explicitId = 12345L
 
-        val cmd1 = MapCameraCommand(target, animate = true, requestId = explicitId)
-        MapCameraCommand(target, animate = true, requestId = explicitId)
+        val cmd1 = MapCameraCommand(target, requestId = explicitId)
+        MapCameraCommand(target, requestId = explicitId)
 
         // Same explicit requestId should be preserved
         assertEquals("explicit requestId should be preserved", explicitId, cmd1.requestId)
@@ -40,7 +41,7 @@ class MapCameraCommandTest {
     fun `same coordinate different zoom generates different targets`() {
         val coord = MapCoordinate(23.8103, 90.4125)
 
-        val target1 = MapCameraTarget.Position(coord, 18.0f)
+        val target1 = MapCameraTarget.Position(coord, 17.2f)
         val target2 = MapCameraTarget.Position(coord, 15.0f)
 
         // Different zoom levels should be different targets
