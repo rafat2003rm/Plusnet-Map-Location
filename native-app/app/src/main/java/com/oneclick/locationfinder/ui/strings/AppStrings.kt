@@ -16,6 +16,9 @@ enum class MessageKey {
     ERROR_GENERIC,
     ERROR_INTENT_FAILED,
     NO_FIX,
+
+    /** v3.3.7 audit M-2: an active capture was cancelled by ON_PAUSE (call, screen off). */
+    CAPTURE_INTERRUPTED,
 }
 
 /**
@@ -282,6 +285,7 @@ data class AppStrings(
         MessageKey.ERROR_GENERIC -> errorGeneric
         MessageKey.ERROR_INTENT_FAILED -> intentFailed
         MessageKey.NO_FIX -> noFixMessage
+        MessageKey.CAPTURE_INTERRUPTED -> msgCaptureInterrupted
     }
 
     fun updateNotificationTitle(versionName: String): String =
@@ -298,6 +302,33 @@ data class AppStrings(
     private val msgExportDone get() = if (isBangla) "ফাইল তৈরি হয়েছে" else "File created"
     private val msgBackupDone get() = if (isBangla) "ব্যাকআপ তৈরি হয়েছে" else "Backup created"
     private val msgImportDone get() = if (isBangla) "ব্যাকআপ ইম্পোর্ট হয়েছে" else "Backup imported"
+
+    /**
+     * v3.3.7 audit M-2: ON_PAUSE (incoming call, screen off, task switch)
+     * cancelled an active capture. The radios are already torn down; this
+     * message tells the worker exactly what happened instead of silently
+     * reverting to Idle.
+     */
+    private val msgCaptureInterrupted get() =
+        if (isBangla) "লোকেশন নেওয়া বন্ধ হয়েছে — আবার চেষ্টা করুন।"
+        else "Location capture interrupted — tap Capture to retry."
+
+    /**
+     * v3.3.7 audit H-2: honest photo-exclusion notice shown in the Backup
+     * section, the export confirmation and the import preview. Backups stay
+     * lightweight JSON-only by design — embedding Base64 photos would OOM
+     * 2–3 GB devices with hundreds of gate/pole photos.
+     *
+     * Deliberately a computed property, not a constructor parameter: the
+     * data-class constructor is already at the JVM's practical method-arity
+     * ceiling (the generated `copy$default` would exceed 255 arguments).
+     */
+    val backupPhotoNote: String
+        get() = if (isBangla) {
+            "ব্যাকআপে কাস্টমার রেকর্ড, PPPoE আইডি, স্থানাঙ্ক ও নোট সংরক্ষিত হয়। গেট/পোলের ছবি এই ফোনেই থাকে — ব্যাকআপ ফাইলে ছবি অন্তর্ভুক্ত হয় না।"
+        } else {
+            "Backups include customer records, PPPoE IDs, coordinates and notes. Gate/pole photos stay on this device and are not included in backup files."
+        }
 
     /** Long-press copy feedback, e.g. "Address copied" / "ঠিকানা কপি হয়েছে". */
     fun copiedField(label: String): String =
@@ -418,8 +449,10 @@ private val Bangla = AppStrings(
     copyCoordinates = "স্থানাঙ্ক কপি করুন",
     copyCoordsShort = "কপি করুন",
     searchHint = "নাম, ফোন, নোট বা স্থানাঙ্ক খুঁজুন…",
-    homeSearchHint = "কাস্টমারের নাম বা ফোন খুঁজুন…",
-    mapSearchHint = "কাস্টমার, ফোন বা ঠিকানা খুঁজুন…",
+    // v3.3.7 audit M-7: PPPoE / Customer ID is the primary field — the
+    // hints must lead with it in both languages.
+    homeSearchHint = "PPPoE আইডি, নাম, ফোন বা নোট খুঁজুন…",
+    mapSearchHint = "PPPoE আইডি, নাম বা ঠিকানা খুঁজুন…",
     clearSearch = "খোঁজ মুছুন",
     searchEmptyHint = "অন্য নামে চেষ্টা করুন, অথবা সংরক্ষিত তালিকা দেখুন।",
     mapSearchNoResults = "এই নাম, ফোন বা ঠিকানায় কোনো সংরক্ষিত কাস্টমার পাওয়া যাচ্ছে না।",
@@ -668,8 +701,10 @@ private val English = AppStrings(
     copyCoordinates = "Copy coordinates",
     copyCoordsShort = "Copy coords",
     searchHint = "Search name, phone, notes or coordinates…",
-    homeSearchHint = "Search customer name or phone…",
-    mapSearchHint = "Search customer, phone or address…",
+    // v3.3.7 audit M-7: PPPoE / Customer ID is the primary field — the
+    // hints must lead with it in both languages.
+    homeSearchHint = "Search PPPoE ID, name, phone or notes…",
+    mapSearchHint = "Search PPPoE ID, name or address…",
     clearSearch = "Clear search",
     searchEmptyHint = "Try a different name, or check the Saved list.",
     mapSearchNoResults = "No saved customer matches that name, phone or address.",

@@ -8,6 +8,7 @@ import com.oneclick.locationfinder.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,14 @@ data class UpdateUiState(
     val verifiedApk: File? = null,
     /** VersionCode of an optional update the user chose to skip this time. */
     val skippedOptionalVersionCode: Int = -1,
+    /**
+     * VersionCode of an optional update the user dismissed transiently
+     * (swipe-down / outside tap) this session — v3.3.7 audit M-8. In-memory
+     * only: it is never written to `update_prefs`, so a fresh process (or a
+     * newer release) can still offer the update. Only the explicit "Later"
+     * button records a permanent skip via [skippedOptionalVersionCode].
+     */
+    val dismissedOptionalVersionCode: Int = -1,
     /** VersionCode of the last update notification shown (for deduplication). */
     val lastNotifiedVersionCode: Int = -1,
     /** Epoch ms of the last successful manifest fetch (0 = never checked successfully). */
@@ -52,7 +61,8 @@ data class UpdateUiState(
         get() = decision == UpdateDecision.OPTIONAL_UPDATE_AVAILABLE &&
             manifest != null &&
             !UpdateManifestParser.isPlaceholder(manifest) &&
-            manifest.latestVersionCode != skippedOptionalVersionCode
+            manifest.latestVersionCode != skippedOptionalVersionCode &&
+            manifest.latestVersionCode != dismissedOptionalVersionCode
 }
 
 /**
@@ -92,6 +102,13 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
     private var startupChecked = false
+
+    /**
+     * Destination of the in-flight (or last) download, so cancellation can
+     * delete the file even when the download coroutine itself is gone
+     * (v3.3.7 audit M-3 — never strand an unverified APK on disk).
+     */
+    private var pendingDownloadFile: File? = null
 
     init {
         // First access to SharedPreferences loads the file from disk — do
@@ -215,6 +232,20 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(skippedOptionalVersionCode = manifest.latestVersionCode) }
     }
 
+    /**
+     * v3.3.7 audit M-8: swipe-down / outside-tap on the optional sheet
+     * closes it WITHOUT recording a permanent skip — only the explicit
+     * "Later" button writes `KEY_SKIPPED_OPTIONAL_VERSION_CODE`. The
+     * dismissal is in-memory and keyed to the exact versionCode, so the
+     * same release can still be offered after a process restart, and a
+     * newer release is never blocked by an old dismissal.
+     */
+    fun dismissOptionalUpdate() {
+        val manifest = _state.value.manifest ?: return
+        if (_state.value.decision != UpdateDecision.OPTIONAL_UPDATE_AVAILABLE) return
+        _state.update { it.copy(dismissedOptionalVersionCode = manifest.latestVersionCode) }
+    }
+
     fun startDownload() {
         val manifest = _state.value.manifest ?: return
         // Defence in depth: the placeholder manifest must never reach the
@@ -233,6 +264,9 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                     UpdateManifestParser.apkFileName(manifest.releaseTag),
                 )
             }
+            // v3.3.7 audit M-3: remember the destination so cancelDownload()
+            // can delete it even after this coroutine is cancelled.
+            pendingDownloadFile = destination
             _state.update {
                 it.copy(
                     isDownloading = true,
@@ -300,10 +334,15 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             // PackageManager archive parsing can throw runtime exceptions on
             // malformed files; without this catch they would escape the
             // coroutine unmapped and crash the app instead of surfacing an
-            // error state (v3.2.3 hardening).
+            // error state (v3.2.3 hardening). v3.3.7 audit M-3: a
+            // CancellationException mid-verification now deletes the
+            // unverified APK before rethrowing (NonCancellable inside
+            // verifyApkWithCleanup) — the file is never stranded on disk.
             val verification = try {
-                withContext(Dispatchers.IO) {
-                    ApkVerifier.verifyDownloadedApk(appContext, downloaded, manifest)
+                verifyApkWithCleanup(downloaded) {
+                    withContext(Dispatchers.IO) {
+                        ApkVerifier.verifyDownloadedApk(appContext, downloaded, manifest)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -353,6 +392,13 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     fun cancelDownload() {
         downloadJob?.cancel()
         downloadJob = null
+        // v3.3.7 audit M-3: a cancelled download must never leave a
+        // (possibly verified-but-uninstalled, or half-verified) APK behind —
+        // drop verifiedApk from the state and delete the destination file
+        // off the main thread. The downloader already removes its own .part
+        // file on cancellation.
+        val cancelledFile = pendingDownloadFile
+        pendingDownloadFile = null
         _state.update {
             it.copy(
                 isDownloading = false,
@@ -360,11 +406,41 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
                 downloadProgress = null,
                 bytesDownloaded = 0L,
                 totalBytes = 0L,
+                verifiedApk = null,
             )
+        }
+        if (cancelledFile != null) {
+            viewModelScope.launch(Dispatchers.IO) { cancelledFile.delete() }
         }
     }
 
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
+}
+
+/**
+ * Verification with guaranteed cleanup (v3.3.7 audit M-3), extracted from
+ * [UpdateViewModel.startDownload] so the contract is JVM-unit-testable:
+ *
+ * - verification succeeds → the result is returned and the APK is kept
+ *   (the caller decides whether it verified Ok or Failed);
+ * - verification throws [CancellationException] (e.g. the user swiped the
+ *   optional-update sheet away mid-verify) → the unverified APK is deleted
+ *   under [NonCancellable] (the delete survives the cancellation) and the
+ *   exception is rethrown — an unverified file is never stranded on disk;
+ * - any other exception propagates unchanged so the caller can map it to
+ *   `INVALID_APK` (its existing handler already deletes the file).
+ */
+internal suspend fun verifyApkWithCleanup(
+    downloaded: File,
+    verify: suspend () -> VerificationResult,
+): VerificationResult = try {
+    verify()
+} catch (e: CancellationException) {
+    withContext(NonCancellable + Dispatchers.IO) {
+        downloaded.delete()
+        Unit
+    }
+    throw e
 }

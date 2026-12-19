@@ -514,6 +514,56 @@ records untouched and safe).
   blue-dot draw, and remove the zoom `MapListener` on dispose. Commit
   `6acdb12` (`maybeEscape()` → `teardownRadios()`) ships in this release.
 
+## v3.3.7 — audit fix release (versionCode 22)
+
+Fixes every confirmed v3.3.6 audit finding (H-1..H-3, M-1..M-8, L-1,
+L-3..L-8). No schema change, no new dependency, no capture-workflow change.
+
+- **Customer identity normalisation (H-1):** `Validation.normaliseCustomerCode`
+  (trim → lowercase → strip `[\s\-_]`) feeds both `customerIdentityKey`
+  (duplicate detection in capture, import preview and import merge) and
+  `matchesCustomerQuery` (map/home search), so `"PNCM 059"`, `"PNCM-059"`,
+  `"pncm_059"` and `"PNCM059"` are one customer for matching while Room
+  keeps the user's trimmed display text — zero migration.
+- **Backup honesty (H-2):** backups stay JSON-only by design; a bilingual
+  `backupPhotoNote` now states in the Backup section, export confirmation
+  and import preview that gate/pole photos stay on the device.
+- **Pin-Adjust race (H-3):** the `PinAdjustMap` center poll skips
+  pre-layout ticks (`!isLayoutOccurred || width/height <= 0`) and null
+  projections with `continue`, so confirming without panning can never
+  write a top-left-corner coordinate into the draft.
+- **Map selection (M-1) + cluster zoom (L-7):** single pins are indexed by
+  customer id so a tap re-icons the old/new selection in place (no camera
+  move, no rebuild); cluster taps compute the target zoom from
+  `zoomLevelDouble` and animate once via `animateTo(point, zoom, duration)`.
+- **Capture interruption (M-2):** `ON_PAUSE` cancelling a `Locating`
+  capture keeps the immediate radio teardown and now emits
+  `MessageKey.CAPTURE_INTERRUPTED` (bilingual snackbar) instead of a
+  silent revert to Idle.
+- **Updater cleanup (M-3):** `cancelDownload()` resets `verifiedApk` and
+  deletes the destination APK on IO; `verifyApkWithCleanup` (pure,
+  unit-tested) deletes the unverified APK under `NonCancellable` when
+  verification is cancelled, then rethrows.
+- **Startup hygiene (M-4/M-5):** `CustomerPhotoSweep` (pure, unit-tested)
+  deletes unreferenced `.webp` photos (keep-set from the new lightweight
+  `CustomerLocationDao.getAllPhotoPaths` query) and wipes
+  `cacheDir/camera_capture`; everything except the osmdroid
+  `Configuration` — prefs read, notification channel, WorkManager
+  schedule and the sweep — runs in an application-scoped `Dispatchers.IO`
+  coroutine in `PlusnetApp.onCreate()`.
+- **Optional-update dismissal (M-8):** swipe/outside-tap closes the sheet
+  via an in-memory `dismissedOptionalVersionCode` (never persisted, keyed
+  to the exact version); only the "Later" button writes
+  `KEY_SKIPPED_OPTIONAL_VERSION_CODE`. A newer release is never blocked by
+  an old dismissal.
+- **Small hardening:** WorkManager `ListenableWorker` constructor keep
+  rule (M-6, minify stays off); PPPoE-first search hints (M-7); LRU-capped
+  (32) cluster-badge cache with a `99+` label (L-1); DST-safe `Format.endOfDay`
+  (+1 calendar day at midnight − 1 ms) (L-3); duplicate validation loop
+  removed (L-4); `rememberSaveable`-persisted pending export kind+range
+  (L-5); `cacheDir/exports` wiped before each shared export (L-6); strict
+  literal delimiters in `MiniJson` (`"truex"` rejected) (L-8).
+
 ## Known limitations
 
 - ARM APKs only (`arm64-v8a`/`armeabi-v7a`) for minimum APK size; osmdroid itself is pure Java with no native library, so an x86 variant is feasible if ever needed.

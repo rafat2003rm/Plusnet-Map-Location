@@ -383,6 +383,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             onDownload = { updateViewModel.startDownload() },
             onSkip = { updateViewModel.skipOptionalUpdate() },
             onCancelDownload = { updateViewModel.cancelDownload() },
+            onDismissSheet = { updateViewModel.dismissOptionalUpdate() },
             onError = { key -> viewModel.notifyMessage(key) },
         )
     }

@@ -199,6 +199,11 @@ object Intents {
     ): Intent? = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+            // v3.3.7 audit L-6: shared exports can be multi-MB PDFs — wipe
+            // previous share files first so they cannot accumulate across
+            // days of end-of-day sharing. Only this app's cache subdir is
+            // ever touched.
+            dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, fileName)
             file.writeBytes(bytes)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

@@ -63,16 +63,21 @@ Rules enforced in `CustomerRepository` + `Validation`:
   name/phone/customerCode/floorFlat/boxInfo/notes/category/address/coordinates
   + date range (Saved screen)
 - `observeTotalCount`, `observeCountSince(dayStart)`, `countInRange`
-- `getInRange` (export, chronological), `getAllOnce` (backup/duplicates)
+- `getInRange` (export, chronological), `getAllOnce` (backup/duplicates),
+  `getAllPhotoPaths` (v3.3.7: the keep-set for the startup orphan-photo sweep)
 - Writes: `insert`, `insertAll`, `completeDraft`, `updateDetails`,
   `updateAddress`, `updatePhotoPath`, `deleteById`
 
-## Duplicate rule (unchanged from v2)
+## Duplicate rule (code-first since v3.3.1, separator-insensitive since v3.3.7)
 
-A duplicate = same coordinates at 6-decimal display precision **and** same
-name ignoring case/extra whitespace. Same place under a different name is
+A duplicate = same coordinates at 6-decimal display precision **and** the
+same PPPoE / Customer ID (`customerCode`) under
+`Validation.normaliseCustomerCode` — trimmed, case-insensitive, and with
+whitespace/hyphens/underscores stripped (`PNCM-059` = `pncm 059` =
+`PNCM059`). Legacy records without `customerCode` fall back to the name
+(ignoring case/extra whitespace). Same place under a different ID/name is
 allowed. Manual save warns via a confirmation dialog; backup import skips
-duplicates (same id, or same coordinates+name) and never overwrites.
+duplicates (same id, or same identity key) and never overwrites.
 
 ## Backup formats
 

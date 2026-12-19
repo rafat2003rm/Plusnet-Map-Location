@@ -447,9 +447,17 @@ private fun OsmdroidPinAdjustCanvas(
         while (true) {
             delay(300L)
             if (disposed) return@LaunchedEffect
-            // After MapView.onDetach() the projection is null — stop polling
-            // instead of crashing on a stray frame during teardown.
-            val projection = mv.projection ?: return@LaunchedEffect
+            // v3.3.7 audit H-3: never sample pre-layout geometry. Before the
+            // first layout pass width/height are 0 and fromPixels(0, 0)
+            // returns the TOP-LEFT corner, which would overwrite the draft
+            // coordinate without the user panning at all. Transient
+            // pre-layout/null states are skipped with `continue` — only the
+            // permanent disposed state stops the poll.
+            if (!mv.isLayoutOccurred || mv.width <= 0 || mv.height <= 0) continue
+            // After MapView.onDetach() the projection is null — skip this
+            // tick instead of crashing on a stray frame during teardown
+            // (the coroutine is cancelled on dispose anyway).
+            val projection = mv.projection ?: continue
             val center = projection.fromPixels(mv.width / 2, mv.height / 2)
             if (Math.abs(center.latitude - lastLat) > 0.00005 ||
                 Math.abs(center.longitude - lastLng) > 0.00005

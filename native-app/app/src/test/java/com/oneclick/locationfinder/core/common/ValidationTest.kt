@@ -132,6 +132,88 @@ class ValidationTest {
         assertEquals("01712345", Validation.phoneDigits("01712-345"))
     }
 
+    // ---- v3.3.7 audit H-1: normalised PPPoE / Customer ID ----
+
+    @Test
+    fun `normaliseCustomerCode trims lowercases and strips separators`() {
+        assertEquals("pncm059", Validation.normaliseCustomerCode("PNCM 059"))
+        assertEquals("pncm059", Validation.normaliseCustomerCode("PNCM-059"))
+        assertEquals("pncm059", Validation.normaliseCustomerCode("pncm_059"))
+        assertEquals("pncm059", Validation.normaliseCustomerCode("PNCM059"))
+        assertEquals("pncm059", Validation.normaliseCustomerCode("  pncm - 059  "))
+        assertEquals("pncm059", Validation.normaliseCustomerCode("PNCM\t0_5-9"))
+        assertEquals("", Validation.normaliseCustomerCode("   "))
+        assertEquals("", Validation.normaliseCustomerCode("-_ "))
+    }
+
+    @Test
+    fun `duplicate detection collides across separator variants of the same customer code`() {
+        val records = listOf(
+            entity("1", "Rahim Traders", 23.810332, 90.412518).copy(customerCode = "PNCM-059"),
+        )
+        // "PNCM059", "PNCM-059" and "pncm 059" are the SAME customer id.
+        assertNotNull(
+            Validation.findDuplicate(records, "Any Name", 23.810332, 90.412518, customerCode = "PNCM059"),
+        )
+        assertNotNull(
+            Validation.findDuplicate(records, "Any Name", 23.810332, 90.412518, customerCode = "PNCM-059"),
+        )
+        assertNotNull(
+            Validation.findDuplicate(records, "Any Name", 23.810332, 90.412518, customerCode = "pncm 059"),
+        )
+        assertNotNull(
+            Validation.findDuplicate(records, "Any Name", 23.810332, 90.412518, customerCode = "pncm_059"),
+        )
+        // A genuinely different code never collides.
+        assertNull(
+            Validation.findDuplicate(records, "Any Name", 23.810332, 90.412518, customerCode = "PNCM060"),
+        )
+    }
+
+    @Test
+    fun `customer search matches across separator variants of the same customer code`() {
+        // Stored "PNCM-059" is found by "PNCM059" and vice versa.
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "", address = "", notes = "", category = "",
+                query = "PNCM059", customerCode = "PNCM-059",
+            ),
+        )
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "", address = "", notes = "", category = "",
+                query = "PNCM-059", customerCode = "PNCM059",
+            ),
+        )
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "", address = "", notes = "", category = "",
+                query = "pncm 059", customerCode = "PNCM_059",
+            ),
+        )
+        // Partial fragments still match.
+        assertTrue(
+            Validation.matchesCustomerQuery(
+                name = "", address = "", notes = "", category = "",
+                query = "059", customerCode = "PNCM-059",
+            ),
+        )
+        // A different code does not match.
+        assertFalse(
+            Validation.matchesCustomerQuery(
+                name = "", address = "", notes = "", category = "",
+                query = "PNCM060", customerCode = "PNCM-059",
+            ),
+        )
+        // A separator-only query never matches everything.
+        assertFalse(
+            Validation.matchesCustomerQuery(
+                name = "", address = "", notes = "", category = "",
+                query = "-_ ", customerCode = "PNCM-059",
+            ),
+        )
+    }
+
     @Test
     fun `customer search matches phone by display form and by digits`() {
         assertTrue(

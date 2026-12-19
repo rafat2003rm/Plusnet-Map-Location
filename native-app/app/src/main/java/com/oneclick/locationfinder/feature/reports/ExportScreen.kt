@@ -110,7 +110,25 @@ fun ExportScreen(
     var busy by remember { mutableStateOf(false) }
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
-    var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
+
+    // v3.3.7 audit L-5: process-death-safe pending export. The system file
+    // picker can outlive the process (low-RAM phones kill it constantly);
+    // the picked kind + exact range survive recreation through
+    // rememberSaveable, so a completed pick is never silently dropped.
+    // Stored as Bundle-safe primitives (-1 ordinal = "no pending export").
+    var pendingExportKindOrdinal by rememberSaveable { mutableIntStateOf(-1) }
+    var pendingExportFrom by rememberSaveable { mutableStateOf(0L) }
+    var pendingExportTo by rememberSaveable { mutableStateOf(0L) }
+    fun pendingExportSnapshot(): PendingExport? {
+        val kind = ExportKind.values().firstOrNull { it.ordinal == pendingExportKindOrdinal }
+            ?: return null
+        return PendingExport(kind, pendingExportFrom to pendingExportTo)
+    }
+    fun setPendingExport(export: PendingExport?) {
+        pendingExportKindOrdinal = export?.kind?.ordinal ?: -1
+        pendingExportFrom = export?.range?.first ?: 0L
+        pendingExportTo = export?.range?.second ?: 0L
+    }
 
     val (fromMillis, toMillis) = remember(range, customFrom, customTo) {
         val now = System.currentTimeMillis()
@@ -175,7 +193,8 @@ fun ExportScreen(
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*"),
     ) { uri ->
-        val snapshot = pendingExport
+        val snapshot = pendingExportSnapshot()
+        setPendingExport(null)
         if (uri != null && snapshot != null) {
             busy = true
             scope.launch {
@@ -197,7 +216,7 @@ fun ExportScreen(
     }
 
     fun onSaveClicked(kind: ExportKind) {
-        pendingExport = PendingExport(kind, fromMillis to toMillis)
+        setPendingExport(PendingExport(kind, fromMillis to toMillis))
         saveLauncher.launch(fileNameFor(kind))
     }
 

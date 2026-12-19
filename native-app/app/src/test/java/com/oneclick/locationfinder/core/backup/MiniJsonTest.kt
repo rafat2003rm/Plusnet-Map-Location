@@ -52,4 +52,27 @@ class MiniJsonTest {
         assertEquals(emptyMap<String, Any?>(), MiniJson.parse("{}"))
         assertEquals(emptyList<Any?>(), MiniJson.parse("  [ ] "))
     }
+
+    @Test
+    fun `literals must end at EOF or a valid JSON delimiter (v3_3_7 L-8)`() {
+        // Trailing junk after a literal is rejected, never silently parsed.
+        listOf("truex", "nullx", "falsey", "[truex]", "{\"a\":nullx}", "[1, truese]").forEach { bad ->
+            try {
+                MiniJson.parse(bad)
+                fail("expected parse failure for: $bad")
+            } catch (e: MiniJson.ParseException) {
+                assertTrue(e.message!!.isNotEmpty())
+            }
+        }
+        // Valid delimiters after literals still parse (bare, in arrays, in
+        // objects, and with whitespace between literal and delimiter).
+        assertEquals(true, MiniJson.parse("true"))
+        assertEquals(listOf<Any?>(true, false, null), MiniJson.parse("[true,false,null]"))
+        assertEquals(
+            mapOf<String, Any?>("a" to true, "b" to null, "c" to false),
+            MiniJson.parse("""{"a":true,"b":null,"c":false}"""),
+        )
+        assertEquals(listOf<Any?>(1.0, true), MiniJson.parse("[1 , true ]"))
+        assertEquals(true, MiniJson.parse(" true "))
+    }
 }

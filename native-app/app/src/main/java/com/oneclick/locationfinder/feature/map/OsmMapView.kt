@@ -169,6 +169,10 @@ internal fun OsmdroidMapView(
 
     // Customer markers persist across recompositions and layer switches.
     val customerMarkers: MutableList<Marker> = remember { mutableListOf() }
+    // v3.3.7 audit M-1: customer id -> single-pin marker, so a tap can
+    // re-icon the old and the new selection IN PLACE (no camera move, no
+    // marker rebuild, no flickering overlay).
+    val markersByCustomerId: MutableMap<String, Marker> = remember { mutableMapOf() }
     val myLocationOverlays: MutableList<LocationOverlay> = remember { mutableListOf() }
 
     val mapViewRef = remember(context) {
@@ -253,6 +257,7 @@ internal fun OsmdroidMapView(
             }
             myLocationOverlays.clear()
             customerMarkers.clear()
+            markersByCustomerId.clear()
             // v3.3.6 leak fix: osmdroid only auto-releases its tile provider,
             // projection and handlers when the view detaches in destroy mode;
             // a Compose-discarded MapView would otherwise keep tile-loader
@@ -296,6 +301,7 @@ internal fun OsmdroidMapView(
             mv.overlayManager.remove(m)
         }
         customerMarkers.clear()
+        markersByCustomerId.clear()
 
         val zoom = mv.zoomLevelDouble
         val items = MarkerClusterer.clusterFromEntities(customersState, zoom)
@@ -328,6 +334,7 @@ internal fun OsmdroidMapView(
                     }
                     mv.overlayManager.add(marker)
                     customerMarkers.add(marker)
+                    markersByCustomerId[customer.id] = marker
                 }
                 is ClusterItem.Cluster -> {
                     val marker = Marker(mv).apply {
@@ -337,14 +344,17 @@ internal fun OsmdroidMapView(
                         setInfoWindow(null as InfoWindow?)
                     }
                     marker.setOnMarkerClickListener { _, _ ->
+                        // v3.3.7 audit L-7: ONE smooth camera call — compute
+                        // the target zoom from the live double zoom and pass
+                        // it to animateTo directly, instead of the old
+                        // animateTo followed by an abrupt setZoom jump.
+                        val targetZoom = (mv.zoomLevelDouble + CLUSTER_EXPAND_ZOOM_STEP)
+                            .coerceIn(mv.minZoomLevel, mv.maxZoomLevel)
                         ctrl.animateTo(
                             GeoPoint(item.latitude, item.longitude),
-                            null,
+                            targetZoom,
                             MAP_CAMERA_DURATION_MS.toLong(),
                         )
-                        val targetZoom = (currentZoom + CLUSTER_EXPAND_ZOOM_STEP)
-                            .coerceIn(mv.minZoomLevel, mv.maxZoomLevel)
-                        ctrl.setZoom(targetZoom)
                         true
                     }
                     mv.overlayManager.add(marker)
@@ -353,6 +363,25 @@ internal fun OsmdroidMapView(
             }
         }
         mv.invalidate()
+    }
+
+    // v3.3.7 audit M-1: tapping a customer pin immediately switches THAT pin
+    // to the selected artwork and restores the previously selected pin to
+    // normal/draft — in place, without requiring a camera move, zoom change
+    // or marker rebuild (the old build keyed the icons on a snapshot of
+    // selectedId that only refreshed on the next customers/zoom change).
+    LaunchedEffect(selectedId) {
+        for ((id, marker) in markersByCustomerId) {
+            val customer = customersState.firstOrNull { c -> c.id == id } ?: continue
+            marker.setIcon(
+                when {
+                    selectedId == id -> pinArt.selected
+                    customer.isDraft -> pinArt.draft
+                    else -> pinArt.normal
+                },
+            )
+        }
+        mapViewRef.invalidate()
     }
 
     // Camera commands

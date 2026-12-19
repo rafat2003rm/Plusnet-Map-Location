@@ -87,6 +87,18 @@ object MiniJson {
                 throw ParseException("Invalid literal at index $pos.")
             }
             pos += word.length
+            // v3.3.7 audit L-8: strict literal delimiter — the literal must
+            // end at EOF or a valid JSON delimiter (whitespace, ',', ']',
+            // '}'). "truex", "nulls" and "falsey" are rejected instead of
+            // silently parsing the prefix.
+            if (pos < text.length) {
+                val next = text[pos]
+                if (!next.isWhitespace() && next != ',' && next != ']' && next != '}') {
+                    throw ParseException(
+                        "Unexpected character '$next' after literal at index ${pos - 1}.",
+                    )
+                }
+            }
             return value
         }
 

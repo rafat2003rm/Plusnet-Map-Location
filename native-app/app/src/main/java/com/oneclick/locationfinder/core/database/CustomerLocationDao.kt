@@ -94,6 +94,14 @@ interface CustomerLocationDao {
     @Query("SELECT * FROM customers ORDER BY createdAt ASC")
     suspend fun getAllOnce(): List<CustomerLocationEntity>
 
+    /**
+     * Every non-empty photoPath Room references (v3.3.7 audit M-4) — the
+     * keep-set for the startup orphan-photo sweep. Lightweight: selects one
+     * column only, never loads full rows just to list photo paths.
+     */
+    @Query("SELECT photoPath FROM customers WHERE photoPath != ''")
+    suspend fun getAllPhotoPaths(): List<String>
+
     /** Draft-first capture: insert happens the moment a valid fix arrives. */
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: CustomerLocationEntity)

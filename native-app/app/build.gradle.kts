@@ -48,13 +48,17 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.6 (Plusweb Location): Google-Maps-quality map pins
-        // (crisp vector teardrops, cached bitmaps, count-badge clusters),
-        // GPS target icon on the my-location FAB, working "GPS ready — tap
-        // to capture" pill, zoom-driven cluster sync, sharp +1 over-zoom
-        // ceiling, explicit osmdroid teardown (tile/lifecycle leak fix),
-        // and a clean lintRelease. Room schema v3 and all contracts
-        // unchanged.
+        // Version 3.3.7 (Plusweb Location): v3.3.6 audit fix release —
+        // separator-insensitive PPPoE/Customer-ID duplicate detection &
+        // search, honest backup photo-exclusion notice, PinAdjustMap
+        // pre-layout (0,0) overwrite race fixed, tap-to-select pin
+        // highlight in place, ON_PAUSE capture-interruption message,
+        // update-cancel APK cleanup, startup orphan-photo/camera-temp
+        // sweep off the main thread, WorkManager keep rule, PPPoE-first
+        // search hints, no permanent skip on optional-update swipe,
+        // bounded cluster-badge LRU, DST-safe endOfDay, process-death-safe
+        // export, shared-export cache cleanup, strict MiniJson literals.
+        // Room schema v3 and all contracts unchanged.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
@@ -62,15 +66,15 @@ android {
         // 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8,
         // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
         // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5,
-        // 21 = v3.3.6.
+        // 21 = v3.3.6, 22 = v3.3.7.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 21
-        versionName = "3.3.6"
+        versionCode = 22
+        versionName = "3.3.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

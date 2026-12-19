@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.6 (`versionCode 21`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.7 (`versionCode 22`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -73,7 +73,8 @@ WebP gate/pole photos, and one-tap KML export),
 18 = v3.3.3 (thermal GPS lifecycle fix, osmdroid 2D map migration replacing MapLibre, cross-tab pin isolation, adaptive 2-tier fast-lock GPS),
 19 = v3.3.4 (blue-dot guard fix, my-location FAB restore, tile/pinch-zoom hardening, 18 s cold-start capture),
 20 = v3.3.5 (indoor capture unblocked with fused-first precision + always-on hardware GNSS, false Wi-Fi-throttle warning removed, fused-first my-location FAB, osmdroid zoom buttons hidden),
-21 = v3.3.6 (Google-Maps-quality vector map pins with cached marker bitmaps + count-badge clusters, GPS target FAB icon, clickable "GPS ready — tap to capture" pill, zoom-synced debounced clustering, sharp +1 over-zoom ceiling, explicit osmdroid onDetach leak fix, cleaner lintRelease).
+21 = v3.3.6 (Google-Maps-quality vector map pins with cached marker bitmaps + count-badge clusters, GPS target FAB icon, clickable "GPS ready — tap to capture" pill, zoom-synced debounced clustering, sharp +1 over-zoom ceiling, explicit osmdroid onDetach leak fix, cleaner lintRelease),
+ 22 = v3.3.7 (v3.3.6 audit fix release: separator-insensitive PPPoE/Customer-ID duplicate detection + search, honest backup photo-exclusion notice, PinAdjustMap pre-layout (0,0) overwrite race fixed, tap-to-select pin highlight in place, ON_PAUSE capture-interruption message, update-cancel APK cleanup, startup orphan-photo/camera-temp sweep off the main thread, WorkManager keep rule, PPPoE-first search hints, no permanent skip on optional-update swipe, bounded cluster-badge LRU, DST-safe endOfDay, process-death-safe export, shared-export cache cleanup, smooth cluster tap zoom, strict MiniJson literals).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.

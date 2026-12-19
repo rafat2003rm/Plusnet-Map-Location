@@ -287,6 +287,14 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // v3.3.7 audit H-2: honest photo-exclusion notice — backups are
+            // lightweight JSON-only by design (photos stay on the device).
+            Spacer(Modifier.height(6.dp))
+            Text(
+                strings.backupPhotoNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = { showExportPasswordDialog = true },
@@ -468,6 +476,14 @@ fun SettingsScreen(
             title = { Text(strings.exportBackup) },
             text = {
                 Column {
+                    // v3.3.7 audit H-2: repeat the photo-exclusion notice at
+                    // the moment of export confirmation.
+                    Text(
+                        strings.backupPhotoNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -585,6 +601,14 @@ fun SettingsScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(strings.importEncryptedNote)
                     }
+                    // v3.3.7 audit H-2: set expectations before import — the
+                    // backup file never carries gate/pole photos.
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        strings.backupPhotoNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             },
             confirmButton = {

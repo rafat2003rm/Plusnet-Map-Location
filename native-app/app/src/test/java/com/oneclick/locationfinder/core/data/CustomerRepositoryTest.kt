@@ -68,6 +68,9 @@ private class FakeDao : CustomerLocationDao {
 
     override suspend fun getAllOnce(): List<CustomerLocationEntity> = rows.toList()
 
+    override suspend fun getAllPhotoPaths(): List<String> =
+        rows.map { it.photoPath }.filter { it.isNotBlank() }
+
     override suspend fun insert(entity: CustomerLocationEntity) {
         check(rows.none { it.id == entity.id }) { "duplicate id" }
         rows += entity
@@ -389,6 +392,46 @@ class CustomerRepositoryTest {
         // Different customerCode should not be duplicate
         val notDuplicate = repo.findDuplicate("New Name", 23.810332, 90.412518, "OTHER_CODE", excludeId = null)
         assertNull(notDuplicate)
+    }
+
+    @Test
+    fun `duplicate detection collides across separator variants (v3_3_7 H-1)`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 5_000L)
+        repo.completeDraft(draft.id, "Existing", "", "", customerCode = "PNCM-059", nowMillis = 6_000L)
+
+        // The display text stays exactly as typed (zero migration) …
+        assertEquals("PNCM-059", dao.rows.single().customerCode)
+
+        // … but every separator/case variant collides as the same customer.
+        assertNotNull(
+            repo.findDuplicate("New Name", 23.810332, 90.412518, "PNCM059", excludeId = null),
+        )
+        assertNotNull(
+            repo.findDuplicate("New Name", 23.810332, 90.412518, "pncm 059", excludeId = null),
+        )
+        assertNotNull(
+            repo.findDuplicate("New Name", 23.810332, 90.412518, "pncm_059", excludeId = null),
+        )
+        assertNull(
+            repo.findDuplicate("New Name", 23.810332, 90.412518, "PNCM060", excludeId = null),
+        )
+    }
+
+    @Test
+    fun `import skips separator-variant duplicates of the same customer code (v3_3_7 H-1)`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        dao.rows += entity("existing-1", "", 23.810332, 90.412518, customerCode = "PNCM059")
+
+        val result = repo.importLocations(
+            listOf(entity("incoming-1", "", 23.810332, 90.412518, customerCode = "pncm-059")),
+        )
+
+        assertEquals(0, result.imported)
+        assertEquals(1, result.skippedDuplicates)
+        assertNull(dao.rows.firstOrNull { it.id == "incoming-1" })
     }
 
     @Test

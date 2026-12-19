@@ -303,9 +303,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         appResumed = false
         locationProvider.stopMapDotListener()
         if (_captureState.value is CaptureUiState.Locating) {
+            // Cancelling the job cancels capturePrecisionFix's suspension;
+            // its `finally { teardownRadios() }` shuts every radio down
+            // immediately (v3.3.5 contract).
             captureJob?.cancel()
             captureJob = null
             _captureState.value = CaptureUiState.Idle
+            // v3.3.7 audit M-2: an interruption (incoming call, screen off,
+            // task switch) must never revert to Idle silently — the worker
+            // needs to know the capture stopped and to tap Capture again.
+            notifyMessage(com.oneclick.locationfinder.ui.strings.MessageKey.CAPTURE_INTERRUPTED)
         }
     }
 

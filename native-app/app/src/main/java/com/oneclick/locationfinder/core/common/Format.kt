@@ -83,5 +83,24 @@ object Format {
         return cal.timeInMillis
     }
 
-    fun endOfDay(millis: Long): Long = startOfDay(millis) + 86_400_000L - 1L
+    /**
+     * Local end-of-day (epoch ms, …59.999) for "today" filters/counts.
+     *
+     * v3.3.7 audit L-3: DST-safe. The old `startOfDay + 86_400_000 - 1`
+     * assumed every local day is exactly 24 h — on a DST spring-forward day
+     * it leaked into the NEXT day (up to 00:59:59.999), and on a fall-back
+     * day it cut off the last real hour (23:00–23:59:59.999 local). Advancing
+     * the Calendar by +1 day at midnight and subtracting 1 ms follows the
+     * zone's actual day length.
+     */
+    fun endOfDay(millis: Long): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = millis
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return cal.timeInMillis - 1L
+    }
 }

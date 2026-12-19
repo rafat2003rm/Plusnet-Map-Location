@@ -53,6 +53,9 @@ import com.oneclick.locationfinder.ui.strings.MessageKey
  * card, byte-level progress, and full-width actions. "Later" skips this
  * exact version; downloading/verifying/installing happens in place and
  * can be cancelled while it is only an optional update.
+ *
+ * v3.3.7 audit M-8: swipe-down / outside-tap closes the sheet WITHOUT
+ * recording a permanent skip — only the explicit "Later" button does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +66,7 @@ fun OptionalUpdateSheet(
     onDownload: () -> Unit,
     onSkip: () -> Unit,
     onCancelDownload: () -> Unit,
+    onDismissSheet: () -> Unit,
     onError: (MessageKey) -> Unit = {},
 ) {
     val manifest = state.manifest ?: return
@@ -83,7 +87,12 @@ fun OptionalUpdateSheet(
 
     ModalBottomSheet(
         onDismissRequest = {
-            if (state.isDownloading) onCancelDownload() else onSkip()
+            // v3.3.7 audit M-8: swipe/outside-tap only closes the sheet
+            // (cancelling an active download first, so no bytes keep
+            // flowing). The permanent skip is written ONLY by the explicit
+            // "Later" button below — never by a stray gesture.
+            if (state.isDownloading) onCancelDownload()
+            onDismissSheet()
         },
     ) {
         Column(

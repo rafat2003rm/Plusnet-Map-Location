@@ -12,6 +12,10 @@
   prefer them, use a long unique password, and remember losing it means
   losing that backup. Legacy v1 web backups may contain old password
   *hashes*; the native import ignores the users section entirely.
+  **Backups carry records, PPPoE IDs, coordinates and notes only — local
+  gate/pole photos stay in app-private storage and are never embedded in
+  backup files** (v3.3.7: the app states this in the Backup section, the
+  export confirmation and the import preview).
 - **Exports** are generated locally. CSV keeps formula-injection
   neutralisation for text fields; files leave the device only via the
   user's chosen SAF location or share target (FileProvider, per-intent

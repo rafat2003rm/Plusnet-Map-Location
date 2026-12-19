@@ -74,6 +74,26 @@ class CustomerPhotoStore(
 
     fun exists(path: String): Boolean = path.isNotBlank() && managedFile(path)?.isFile == true
 
+    /**
+     * Startup orphan sweep (v3.3.7 audit M-4): deletes every `.webp` in the
+     * private photo directory that is not in [referencedPaths] (the paths
+     * Room still points at). Runs on [ioDispatcher]; returns the deleted
+     * count for diagnostics.
+     */
+    suspend fun sweepOrphans(referencedPaths: Set<String>): Int = withContext(ioDispatcher) {
+        CustomerPhotoSweep.deleteOrphans(photosDirectory, referencedPaths)
+    }
+
+    /**
+     * Startup camera-temp sweep (v3.3.7 audit M-4): wipes
+     * `cacheDir/camera_capture` — it only ever holds files mid-capture, so
+     * anything left from a previous process is garbage. Runs on
+     * [ioDispatcher]; returns the deleted count.
+     */
+    suspend fun clearCameraTempCache(): Int = withContext(ioDispatcher) {
+        CustomerPhotoSweep.clearDirectory(File(appContext.cacheDir, "camera_capture"))
+    }
+
     private fun decodeBitmap(source: Uri): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }

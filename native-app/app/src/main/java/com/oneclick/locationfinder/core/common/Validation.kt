@@ -37,6 +37,21 @@ object Validation {
     /** Trim and collapse repeated whitespace (keeps Bangla text intact). */
     fun normalizeName(name: String): String = name.trim().replace(Regex("\\s+"), " ")
 
+    private val customerCodeSeparators = Regex("[\\s\\-_]")
+
+    /**
+     * Canonical comparison form of a PPPoE / Customer ID (v3.3.7 audit H-1):
+     * trim, lowercase, and strip every whitespace character, hyphen and
+     * underscore. `"PNCM 059"`, `"PNCM-059"`, `"pncm_059"` and `"PNCM059"`
+     * all normalise to `"pncm059"`, so the same ID typed or printed with
+     * different separators collides as a duplicate and matches in search.
+     *
+     * Comparison-only: Room keeps storing the user's trimmed display text
+     * (`customerCode`) — no migration, no display change.
+     */
+    fun normaliseCustomerCode(value: String): String =
+        value.trim().lowercase(Locale.ROOT).let { customerCodeSeparators.replace(it, "") }
+
     fun validateName(name: String): String {
         val normalized = normalizeName(name)
         require(normalized.length <= MAX_NAME_LENGTH) {
@@ -164,11 +179,21 @@ object Validation {
             q in phone.trim().lowercase(Locale.ROOT) ||
                 (queryDigits.isNotEmpty() && queryDigits in phoneDigits(phone))
             )
+        // PPPoE / Customer ID (v3.3.7 audit H-1): separator-insensitive match
+        // on the normalised form, so searching "PNCM059" finds "PNCM-059"
+        // and vice versa. A query that is only separators never matches.
+        val codeHit = customerCode.isNotBlank() && run {
+            val normalisedCode = normaliseCustomerCode(customerCode)
+            val normalisedQuery = normaliseCustomerCode(q)
+            normalisedCode.isNotEmpty() &&
+                normalisedQuery.isNotEmpty() &&
+                normalisedQuery in normalisedCode
+        }
         return q in normalizeName(name).lowercase(Locale.ROOT) ||
             q in address.trim().lowercase(Locale.ROOT) ||
             q in notes.trim().lowercase(Locale.ROOT) ||
             q in category.trim().lowercase(Locale.ROOT) ||
-            q in customerCode.trim().lowercase(Locale.ROOT) ||
+            codeHit ||
             q in floorFlat.trim().lowercase(Locale.ROOT) ||
             q in boxInfo.trim().lowercase(Locale.ROOT) ||
             phoneHit
@@ -185,15 +210,18 @@ object Validation {
         customerName: String,
     ): String? {
         val coordinate = coordinateKey(latitude, longitude)
-        val code = customerCode.trim().lowercase(Locale.ROOT)
+        // v3.3.7 audit H-1: normalised (separator-insensitive) customer code,
+        // so "PNCM-059" and "pncm 059" collide as duplicates of "PNCM059".
+        val code = normaliseCustomerCode(customerCode)
         if (code.isNotBlank()) return "$coordinate|code:$code"
         val normalizedName = normalizeName(customerName).lowercase(Locale.ROOT)
         return if (normalizedName.isNotBlank()) "$coordinate|name:$normalizedName" else null
     }
 
     /**
-     * Accidental-duplicate guard: primarily match on customerCode (case-insensitive)
-     * when present; fallback to name+coordinates for legacy records without customerCode.
+     * Accidental-duplicate guard: primarily match on customerCode (case- and
+     * separator-insensitive via [normaliseCustomerCode]) when present;
+     * fallback to name+coordinates for legacy records without customerCode.
      */
     fun findDuplicate(
         records: List<CustomerLocationEntity>,

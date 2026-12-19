@@ -29,6 +29,13 @@ cd native-app
 | `OsmdroidTileSourcesTest` (v3.3.3) | Pure JVM: OSM Street URL uses exact `{z}/{x}/{y}` and maxZoom 19; Esri Street/Imagery/Boundaries/Dark use exact `{z}/{y}/{x}` with maxZoom 16/18/16/15 and minZoom 0; layer resolution maps Street/RasterStreet→OSM, Satellite→Imagery+Boundaries overlay, Dark→Dark Gray Base. |
 | `MarkerClustererTest` (v3.3.3) | Pure JVM: zoom >= 15.5 yields individual `Single` pins; zoom < 15.5 clusters dense points into `Cluster` count badges with sorted ids and centroids near members; every point represented exactly once; empty input returns empty. |
 | `MapZoomPolicyTest` (v3.3.6) | Pure JVM: view max zoom = every tile source's native max + exactly 1 sharp over-zoom level (OSM 19→20, Esri Imagery 18→19, Esri Street/Boundaries 16→17, Dark 15→16) with the 21.0 hard ceiling and min-zoom clamp — the v3.3.5 two-level overscan regression can never come back; the debounced re-cluster rule fires on ≥0.4 zoom-level deltas or any crossing of the 15.5 cluster/split threshold (both directions), ignores sub-0.4 pinch jitter and non-finite zoom; the clusterer threshold stays in sync with the policy (15.5 → singles, 15.49 → dense points cluster). |
+| `ValidationTest` customer-code cases (v3.3.7 H-1) | `normaliseCustomerCode` trims/lowercases/strips whitespace-hyphens-underscores (`"PNCM 059"` = `"PNCM-059"` = `"pncm_059"` = `"PNCM059"`); `findDuplicate` collides across all separator variants at the same coordinates and never collides a genuinely different code; `matchesCustomerQuery` matches `"PNCM059"` ↔ `"PNCM-059"` both ways, keeps partial fragments, and a separator-only query never matches everything. |
+| `CustomerRepositoryTest` separator variants (v3.3.7 H-1) | Repository duplicate detection and import merge both treat `"PNCM059"`/`"PNCM-059"`/`"pncm 059"`/`"pncm_059"` as the same customer while Room keeps the user's trimmed display text unchanged. |
+| `ApkVerifyCleanupTest` (v3.3.7 M-3) | `verifyApkWithCleanup`: a `CancellationException` mid-verification deletes the unverified APK (under `NonCancellable`) and rethrows; `Ok`/`Failed` results and unexpected exceptions pass through untouched for the caller's existing mapping/cleanup. |
+| `CustomerPhotoSweepTest` (v3.3.7 M-4) | `deleteOrphans` removes only unreferenced `.webp` files directly inside the photo directory (referenced/trimmed paths survive, non-webp files and subdirectories untouched, missing directory is a no-op); `clearDirectory` wipes camera-temp files but keeps the directory. |
+| `UpdateUiStateTest` (v3.3.7 M-8) | The optional sheet hides after a transient dismiss (`dismissedOptionalVersionCode`) for that exact version only; a newer release is still offered; the permanent skip (`skippedOptionalVersionCode`) keeps hiding; mandatory decisions and placeholder manifests never show the optional sheet. |
+| `FormatTest` (v3.3.7 L-3) | `endOfDay` is DST-safe in America/New_York: a normal 24-h day ends at 23:59:59.999 local; the 2026-03-08 spring-forward day spans exactly 23 h (the old fixed +86 400 000 leaked into the next day); the 2026-11-01 fall-back day spans exactly 25 h (the old code cut off the last real hour). |
+| `MiniJsonTest` literal cases (v3.3.7 L-8) | `true`/`false`/`null` must end at EOF or a valid JSON delimiter (whitespace, `,`, `]`, `}`); `"truex"`, `"nullx"`, `"falsey"`, `[truex]`, `{"a":nullx}` and `[1, truese]` are all rejected, while valid literals in bare/array/object/whitespace positions still parse. |
 | `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
 | `UpdatePolicyTest` (v3.3.0 release policy) | The optional release remains `forceUpdate=false` with `minimumSupportedVersionCode=12`; the generated v3.3.0 manifest has latest versionCode 15 and does not force an installed v3.2.8+ user. |
@@ -121,6 +128,30 @@ proof — reports must say which ran.
    finished draft lands on the map instantly. Tapping any pin opens the
    custom Compose detail sheet — osmdroid's own popup/info window must never
    appear.
+16. **v3.3.7 audit fixes — map & capture:** tapping a customer pin instantly
+   highlights it (darker, larger) and un-highlights the previously tapped
+   pin without any camera move. In Pin-Adjust, open the map and confirm
+   WITHOUT panning — the saved coordinate must be the original draft
+   coordinate, never a top-left-corner (0,0)-pixel value. Start a capture
+   and lock an incoming call / press power mid-capture: radios stop and a
+   snackbar says "Location capture interrupted — tap Capture to retry."
+   (Bangla: "লোকেশন নেওয়া বন্ধ হয়েছে — আবার চেষ্টা করুন।").
+17. **v3.3.7 audit fixes — search & updates:** Home/Map search hints lead
+   with PPPoE ID in both languages; searching `PNCM059` finds a record
+   saved as `PNCM-059` (and capturing `PNCM-059` at the same coordinates
+   as `PNCM059` raises the duplicate prompt). With an optional update
+   sheet open: swipe it away — it closes WITHOUT being permanently skipped
+   (no `skipped_optional_version_code` is written, and after an app
+   restart the release can still be offered); only the "Later" button
+   records the skip. Cancel a download — the partial/verified file is
+   deleted from `cacheDir/updates`.
+18. **v3.3.7 audit fixes — backup honesty & export durability:** the Backup
+   section, export confirmation and import preview all state that gate/pole
+   photos stay on the device and are not in backup files. Start a Save-file
+   export, kill the app from recent apps while the system picker is open,
+   relaunch, pick a destination — the export still completes with the exact
+   range chosen. Sharing an export twice in a row leaves only the newest
+   file in `cacheDir/exports`.
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

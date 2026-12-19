@@ -36,9 +36,17 @@ internal class MapPinArt(private val context: Context) {
     /** Incomplete-draft pin (amber #D97706, 36x46dp). */
     val draft: BitmapDrawable = rasterize(R.drawable.ic_map_pin_draft)
 
-    private val clusterBadges = mutableMapOf<Int, BitmapDrawable>()
+    // v3.3.7 audit L-1: access-ordered LRU capped at 32 entries. Zooming a
+    // dense area can produce dozens of distinct cluster counts; without the
+    // cap the cache (and its bitmaps) grew without bound for the lifetime
+    // of the composition.
+    private val clusterBadges = object : LinkedHashMap<Int, BitmapDrawable>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<Int, BitmapDrawable>,
+        ): Boolean = size > CLUSTER_BADGE_CACHE_LIMIT
+    }
 
-    /** Emerald count badge for a cluster; cached per [count]. */
+    /** Emerald count badge for a cluster; cached per [count] (LRU, max 32). */
     fun clusterBadge(count: Int): BitmapDrawable =
         clusterBadges.getOrPut(count) { renderClusterBadge(count) }
 
@@ -78,8 +86,9 @@ internal class MapPinArt(private val context: Context) {
         }
         canvas.drawCircle(cx, cy, radius - ringWidth / 2f, ringPaint)
 
-        // Count text: bold white, shrinks to fit, caps at 99+.
-        val label = if (count > 99) "99+" else count.toString()
+        // Count text: bold white, shrinks to fit, caps at 99+ (v3.3.7
+        // audit L-1: every count >= 100 renders the same "99+" badge).
+        val label = if (count >= 100) "99+" else count.toString()
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = BADGE_TEXT
             typeface = Typeface.DEFAULT_BOLD
@@ -98,6 +107,7 @@ internal class MapPinArt(private val context: Context) {
 
     private companion object {
         const val CLUSTER_BADGE_SIZE_DP = 40f
+        const val CLUSTER_BADGE_CACHE_LIMIT = 32
         const val BADGE_DISC = 0xFF009444.toInt()
         const val BADGE_RING = 0xFFFFFFFF.toInt()
         const val BADGE_TEXT = 0xFFFFFFFF.toInt()

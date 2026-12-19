@@ -68,6 +68,14 @@ class CustomerRepository(
     suspend fun getInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity> =
         dao.getInRange(fromMillis, toMillis)
 
+    /**
+     * Every non-blank `photoPath` Room still references (v3.3.7 audit M-4).
+     * Input for the startup orphan-photo sweep in [CustomerPhotoStore];
+     * referenced files are never touched by it.
+     */
+    suspend fun referencedPhotoPaths(): Set<String> =
+        dao.getAllPhotoPaths().filter { it.isNotBlank() }.toSet()
+
     // ---- Capture ----
 
     /**
@@ -297,7 +305,6 @@ class CustomerRepository(
                 photoPath = "",
             )
         }
-        sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
         sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
 
         val existing = dao.getAllOnce()
