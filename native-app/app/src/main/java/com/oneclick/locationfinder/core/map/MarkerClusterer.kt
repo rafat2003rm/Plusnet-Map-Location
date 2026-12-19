@@ -38,7 +38,12 @@ data class CustomerPoint(
  */
 object MarkerClusterer {
 
-    private const val CLUSTER_ZOOM_THRESHOLD = 15.5
+    /**
+     * Clusters split into individual pins at/above this zoom. v3.3.6: the
+     * single source of truth lives in [MapZoomPolicy] so the MapView zoom
+     * listener and the clusterer can never disagree.
+     */
+    private const val CLUSTER_ZOOM_THRESHOLD = MapZoomPolicy.CLUSTER_ZOOM_THRESHOLD
 
     /**
      * Cluster [points] for the given [zoom] and viewport dimensions.

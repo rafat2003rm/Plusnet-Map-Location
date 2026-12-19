@@ -1,12 +1,8 @@
 package com.oneclick.locationfinder.feature.map
 
-import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.drawable.BitmapDrawable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,39 +15,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.map.ClusterItem
+import com.oneclick.locationfinder.core.map.MapZoomPolicy
 import com.oneclick.locationfinder.core.map.MarkerClusterer
 import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.map.tileSourceFor
-import com.oneclick.locationfinder.core.map.ClusterItem
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
-import com.oneclick.locationfinder.feature.map.MapCameraCommand
-import com.oneclick.locationfinder.feature.map.MapCameraTarget
-import com.oneclick.locationfinder.feature.map.MapCoordinate
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlin.collections.average
-import kotlin.math.min
-import org.osmdroid.api.IMapController
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 
 private const val MAP_CAMERA_DURATION_MS = 700
-private const val MAP_MIN_ZOOM = 4.0
-/** Deepest zoom with complete raster coverage across all tile sources. */
-private const val NATIVE_TILE_MAX_ZOOM = 18.0
-/** Over-zoom levels allowed past the active source's native max zoom. */
-private const val MAP_VIEW_ZOOM_OVERSCAN = 2.0
-private const val PIN_SIZE_DP = 40f
-private const val SELECTED_PIN_SIZE_DP = 46f
-private const val TAP_THRESHOLD_DP = 56f
-private val EMERALD = 0xFF009444.toInt()
-private val DARK_EMERALD = 0xFF006B3D.toInt()
+
+/** Zoom levels added when a cluster badge is tapped (re-clusters below the split threshold or above it). */
+private const val CLUSTER_EXPAND_ZOOM_STEP = 2.0
+
+/** Bounds-fit camera zoom for multi-customer initial framing. */
+private const val BOUNDS_FIT_ZOOM = 11.0
 
 internal val DefaultMapCoordinate = MapCoordinate(23.8103, 90.4125)
 
@@ -70,9 +60,14 @@ internal data class MapCameraCommand(
 )
 
 /**
- * Applies the tile source for [layerMode] and clamps the view zoom range
- * so pinching past the source's native max zoom scales the closest
- * available tiles (osmdroid over-zoom) instead of blanking out.
+ * Applies the tile source for [layerMode] and clamps the view zoom range so
+ * pinching past the source's native max zoom scales the closest available
+ * tiles (osmdroid over-zoom) instead of blanking out.
+ *
+ * v3.3.6: the over-zoom ceiling is exactly [MapZoomPolicy.ZOOM_OVERSCAN]
+ * (1.0) level past the native max — e.g. Esri Satellite z18 -> 19.0, OSM
+ * z19 -> 20.0, Esri Street z16 -> 17.0. The old +2.0 ceiling turned
+ * satellite imagery into blurry Lego-block pixels.
  *
  * Only ever invoked on construction and on layer-mode changes — never
  * from AndroidView.update, so unrelated recompositions can never rebuild
@@ -81,9 +76,8 @@ internal data class MapCameraCommand(
 private fun MapView.applyTileSourceForMode(layerMode: MapLayerMode) {
     val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
     setTileSource(tileSourceFor(spec))
-    val activeMaxZoom = spec.maxZoom.toDouble().coerceAtMost(NATIVE_TILE_MAX_ZOOM)
-    setMinZoomLevel(MAP_MIN_ZOOM)
-    setMaxZoomLevel((activeMaxZoom + MAP_VIEW_ZOOM_OVERSCAN).coerceIn(MAP_MIN_ZOOM, 21.0))
+    setMinZoomLevel(MapZoomPolicy.MIN_ZOOM)
+    setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
     // Crisp zoom: never paint osmdroid's dark loading backdrop/line while
     // over-zoomed tiles scale in.
     val tilesOverlay = overlayManager.tilesOverlay
@@ -94,58 +88,22 @@ private fun MapView.applyTileSourceForMode(layerMode: MapLayerMode) {
 }
 
 /**
- * Emerald teardrop pin drawable builder (ports the MapLibre pin art to osmdroid).
+ * Live user blue dot + accuracy halo as a non-blocking overlay (v3.3.6
+ * Google-Maps polish): solid #1A73E8 center, crisp white border, soft
+ * translucent #261A73E8 accuracy halo sized with
+ * [Projection.metersToPixels] (the deprecated `mapView.mapScale` is gone).
+ * Drawn before the customer markers, so pins always stay on top of it.
  */
-private fun createPinBitmap(pinColor: Int, selected: Boolean, density: Float): Bitmap {
-    val size = if (selected) (SELECTED_PIN_SIZE_DP * density).toInt() else (PIN_SIZE_DP * density).toInt()
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    val cx = size / 2f
-    val cy = size / 2f
-    val r = size * 0.28f
-    val path = Path().apply {
-        moveTo(cx, cy + r * 1.75f)
-        cubicTo(cx - r * 1.2f, cy + r * 0.35f, cx - r * 1.55f, cy - r * 0.6f, cx - r * 1.55f, cy - r * 1.45f)
-        cubicTo(cx - r * 1.55f, cy - r * 2.5f, cx - r * 0.5f, cy - r * 2.5f, cx, cy - r * 1.1f)
-        cubicTo(cx + r * 0.5f, cy - r * 2.5f, cx + r * 1.55f, cy - r * 2.5f, cx + r * 1.55f, cy - r * 1.45f)
-        cubicTo(cx + r * 1.55f, cy - r * 0.6f, cx + r * 1.2f, cy + r * 0.35f, cx, cy + r * 1.75f)
-        close()
-    }
-    val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
-    shadow.color = Color.argb(90, 0, 0, 0)
-    canvas.save()
-    canvas.translate(2f, 4f)
-    canvas.drawPath(path, shadow)
-    canvas.restore()
-    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = size * 0.06f
-        color = Color.WHITE
-    }
-    canvas.drawPath(path, border)
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pinColor }
-    canvas.drawPath(path, fill)
-    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    canvas.drawCircle(cx, cy - r * 0.35f, r * 0.42f, dot)
-    return bitmap
-}
-
-private fun bitmapToDrawable(context: Context, bitmap: Bitmap): BitmapDrawable =
-    BitmapDrawable(context.resources, bitmap)
-
-/** Draws the live user blue dot + accuracy halo as a non-blocking overlay. */
-private class LocationOverlay : Overlay() {
+private class LocationOverlay(private val density: Float) : Overlay() {
     private var location: MapCoordinate? = null
     private var accuracyMeters: Float? = null
 
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 33, 110, 240) }
-    private val whiteDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 33, 110, 240) }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.WHITE
-        strokeWidth = 3f
-    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLUE_DOT }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLUE_DOT_HALO }
+
+    private val dotRadiusPx = 7f * density
+    private val borderPx = 2f * density
 
     fun update(location: MapCoordinate?, accuracyMeters: Float?) {
         this.location = location
@@ -155,20 +113,27 @@ private class LocationOverlay : Overlay() {
     override fun draw(c: Canvas, mapView: MapView, shadow: Boolean) {
         val loc = location
         if (shadow || loc == null) return
-        val projection: Projection = mapView.projection
+        // After MapView.onDetach() the projection is null — never crash on a
+        // stray frame between teardown and view removal.
+        val projection = mapView.projection ?: return
         val point = android.graphics.Point()
         projection.toPixels(GeoPoint(loc.latitude, loc.longitude), point)
-        val mapScale = mapView.mapScale
         val acc = accuracyMeters
-        val haloRadius = if (acc != null && mapScale > 0) {
-            (acc / mapScale).coerceAtLeast(18f).coerceAtMost(200f)
+        val haloRadius = if (acc != null && acc.isFinite() && acc > 0f) {
+            projection.metersToPixels(acc).coerceAtLeast(18f).coerceAtMost(200f)
         } else {
             22f
         }
-        c.drawCircle(point.x.toFloat(), point.y.toFloat(), haloRadius, haloPaint)
-        c.drawCircle(point.x.toFloat(), point.y.toFloat(), haloRadius, strokePaint)
-        c.drawCircle(point.x.toFloat(), point.y.toFloat(), 8f, dotPaint)
-        c.drawCircle(point.x.toFloat(), point.y.toFloat(), 4f, whiteDot)
+        val cx = point.x.toFloat()
+        val cy = point.y.toFloat()
+        c.drawCircle(cx, cy, haloRadius, haloPaint)
+        c.drawCircle(cx, cy, dotRadiusPx + borderPx, borderPaint)
+        c.drawCircle(cx, cy, dotRadiusPx, dotPaint)
+    }
+
+    private companion object {
+        const val BLUE_DOT = 0xFF1A73E8.toInt()
+        const val BLUE_DOT_HALO = 0x261A73E8.toInt()
     }
 }
 
@@ -181,8 +146,9 @@ internal fun OsmdroidMapView(
     myLocation: MapCoordinate?,
     onCustomerSelected: (CustomerLocationEntity?) -> Unit,
     onSaveCamera: (latitude: Double, longitude: Double, zoom: Float) -> Unit,
-    onReady: () -> Unit = {},
     modifier: Modifier = Modifier,
+    myLocationAccuracyMeters: Float? = null,
+    onReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -192,11 +158,14 @@ internal fun OsmdroidMapView(
     val onReadyState by rememberUpdatedState(onReady)
     val selectedId = selected?.id
 
-    var mapView by remember { mutableStateOf<MapView?>(null) }
-    var controller by remember { mutableStateOf<IMapController?>(null) }
+    var controller by remember { mutableStateOf<org.osmdroid.api.IMapController?>(null) }
     var styleReady by remember { mutableStateOf(false) }
     var appliedCameraCommand by remember { mutableStateOf<MapCameraCommand?>(null) }
     val customersState by rememberUpdatedState(customers)
+
+    // v3.3.6: pin/badge artwork is rasterized once and shared by every
+    // marker — panning, zooming and recomposition never allocate bitmaps.
+    val pinArt = remember(context) { MapPinArt(context) }
 
     // Customer markers persist across recompositions and layer switches.
     val customerMarkers: MutableList<Marker> = remember { mutableListOf() }
@@ -218,8 +187,30 @@ internal fun OsmdroidMapView(
         }
     }
 
+    // Debounced zoom level: only committed when it moved at least
+    // MapZoomPolicy.RECLUSTER_STEP or crossed the cluster/split threshold,
+    // so pinch jitter never rebuilds markers but clusters ALWAYS split and
+    // re-merge correctly (v3.3.6 stale-marker fix).
+    var currentZoom by remember { mutableStateOf(mapViewRef.zoomLevelDouble) }
+
+    DisposableEffect(mapViewRef) {
+        val listener = object : MapListener {
+            override fun onScroll(event: ScrollEvent): Boolean = true
+            override fun onZoom(event: ZoomEvent): Boolean {
+                val candidate = event.zoomLevel
+                if (MapZoomPolicy.shouldRecluster(currentZoom, candidate)) {
+                    currentZoom = candidate
+                }
+                return true
+            }
+        }
+        mapViewRef.addMapListener(listener)
+        onDispose {
+            runCatching { mapViewRef.removeMapListener(listener) }
+        }
+    }
+
     DisposableEffect(lifecycleOwner, mapViewRef) {
-        mapView = mapViewRef
         controller = mapViewRef.controller
         var resumed = false
         val observer = LifecycleEventObserver { _, event ->
@@ -235,8 +226,15 @@ internal fun OsmdroidMapView(
                         resumed = false
                         mapViewRef.onPause()
                     }
-                    val center = mapViewRef.projection.fromPixels(mapViewRef.width / 2, mapViewRef.height / 2)
-                    onSaveCameraState(center.latitude, center.longitude, mapViewRef.zoomLevel.toFloat())
+                    val projection = mapViewRef.projection
+                    if (projection != null) {
+                        val center = projection.fromPixels(mapViewRef.width / 2, mapViewRef.height / 2)
+                        onSaveCameraState(
+                            center.latitude,
+                            center.longitude,
+                            mapViewRef.zoomLevelDouble.toFloat(),
+                        )
+                    }
                 }
                 else -> Unit
             }
@@ -246,14 +244,21 @@ internal fun OsmdroidMapView(
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (resumed) {
                 resumed = false
-                mapViewRef.onPause()
+                runCatching { mapViewRef.onPause() }
             }
-            // Remove location overlays from the overlay manager before the view is discarded.
+            // Remove location overlays from the overlay manager before the
+            // view is discarded.
             for (overlay in myLocationOverlays) {
-                try { mapViewRef.overlayManager.remove(overlay) } catch (_: Exception) {}
+                runCatching { mapViewRef.overlayManager.remove(overlay) }
             }
             myLocationOverlays.clear()
-            mapView = null
+            customerMarkers.clear()
+            // v3.3.6 leak fix: osmdroid only auto-releases its tile provider,
+            // projection and handlers when the view detaches in destroy mode;
+            // a Compose-discarded MapView would otherwise keep tile-loader
+            // resources alive after every Map-tab exit. onDetach() is
+            // idempotent and null-safe; never let it throw during dispose.
+            runCatching { mapViewRef.onDetach() }
             controller = null
         }
     }
@@ -266,20 +271,24 @@ internal fun OsmdroidMapView(
         mapViewRef.applyTileSourceForMode(layerMode)
     }
 
-    // Blue dot overlay (added once, updated on location changes — never rebuilds markers).
-    LaunchedEffect(mapViewRef, myLocation) {
+    // Blue dot overlay (added once, updated on location changes — never
+    // rebuilds markers). Accuracy drives the translucent halo radius.
+    LaunchedEffect(mapViewRef, myLocation, myLocationAccuracyMeters) {
         val mv = mapViewRef
         if (myLocationOverlays.isEmpty()) {
-            val overlay = LocationOverlay()
+            val overlay = LocationOverlay(density)
             mv.overlayManager.add(overlay)
             myLocationOverlays.add(overlay)
         }
-        myLocationOverlays.first().update(myLocation, null)
+        myLocationOverlays.first().update(myLocation, myLocationAccuracyMeters)
         mv.invalidate()
     }
 
-    // Markers + clustering: rebuild only when customers or zoom change.
-    LaunchedEffect(mapViewRef, customersState, controller) {
+    // Markers + clustering: rebuild when customers or the (debounced) zoom
+    // level change. The effect always clusters at the map's real current
+    // zoom, so stale cluster badges can never survive a pinch past the
+    // split threshold.
+    LaunchedEffect(mapViewRef, customersState, controller, currentZoom) {
         val mv = mapViewRef
         val ctrl = controller ?: return@LaunchedEffect
         // Remove existing customer markers only (location overlay untouched).
@@ -288,7 +297,7 @@ internal fun OsmdroidMapView(
         }
         customerMarkers.clear()
 
-        val zoom = mv.zoomLevel.toDouble()
+        val zoom = mv.zoomLevelDouble
         val items = MarkerClusterer.clusterFromEntities(customersState, zoom)
 
         for (item in items) {
@@ -297,17 +306,19 @@ internal fun OsmdroidMapView(
                     val customer = customersState.firstOrNull { c -> c.id == item.point.id } ?: continue
                     val marker = Marker(mv).apply {
                         setPosition(GeoPoint(customer.latitude, customer.longitude))
-                        setIcon(bitmapToDrawable(
-                            context,
-                            createPinBitmap(
-                                EMERALD,
-                                selectedId == customer.id,
-                                density,
-                            ),
-                        ))
+                        setIcon(
+                            when {
+                                selectedId == customer.id -> pinArt.selected
+                                customer.isDraft -> pinArt.draft
+                                else -> pinArt.normal
+                            },
+                        )
+                        // Bottom tip of the teardrop points at the exact
+                        // customer coordinate.
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                        title = customer.primaryLabel.ifBlank { null }
-                        snippet = customer.address.ifBlank { null }
+                        // Custom Compose detail sheet replaces osmdroid's
+                        // info window — never let a stale popup appear.
+                        setInfoWindow(null as InfoWindow?)
                     }
                     marker.setOnMarkerClickListener { _, _ ->
                         onCustomerSelectedState(
@@ -321,13 +332,19 @@ internal fun OsmdroidMapView(
                 is ClusterItem.Cluster -> {
                     val marker = Marker(mv).apply {
                         setPosition(GeoPoint(item.latitude, item.longitude))
-                        setIcon(bitmapToDrawable(context, createPinBitmap(DARK_EMERALD, true, density)))
+                        setIcon(pinArt.clusterBadge(item.count))
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                        title = "${item.count} customers"
+                        setInfoWindow(null as InfoWindow?)
                     }
                     marker.setOnMarkerClickListener { _, _ ->
-                        ctrl.animateTo(GeoPoint(item.latitude, item.longitude), null, MAP_CAMERA_DURATION_MS.toLong())
-                        ctrl.setZoom(min(zoom + 2.0, 21.0))
+                        ctrl.animateTo(
+                            GeoPoint(item.latitude, item.longitude),
+                            null,
+                            MAP_CAMERA_DURATION_MS.toLong(),
+                        )
+                        val targetZoom = (currentZoom + CLUSTER_EXPAND_ZOOM_STEP)
+                            .coerceIn(mv.minZoomLevel, mv.maxZoomLevel)
+                        ctrl.setZoom(targetZoom)
                         true
                     }
                     mv.overlayManager.add(marker)
@@ -352,17 +369,20 @@ internal fun OsmdroidMapView(
                 } else {
                     ctrl.setCenter(targetPoint)
                 }
-                ctrl.setZoom(target.zoom.toDouble().coerceIn(4.0, 21.0))
+                ctrl.setZoom(target.zoom.toDouble().coerceIn(MapZoomPolicy.MIN_ZOOM, MapZoomPolicy.MAX_ZOOM_CEILING))
             }
             is MapCameraTarget.Bounds -> {
                 if (target.coordinates.isEmpty()) return@LaunchedEffect
                 val centerLat = target.coordinates.map { it.latitude }.average()
                 val centerLng = target.coordinates.map { it.longitude }.average()
                 ctrl.setCenter(GeoPoint(centerLat, centerLng))
-                ctrl.setZoom(11.0)
+                ctrl.setZoom(BOUNDS_FIT_ZOOM)
             }
         }
         appliedCameraCommand = command
+        // Keep the clustering state in sync with the camera-driven zoom so
+        // markers always match the level the map actually landed on.
+        currentZoom = mapViewRef.zoomLevelDouble
     }
 
     // No `update` block on purpose: unrelated recompositions must never touch

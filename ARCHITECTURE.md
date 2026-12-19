@@ -473,6 +473,47 @@ records untouched and safe).
   `© Esri · © OpenStreetMap contributors` pill; pinch and double-tap zoom are
   unchanged.
 
+## v3.3.6 — Google-Maps map polish, zoom-synced clustering, osmdroid teardown
+
+- **Vector pin artwork + bitmap caching:** the hand-coded Canvas teardrop in
+  `OsmMapView.kt` (clipped on real devices) is replaced by three Vector
+  Drawables — `ic_map_pin.xml` (emerald `#009444`, 36×46dp, white outer
+  outline, centered white dot, soft elliptical ground shadow, ~2dp safety
+  padding), `ic_map_pin_selected.xml` (dark emerald `#006B3D`, 44×56dp,
+  crisp ring + halo) and `ic_map_pin_draft.xml` (amber `#D97706`, incomplete
+  drafts). `feature/map/MapMarkers.kt` (`MapPinArt`) rasterizes them to
+  `BitmapDrawable`s once per composition and shares them across every
+  marker; cluster count badges are cached per count (emerald disc, white
+  ring, bold white count, `99+` cap). Markers anchor
+  `(ANCHOR_CENTER, ANCHOR_BOTTOM)`; every marker sets `infoWindow = null`
+  (the custom Compose detail sheet replaces osmdroid popups).
+- **Pure zoom policy (`core/map/MapZoomPolicy.kt`, JVM-tested):**
+  `viewMaxZoomFor(nativeMax)` = native + exactly 1 over-zoom level
+  (Esri Satellite 18→19, OSM 19→20, Esri Street 16→17, Dark 15→16; the old
+  +2 produced blurry satellite blocks, and `PinAdjustMap`'s flat 21.0 is
+  gone), and `shouldRecluster(last, candidate)` — the debounced rule behind
+  the osmdroid `MapListener`: rebuild markers only on ≥0.4 zoom-level
+  changes or when crossing the 15.5 cluster/split threshold, so clusters
+  always split/re-merge and stale badges never survive a pinch.
+  `MarkerClusterer` reads its threshold from the same policy.
+- **Blue dot:** solid `#1A73E8` center + crisp white border + translucent
+  `#261A73E8` accuracy halo sized via `projection.metersToPixels(acc)`
+  (deprecated `mapView.mapScale`/`zoomLevel` removed in favor of
+  `zoomLevelDouble`); drawn beneath customer pins; accuracy flows from the
+  ViewModel fix into `OsmdroidMapView`.
+- **My-location FAB:** dedicated `ic_my_location.xml` Material crosshair
+  (24dp, core icons only). The Map "GPS ready — tap to capture" pill is a
+  real ≥48dp capture button running the Home CTA's permission + location
+  gates into `viewModel.startCapture()`; the global AppRoot capture
+  overlays show the result on any tab.
+- **osmdroid lifecycle/leak fix:** osmdroid only auto-releases its tile
+  provider, projection and handlers when a `MapView` detaches in destroy
+  mode, so `OsmdroidMapView` and `PinAdjustMap` now call the idempotent
+  `MapView.onDetach()` explicitly from `DisposableEffect.onDispose`
+  (exception-guarded), null-check the projection in the center poll and
+  blue-dot draw, and remove the zoom `MapListener` on dispose. Commit
+  `6acdb12` (`maybeEscape()` → `teardownRadios()`) ships in this release.
+
 ## Known limitations
 
 - ARM APKs only (`arm64-v8a`/`armeabi-v7a`) for minimum APK size; osmdroid itself is pure Java with no native library, so an x86 variant is feasible if ever needed.

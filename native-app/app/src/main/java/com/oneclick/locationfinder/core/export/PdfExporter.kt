@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.core.export
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -37,6 +38,15 @@ class PdfExporter {
         val height: Float,
     )
 
+    // v3.3.6 lint fix: `LineBreaker.BREAK_STRATEGY_HIGH_QUALITY` is a
+    // `public static final int` compile-time constant, so kotlinc/JAVAC
+    // inline the value (1) at build time — there is no runtime field
+    // reference and no crash on API 24-28 devices. That is exactly the
+    // classic InlinedApi case lint warns about; the suppression is the
+    // documented, safe resolution (the same value also exists as
+    // Layout.BREAK_STRATEGY_HIGH_QUALITY, but lint's WrongConstant check
+    // only accepts the LineBreaker constants for setBreakStrategy).
+    @SuppressLint("InlinedApi")
     fun export(
         records: List<CustomerLocationEntity>,
         headers: List<String>, // 13 localized column titles, CsvExporter.HEADERS order

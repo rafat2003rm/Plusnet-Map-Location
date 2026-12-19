@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Default customer map pin (v3.3.6 Google-Maps polish).
+
+  36dp x 46dp with the artwork inset ~2dp so the white outline stroke and
+  the soft ground shadow can never clip against the bitmap edge. Teardrop
+  head circle: center (18,16) r=12; tip at (18,43.5). The white silhouette
+  (fill + 3dp stroke) is drawn first, then the emerald body on top, which
+  leaves a crisp 1.5dp white ring around the #009444 fill.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="46dp"
+    android:viewportWidth="36"
+    android:viewportHeight="46">
+
+    <!-- Soft elliptical ground shadow (two translucent layers, no blur needed). -->
+    <path
+        android:fillColor="#1F000000"
+        android:pathData="M12.4,43.6 A5.6,1.6 0 1,0 23.6,43.6 A5.6,1.6 0 1,0 12.4,43.6 Z" />
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M14.4,43.6 A3.6,1.0 0 1,0 21.6,43.6 A3.6,1.0 0 1,0 14.4,43.6 Z" />
+
+    <!-- White silhouette: fill + stroke expands the teardrop by 1.5dp. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18,43.5 C14,35.8 6,26.5 6,16 C6,9.4 11.4,4 18,4 C24.6,4 30,9.4 30,16 C30,26.5 22,35.8 18,43.5 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round" />
+
+    <!-- Emerald body. -->
+    <path
+        android:fillColor="#009444"
+        android:pathData="M18,43.5 C14,35.8 6,26.5 6,16 C6,9.4 11.4,4 18,4 C24.6,4 30,9.4 30,16 C30,26.5 22,35.8 18,43.5 Z" />
+
+    <!-- Centered white inner dot. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M13.5,16 A4.5,4.5 0 1,0 22.5,16 A4.5,4.5 0 1,0 13.5,16 Z" />
+</vector>

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.oneclick.locationfinder.core.map.MapZoomPolicy
 import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.map.tileSourceFor
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
@@ -61,7 +62,6 @@ import kotlinx.coroutines.delay
 import org.osmdroid.api.IMapController
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
-import org.osmdroid.views.Projection
 import org.osmdroid.tileprovider.tilesource.ITileSource
 
 private const val PIN_ADJUST_ZOOM = 17f
@@ -366,10 +366,14 @@ private fun OsmdroidPinAdjustCanvas(
 
     val mapViewRef = remember(context) {
         MapView(context).apply {
-            setTileSource(tileSourceFor(OsmdroidTileSources.baseSourceForMode(layerMode)))
+            val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
+            setTileSource(tileSourceFor(spec))
             isTilesScaledToDpi = true
-            minZoomLevel = 4.0
-            maxZoomLevel = 21.0
+            setMinZoomLevel(MapZoomPolicy.MIN_ZOOM)
+            // v3.3.6: sharp over-zoom only — native max + 1 level per source
+            // (Esri Street z16 -> 17, Imagery z18 -> 19), never the old flat
+            // 21.0 that scaled z16 tiles into blurry blocks.
+            setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
             setMultiTouchControls(true)
             // v3.3.5: hide osmdroid's own white -/+ buttons so they never
             // overlap the attribution pill (same fix as the main map).
@@ -406,15 +410,23 @@ private fun OsmdroidPinAdjustCanvas(
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (resumed) {
                 resumed = false
-                mapViewRef.onPause()
+                runCatching { mapViewRef.onPause() }
             }
+            // v3.3.6 leak fix: explicit osmdroid teardown (tile provider,
+            // projection, handlers) — a Compose-discarded MapView would
+            // otherwise keep tile-loader resources alive after every
+            // pin-adjust session. Idempotent; never throws during dispose.
+            runCatching { mapViewRef.onDetach() }
             mapView = null
             controller = null
         }
     }
 
     LaunchedEffect(mapViewRef, layerMode) {
-        mapViewRef.setTileSource(tileSourceFor(OsmdroidTileSources.baseSourceForMode(layerMode)))
+        val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
+        mapViewRef.setTileSource(tileSourceFor(spec))
+        // Keep the sharp over-zoom ceiling in sync with the new source.
+        mapViewRef.setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
     }
 
     LaunchedEffect(mapViewRef, controller, styleReady) {
@@ -435,7 +447,9 @@ private fun OsmdroidPinAdjustCanvas(
         while (true) {
             delay(300L)
             if (disposed) return@LaunchedEffect
-            val projection: Projection = mv.projection
+            // After MapView.onDetach() the projection is null — stop polling
+            // instead of crashing on a stray frame during teardown.
+            val projection = mv.projection ?: return@LaunchedEffect
             val center = projection.fromPixels(mv.width / 2, mv.height / 2)
             if (Math.abs(center.latitude - lastLat) > 0.00005 ||
                 Math.abs(center.longitude - lastLng) > 0.00005

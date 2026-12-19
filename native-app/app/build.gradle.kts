@@ -48,28 +48,29 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.1 (Plusweb Location): PPPoE-first workflow (Customer ID
-        // required, name optional); high-zoom map fix (OSM Street default
-        // maxzoom 19, Esri clamped to 16/18/15); background update notifications
-        // via WorkManager + POST_NOTIFICATIONS permission. Keyless Esri raster
-        // Street/Satellite/Dark; indoor Wi-Fi guidance; offline distance/
-        // Nearest sort; Customer/PPPoE ID, Floor/Flat, TJ Box fields; Room
-        // schema v3; private WebP gate/pole photos; PDF/CSV/KML export.
+        // Version 3.3.6 (Plusweb Location): Google-Maps-quality map pins
+        // (crisp vector teardrops, cached bitmaps, count-badge clusters),
+        // GPS target icon on the my-location FAB, working "GPS ready — tap
+        // to capture" pill, zoom-driven cluster sync, sharp +1 over-zoom
+        // ceiling, explicit osmdroid teardown (tile/lifecycle leak fix),
+        // and a clean lintRelease. Room schema v3 and all contracts
+        // unchanged.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
         // 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3,
         // 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8,
         // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
-        // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5.
+        // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5,
+        // 21 = v3.3.6.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 20
-        versionName = "3.3.5"
+        versionCode = 21
+        versionName = "3.3.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

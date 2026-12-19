@@ -28,6 +28,7 @@ cd native-app
 | `WeeklyActivityTest` (v3.2.4) | 7 local day-starts ending today; counts bucket today/yesterday/window-edge correctly, ignore out-of-window/future records; empty input yields seven zeros. |
 | `OsmdroidTileSourcesTest` (v3.3.3) | Pure JVM: OSM Street URL uses exact `{z}/{x}/{y}` and maxZoom 19; Esri Street/Imagery/Boundaries/Dark use exact `{z}/{y}/{x}` with maxZoom 16/18/16/15 and minZoom 0; layer resolution maps Street/RasterStreet→OSM, Satellite→Imagery+Boundaries overlay, Dark→Dark Gray Base. |
 | `MarkerClustererTest` (v3.3.3) | Pure JVM: zoom >= 15.5 yields individual `Single` pins; zoom < 15.5 clusters dense points into `Cluster` count badges with sorted ids and centroids near members; every point represented exactly once; empty input returns empty. |
+| `MapZoomPolicyTest` (v3.3.6) | Pure JVM: view max zoom = every tile source's native max + exactly 1 sharp over-zoom level (OSM 19→20, Esri Imagery 18→19, Esri Street/Boundaries 16→17, Dark 15→16) with the 21.0 hard ceiling and min-zoom clamp — the v3.3.5 two-level overscan regression can never come back; the debounced re-cluster rule fires on ≥0.4 zoom-level deltas or any crossing of the 15.5 cluster/split threshold (both directions), ignores sub-0.4 pinch jitter and non-finite zoom; the clusterer threshold stays in sync with the policy (15.5 → singles, 15.49 → dense points cluster). |
 | `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
 | `UpdatePolicyTest` (v3.3.0 release policy) | The optional release remains `forceUpdate=false` with `minimumSupportedVersionCode=12`; the generated v3.3.0 manifest has latest versionCode 15 and does not force an installed v3.2.8+ user. |
@@ -102,6 +103,24 @@ proof — reports must say which ran.
    backup/uninstall/reinstall/import migration; records restored.
 13. Corrupt-file check: tamper one byte of a downloaded APK → checksum
    error, file never reaches the installer.
+14. **Map pin polish (v3.3.6):** every pin renders as a crisp teardrop — no
+   flat clipped top, no distorted white `V` notch; the bottom tip points at
+   the customer coordinate. Incomplete drafts are amber, the tapped/selected
+   pin is larger and darker with a selection ring, and clusters show emerald
+   count badges (tap expands +2 zoom levels). Pinch slowly across zoom 15.5:
+   clusters must split into individual clickable pins and re-merge when
+   zooming out — never stale badges. Deep-zoom Satellite stays sharp to z19
+   and stops there (no blurry block zoom); Street stops at z20; Pin-Adjust
+   respects the same per-source ceilings.
+15. **My-location FAB + capture pill (v3.3.6):** the FAB shows the GPS
+   crosshair icon (distinct from the Map nav pin) and still centers with the
+   accuracy-halo blue dot (`#1A73E8` center, white border, translucent
+   halo). Tapping the "GPS ready — tap to capture" pill starts a capture
+   with the Home flow: denied permission opens the system prompt, location
+   off shows the clear toast, otherwise the locating dialog appears and the
+   finished draft lands on the map instantly. Tapping any pin opens the
+   custom Compose detail sheet — osmdroid's own popup/info window must never
+   appear.
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

@@ -62,6 +62,10 @@ private const val ITEM_TYPE_SUGGESTION = "map_suggestion"
  * the caller so suggestions stay visible above the keyboard. The MapLibre
  * compass puck is disabled in MapScreen, removing the black circle that
  * used to peek out behind this bar's top-right corner.
+ *
+ * v3.3.6: the GPS status pill is now a real button — "GPS ready — tap to
+ * capture" finally captures. Tapping it runs the same permission +
+ * location gates as the Home capture CTA ([onPillClick]).
  */
 @Composable
 internal fun MapSearchOverlay(
@@ -73,11 +77,12 @@ internal fun MapSearchOverlay(
     searchMatches: List<CustomerLocationEntity>,
     hasPermission: Boolean,
     locationOn: Boolean,
-    hasLocationFix: Boolean = false,
     layerMode: MapLayerMode,
     onLayerModeChange: (MapLayerMode) -> Unit,
     onSelectCustomer: (CustomerLocationEntity) -> Unit,
     modifier: Modifier = Modifier,
+    hasLocationFix: Boolean = false,
+    onPillClick: () -> Unit = {},
 ) {
     var layersOpen by remember { mutableStateOf(false) }
     Column(
@@ -306,13 +311,18 @@ internal fun MapSearchOverlay(
         }
 
         Spacer(Modifier.height(8.dp))
+        // v3.3.6: the pill is a real capture button now ("GPS ready — tap to
+        // capture" finally captures). >=48dp touch target per the UI rules.
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.clickable(onClick = onPillClick),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (hasPermission && locationOn && hasLocationFix) {

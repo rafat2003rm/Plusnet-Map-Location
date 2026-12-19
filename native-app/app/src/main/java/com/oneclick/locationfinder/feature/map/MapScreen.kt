@@ -1,7 +1,10 @@
 package com.oneclick.locationfinder.feature.map
 
+import android.Manifest
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,8 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.oneclick.locationfinder.R
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.common.GeoDistance
 import com.oneclick.locationfinder.core.common.Validation
@@ -94,8 +99,42 @@ fun MapScreen(
     var cameraCommand by remember { mutableStateOf<MapCameraCommand?>(null) }
     var cameraInitialized by remember { mutableStateOf(false) }
     var myLocation by remember { mutableStateOf<MapCoordinate?>(null) }
+    var myLocationAccuracy by remember { mutableStateOf<Float?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var suggestionsVisible by rememberSaveable { mutableStateOf(false) }
+
+    // v3.3.6: the "GPS ready — tap to capture" pill runs the exact same
+    // permission + capture gates as the Home capture CTA. The locating
+    // dialog / naming sheet are global AppRoot overlays, so capture works
+    // from the Map tab and the draft appears on the map instantly.
+    fun startCaptureIfLocationOn() {
+        viewModel.refreshLocationStatus()
+        if (!PermissionUtils.isLocationEnabled(context)) {
+            Toast.makeText(context, strings.gpsOffShort, Toast.LENGTH_LONG).show()
+        } else {
+            viewModel.startCapture()
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        viewModel.refreshLocationStatus()
+        val fine = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarse = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        when {
+            fine || coarse -> startCaptureIfLocationOn()
+            else -> Toast.makeText(context, strings.noPermissionShort, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun requestCaptureFromPill() {
+        if (PermissionUtils.hasAnyLocation(context)) {
+            startCaptureIfLocationOn()
+        } else {
+            permissionLauncher.launch(PermissionUtils.capturePermissions)
+        }
+    }
 
     val searchMatches = remember(searchQuery, customers) {
         val query = searchQuery.trim()
@@ -172,6 +211,7 @@ fun MapScreen(
         val age = BestFixSelector.ageMillis(fix, SystemClock.elapsedRealtimeNanos())
         if (age <= BestFixSelector.FAST_PATH_MAX_AGE_MS) {
             myLocation = MapCoordinate(fix.latitude, fix.longitude)
+            myLocationAccuracy = fix.accuracyMeters
         }
     }
 
@@ -233,6 +273,7 @@ fun MapScreen(
             layerMode = layerMode,
             cameraCommand = cameraCommand,
             myLocation = myLocation,
+            myLocationAccuracyMeters = myLocationAccuracy,
             onCustomerSelected = { selected = it },
             onSaveCamera = viewModel::saveMapCamera,
             onReady = { styleReady = true; engineError = false },
@@ -256,7 +297,9 @@ fun MapScreen(
             locationOn = locationOn,
             // v3.3.5: the GPS pill only claims "GPS ready" when a real fix
             // exists; otherwise it shows the honest "Searching for GPS…".
+            // v3.3.6: tapping the pill captures, exactly like the Home CTA.
             hasLocationFix = currentFix != null || myLocation != null,
+            onPillClick = { requestCaptureFromPill() },
             layerMode = layerMode,
             onLayerModeChange = viewModel::setMapLayerMode,
             onSelectCustomer = ::selectCustomer,
@@ -340,6 +383,7 @@ fun MapScreen(
                     } ?: myLocation
                     if (existing != null) {
                         myLocation = existing
+                        myLocationAccuracy = currentFix?.accuracyMeters
                         cameraCommand = MapCameraCommand(
                             target = MapCameraTarget.Position(
                                 existing,
@@ -364,6 +408,7 @@ fun MapScreen(
                     }
                     val location = MapCoordinate(fix.latitude, fix.longitude)
                     myLocation = location
+                    myLocationAccuracy = fix.accuracyMeters
                     viewModel.publishCurrentFix(fix)
                     cameraCommand = MapCameraCommand(
                         target = MapCameraTarget.Position(location, zoom = 18.0f),
@@ -375,7 +420,13 @@ fun MapScreen(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = 16.dp),
         ) {
-            Icon(Icons.Filled.Place, contentDescription = strings.locateMe)
+            // v3.3.6: proper GPS target/crosshair icon (core vector drawable,
+            // no material-icons-extended) — unmistakably distinct from the
+            // Map nav pin.
+            Icon(
+                painter = painterResource(R.drawable.ic_my_location),
+                contentDescription = strings.locateMe,
+            )
         }
     }
 

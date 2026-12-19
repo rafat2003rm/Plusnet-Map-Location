@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Selected map pin (v3.3.6): larger 44dp x 56dp, darker emerald #006B3D,
+  crisp selection ring + soft halo so the tapped pin stands out immediately.
+
+  Head circle: center (22,18.5) r=12.5; tip at (22,53). Halo/ring circle
+  r=16.5 stays inside the viewport (top edge y=1.0) so nothing clips.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="56dp"
+    android:viewportWidth="44"
+    android:viewportHeight="56">
+
+    <!-- Soft halo disc behind the pin. -->
+    <path
+        android:fillColor="#1F006B3D"
+        android:pathData="M5.5,18.5 A16.5,16.5 0 1,0 38.5,18.5 A16.5,16.5 0 1,0 5.5,18.5 Z" />
+
+    <!-- Crisp selection ring. -->
+    <path
+        android:pathData="M5.5,18.5 A16.5,16.5 0 1,0 38.5,18.5 A16.5,16.5 0 1,0 5.5,18.5 Z"
+        android:strokeColor="#006B3D"
+        android:strokeWidth="2" />
+
+    <!-- Soft elliptical ground shadow. -->
+    <path
+        android:fillColor="#1F000000"
+        android:pathData="M16.5,52.8 A5.5,1.5 0 1,0 27.5,52.8 A5.5,1.5 0 1,0 16.5,52.8 Z" />
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M18,52.8 A4,1.1 0 1,0 26,52.8 A4,1.1 0 1,0 18,52.8 Z" />
+
+    <!-- White silhouette: fill + 4dp stroke expands the teardrop by 2dp. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22,53 C17.8,45.2 9.5,35.5 9.5,18.5 C9.5,11.6 15.1,6 22,6 C28.9,6 34.5,11.6 34.5,18.5 C34.5,35.5 26.2,45.2 22,53 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round" />
+
+    <!-- Darker emerald body. -->
+    <path
+        android:fillColor="#006B3D"
+        android:pathData="M22,53 C17.8,45.2 9.5,35.5 9.5,18.5 C9.5,11.6 15.1,6 22,6 C28.9,6 34.5,11.6 34.5,18.5 C34.5,35.5 26.2,45.2 22,53 Z" />
+
+    <!-- Centered white inner dot. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17,18.5 A5,5 0 1,0 27,18.5 A5,5 0 1,0 17,18.5 Z" />
+</vector>
