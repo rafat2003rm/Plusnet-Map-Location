@@ -1,6 +1,7 @@
 package com.oneclick.locationfinder.app
 
 import android.app.Application
+import android.content.IntentSender
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,11 +14,14 @@ import com.oneclick.locationfinder.core.address.AddressLookup
 import com.oneclick.locationfinder.core.data.CustomerRepository
 import com.oneclick.locationfinder.core.data.ImportResult
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.AccuracyTierPolicy
 import com.oneclick.locationfinder.core.location.BestFixSelector
-import com.oneclick.locationfinder.core.location.IndoorPrecision
+import com.oneclick.locationfinder.core.location.DraftRefinementPolicy
+import com.oneclick.locationfinder.core.location.FastCapturePolicy
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
 import com.oneclick.locationfinder.core.location.PrecisionFixAverager
+import com.oneclick.locationfinder.core.location.WarmBurstPolicy
 import com.oneclick.locationfinder.core.location.WifiScanChecker
 import com.oneclick.locationfinder.core.location.WifiScanStatus
 import com.oneclick.locationfinder.core.preferences.AppLanguage
@@ -29,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,32 +44,34 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class CaptureFailure { NO_FIX, UNKNOWN }
 
 enum class CapturePhase { ACQUIRING_SATELLITES, STABILIZING_PRECISION, LOCKED }
 
-    private const val INDOOR_FALLBACK_DELAY_MS = 3_500L
-
 /**
  * Capture state machine — the heart of the one-tap workflow:
  *
- * Idle → Locating → (good fix) → draft written to Room → AwaitingName
- *                    → (low fix)  → LowAccuracy (user confirms) → draft → AwaitingName
- *                    → (no fix)   → Failed (retry)
+ * Idle → Locating → (immediate <= 10 m / two converged <= 12 m /
+ *                   5 s fallback <= 25 m) → draft written to Room →
+ *                   AwaitingName (+ live refinement while form is open)
+ *                → (no usable fix by 12 s) → Failed (retry)
  *
- * The draft insert happens inside [persistDraft] BEFORE the state becomes
- * AwaitingName, so the name sheet can never race ahead of durability.
+ * There is no blocking low-accuracy confirmation modal (v3.3.8): a coarse
+ * but usable fix opens the PPPoE form immediately and is refined in place
+ * while the technician types. The draft insert happens inside [persistDraft]
+ * BEFORE the state becomes AwaitingName, so the sheet can never race ahead
+ * of durability.
  */
 sealed interface CaptureUiState {
     data object Idle : CaptureUiState
 
     /**
-     * Live precision telemetry for the capture dialog (v3.2.5): best hardware
+     * Live precision telemetry for the capture dialog: best hardware
      * accuracy so far, GNSS satellite counts, burst progress, escape readiness.
      */
     data class Locating(
@@ -71,15 +79,13 @@ sealed interface CaptureUiState {
         val satellitesUsed: Int? = null,
         val satellitesVisible: Int? = null,
         val acceptedSamples: Int = 0,
-        val targetSamples: Int = com.oneclick.locationfinder.core.location
-            .PrecisionFixAverager.BURST_MIN_SAMPLES,
+        val targetSamples: Int = PrecisionFixAverager.BURST_MIN_SAMPLES,
         val canUseNow: Boolean = false,
         val elapsedMs: Long = 0L,
         val phase: CapturePhase = CapturePhase.ACQUIRING_SATELLITES,
         val showIndoorFallback: Boolean = false,
     ) : CaptureUiState
 
-    data class LowAccuracy(val fix: LocationFix) : CaptureUiState
     data class AwaitingName(
         val draftId: String,
         val highlightPinAdjust: Boolean = false,
@@ -87,6 +93,18 @@ sealed interface CaptureUiState {
     ) : CaptureUiState
     data class Failed(val reason: CaptureFailure) : CaptureUiState
 }
+
+/**
+ * v3.3.8 header status pill state for live draft refinement while the
+ * PPPoE form is open. `currentAccuracyMeters` always reflects the last fix
+ * accepted and persisted to the draft row.
+ */
+data class DraftRefinementUi(
+    val draftId: String,
+    val startingAccuracyMeters: Float? = null,
+    val currentAccuracyMeters: Float? = null,
+    val locked: Boolean = false,
+)
 
 data class ImportPreview(
     val willImport: Int,
@@ -203,8 +221,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** "Use current fix now" escape signal, polled by the provider on each fix. */
     private val escapeRequested = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    // v3.3.8: one-shot SettingsClient resolution (Play-Services-safe). The UI
+    // launches the dialog if present; declining never blocks capture.
+    private val _locationSettingsResolution = MutableSharedFlow<IntentSender>(extraBufferCapacity = 1)
+    val locationSettingsResolutionRequests: Flow<IntentSender> =
+        _locationSettingsResolution.asSharedFlow()
+
+    private val _draftRefinement = MutableStateFlow<DraftRefinementUi?>(null)
+    val draftRefinement: StateFlow<DraftRefinementUi?> = _draftRefinement.asStateFlow()
+
+    private var refinementJob: Job? = null
+    private var refinementChannel: Channel<LocationFix>? = null
+    private var refinementGeneration = 0L
+    private var activeRefinementDraftId: String? = null
+
+    /**
+     * v3.3.8: true the moment Adjust Pin is opened for the active draft (or
+     * the pin is moved). Live refinement stops immediately and never restarts
+     * for this draft once manually adjusted.
+     */
+    private var draftPinManuallyAdjusted = false
+    private val manuallyAdjustedDrafts = mutableSetOf<String>()
+
     // ---- Map-tab-only low-power GPS blue-dot listener (v3.3.3 thermal fix) ----
-    // Home/Saved/Export run ZERO continuous GPS/GNSS listeners. On Map tab only,
+    // Home/Saved/Export run ZERO continuous GPS listeners. On Map tab only,
     // a gentle BALANCED_POWER_ACCURACY dot runs while visible/resumed.
     // A single one-shot last-known fix is fetched on resume (throttled ≥60s) to
     // drive Home/Saved distance badges — never a 1 Hz stream.
@@ -214,15 +254,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var appResumed = false
     private var mapTabActive = false
+    private var homeTabActive = false
     private var lastResumeFixMillis = 0L
 
-    fun setMapTabActive(active: Boolean) {
-        mapTabActive = active
-        if (active && appResumed) {
+    // v3.3.8 bounded 10 s warm burst is throttled to at most once per 45 s.
+    private var lastWarmBurstStartElapsedMs: Long? = null
+
+    /**
+     * v3.3.8: atomically record the visible Home/Map tabs so a Home ↔ Map
+     * switch never transiently reads as "no warm-burst tab" and kills an
+     * in-flight burst; Saved/Export/detail routes still cancel immediately.
+     */
+    fun setActiveTabs(homeActive: Boolean, mapActive: Boolean) {
+        homeTabActive = homeActive
+        mapTabActive = mapActive
+        if (mapActive && appResumed) {
             maybeStartMapDot()
         } else {
             locationProvider.stopMapDotListener()
         }
+        syncWarmBurst()
     }
 
     fun setFastGpsPrewarm(enabled: Boolean) {
@@ -252,13 +303,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         locationProvider.startMapDotListener()
     }
 
-    /** Lifecycle-bound: map dot listener runs ONLY while the Map tab is visible and resumed. */
+    /**
+     * v3.3.8: bounded 10 s HIGH_ACCURACY warm burst on Home or Map resume,
+     * throttled to at most one launch per 45 s. It auto-stops on the first
+     * fresh fix <= 8 m or after 10 s (provider-side), and cancels immediately
+     * on pause / switching to Saved or Export.
+     */
+    private fun maybeStartWarmBurst() {
+        if (!appResumed) return
+        if (!homeTabActive && !mapTabActive) return
+        if (!com.oneclick.locationfinder.core.permissions.PermissionUtils.hasAnyLocation(app)) return
+        val now = SystemClock.elapsedRealtime()
+        if (!WarmBurstPolicy.canStart(lastWarmBurstStartElapsedMs, now)) return
+        lastWarmBurstStartElapsedMs = now
+        locationProvider.startWarmBurst()
+    }
+
+    private fun syncWarmBurst() {
+        if (!appResumed || (!homeTabActive && !mapTabActive)) {
+            locationProvider.stopWarmBurst()
+            return
+        }
+        maybeStartWarmBurst()
+    }
+
+    /** Lifecycle-bound: map dot + warm burst run while resumed; refinement stops on pause. */
     fun onAppResumed() {
         appResumed = true
         refreshLocationStatus()
         _wifiScanStatus.value = wifiScanChecker.status()
         maybeRefreshResumeFix()
         maybeStartMapDot()
+        maybeStartWarmBurst()
     }
 
     fun refreshCurrentFix() {
@@ -302,6 +378,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppPaused() {
         appResumed = false
         locationProvider.stopMapDotListener()
+        locationProvider.stopWarmBurst()
+        onPauseRefinement()
         if (_captureState.value is CaptureUiState.Locating) {
             // Cancelling the job cancels capturePrecisionFix's suspension;
             // its `finally { teardownRadios() }` shuts every radio down
@@ -318,18 +396,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         locationProvider.stopMapDotListener()
+        locationProvider.stopWarmBurst()
+        stopDraftRefinementAndClearPill()
         super.onCleared()
     }
 
     fun startCapture() {
-        if (_captureState.value is CaptureUiState.Locating) return
+        if (_captureState.value is CaptureUiState.Locating || captureJob?.isActive == true) return
         captureJob?.cancel()
+        captureJob = null
+        locationProvider.stopWarmBurst()
         locationProvider.stopMapDotListener()
         escapeRequested.set(false)
-        captureJob = viewModelScope.launch {
-            val startedAt = SystemClock.elapsedRealtime()
+        requestLocationSettingsResolution()
+
+        val warmFix = WarmBurstPolicy.instantFix(
+            locationProvider.warmFixCache(),
+            SystemClock.elapsedRealtimeNanos(),
+        )
+        if (warmFix != null) {
+            // Instant (<300 ms) draft entry: skip the spinner, open the PPPoE
+            // form with the warm coordinate, then refine live while typing.
             _wifiScanStatus.value = wifiScanChecker.status()
-            _captureState.value = CaptureUiState.Locating()
+            captureJob = viewModelScope.launch {
+                persistDraft(warmFix, startRefinement = true)
+                maybeStartMapDot()
+            }
+            return
+        }
+        launchPrecisionCapture()
+    }
+
+    private fun requestLocationSettingsResolution() {
+        viewModelScope.launch {
+            try {
+                val sender = locationProvider.locationSettingsResolution()
+                if (sender != null) {
+                    _locationSettingsResolution.tryEmit(sender)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Play Services unavailable / check failed: never block capture.
+            }
+        }
+    }
+
+    private fun launchPrecisionCapture() {
+        val startedAt = SystemClock.elapsedRealtime()
+        _wifiScanStatus.value = wifiScanChecker.status()
+        _captureState.value = CaptureUiState.Locating()
+        captureJob = viewModelScope.launch {
             val elapsedJob = launch {
                 while (isActive) {
                     delay(250L)
@@ -338,9 +455,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val best = current.bestAccuracyMeters
                     _captureState.value = current.copy(
                         elapsedMs = elapsed,
-                        showIndoorFallback = elapsed >= INDOOR_FALLBACK_DELAY_MS,
-                        // Manual escape only after 8s and only with a valid
-                        // fix <= 20m.
+                        showIndoorFallback = elapsed >= FastCapturePolicy.FALLBACK_ENTRY_AT_MS,
+                        // Manual escape only after 8 s and only with a valid
+                        // fix <= 20 m.
                         canUseNow = elapsed >=
                             PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS &&
                             best != null && best.isFinite() &&
@@ -362,8 +479,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 satellitesVisible = progress.satellitesVisible,
                                 acceptedSamples = progress.acceptedSamples,
                                 targetSamples = progress.targetSamples,
-                                // Manual escape only after 8s and only with a
-                                // valid fix <= 20m.
                                 canUseNow = elapsed >=
                                     PrecisionFixAverager.MANUAL_ESCAPE_MIN_ELAPSED_MS &&
                                     best != null && best.isFinite() &&
@@ -375,41 +490,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 } else {
                                     CapturePhase.STABILIZING_PRECISION
                                 },
-                                showIndoorFallback = elapsed >= INDOOR_FALLBACK_DELAY_MS,
+                                showIndoorFallback = elapsed >=
+                                    FastCapturePolicy.FALLBACK_ENTRY_AT_MS,
                             )
                         }
                     },
                 )
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 com.oneclick.locationfinder.core.location.PrecisionOutcome(null, null)
             }
             elapsedJob.cancel()
             val fix = outcome.fix
-            when {
-                fix == null ->
-                    _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
-                outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.AVERAGED ||
-                    outcome.kind == com.oneclick.locationfinder.core.location.PrecisionOutcomeKind.SINGLE_GPS -> {
-                    _captureState.value = CaptureUiState.Locating(
-                        bestAccuracyMeters = fix.accuracyMeters,
-                        satellitesUsed = (_captureState.value as? CaptureUiState.Locating)?.satellitesUsed,
-                        acceptedSamples = (_captureState.value as? CaptureUiState.Locating)?.acceptedSamples ?: 0,
-                        targetSamples = (_captureState.value as? CaptureUiState.Locating)?.targetSamples ?: 3,
-                        elapsedMs = SystemClock.elapsedRealtime() - startedAt,
-                        phase = CapturePhase.LOCKED,
-                    )
-                    delay(350L)
-                    persistDraft(fix)
-                }
-                else -> _captureState.value = CaptureUiState.LowAccuracy(fix)
+            if (fix == null) {
+                // Zero usable fix within the 12 s spinner cap: no blocking
+                // low-accuracy modal — straight to a retryable failure.
+                _captureState.value = CaptureUiState.Failed(CaptureFailure.NO_FIX)
+            } else {
+                persistDraft(fix, startRefinement = true)
             }
             maybeStartMapDot()
         }
     }
 
-    /** Override is intentionally unavailable until the 12-second indoor fallback. */
+    /** Override is intentionally unavailable until the 8 s manual escape. */
     fun useCurrentFixNow() {
         val state = _captureState.value as? CaptureUiState.Locating ?: return
         if (!state.canUseNow) return
@@ -419,25 +524,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelCapture() {
         captureJob?.cancel()
         captureJob = null
+        stopDraftRefinementAndClearPill()
         _wifiScanStatus.value = WifiScanStatus.UNKNOWN
         _captureState.value = CaptureUiState.Idle
-    }
-
-    fun saveLowAccuracyAnyway() {
-        val state = _captureState.value as? CaptureUiState.LowAccuracy ?: return
-        val accuracy = state.fix.accuracyMeters
-        viewModelScope.launch {
-            persistDraft(state.fix, highlightPinAdjust = accuracy != null && accuracy > 15f)
-        }
-    }
-
-    fun discardLowAccuracy() {
-        _captureState.value = CaptureUiState.Idle
+        maybeStartMapDot()
     }
 
     fun retryCapture() {
         captureJob?.cancel()
         captureJob = null
+        stopDraftRefinementAndClearPill()
         _captureState.value = CaptureUiState.Idle
         startCapture()
     }
@@ -447,21 +543,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val draft = repository.getById(draftId) ?: return@launch
             if (!draft.isDraft) return@launch
-            val showRoofSnapPrompt = roofSnapDrafts.contains(draftId) ||
-                IndoorPrecision.shouldOfferRoofSnap(draft.accuracyMeters, null)
+            stopDraftRefinementAndClearPill()
+            val needsPinpoint = AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
             _captureState.value = CaptureUiState.AwaitingName(
                 draftId = draftId,
-                highlightPinAdjust = showRoofSnapPrompt,
-                showRoofSnapPrompt = showRoofSnapPrompt,
+                highlightPinAdjust = needsPinpoint,
+                showRoofSnapPrompt = needsPinpoint,
             )
+            startDraftRefinement(draft)
         }
     }
 
     /** Dismissing the sheet keeps the draft in Room — coordinates never lost. */
     fun dismissNameSheet() {
+        stopDraftRefinementAndClearPill()
         if (_captureState.value is CaptureUiState.AwaitingName) {
             _captureState.value = CaptureUiState.Idle
         }
+        maybeStartMapDot()
+    }
+
+    /**
+     * v3.3.8: stop live refinement the instant the worker taps Save (also
+     * called from the form before duplicate checks so typing latency never
+     * races a late fix into the draft).
+     */
+    fun stopRefinementOnSave() {
+        stopDraftRefinementAndClearPill()
+    }
+
+    /**
+     * v3.3.8: opening Adjust Pin on the Satellite Map marks the draft as
+     * manually adjusted and stops live refinement immediately.
+     */
+    fun beginManualPinAdjust(draftId: String) {
+        draftPinManuallyAdjusted = true
+        manuallyAdjustedDrafts += draftId
+        stopDraftRefinementAndClearPill()
     }
 
     /**
@@ -471,6 +589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     suspend fun adjustDraftPin(draftId: String, latitude: Double, longitude: Double): Boolean =
         try {
+            beginManualPinAdjust(draftId)
             val moved = repository.adjustDraftPin(draftId, latitude, longitude)
             if (moved) {
                 roofSnapDrafts -= draftId
@@ -481,12 +600,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             false
         }
 
-    private suspend fun persistDraft(fix: LocationFix, highlightPinAdjust: Boolean = false) {
+    private suspend fun persistDraft(
+        fix: LocationFix,
+        highlightPinAdjust: Boolean = false,
+        startRefinement: Boolean = false,
+    ) {
         try {
-            val showRoofSnapPrompt = IndoorPrecision.shouldOfferRoofSnap(
-                accuracyMeters = fix.accuracyMeters,
-                cn0DbHz = fix.cn0DbHz,
-            )
+            val showRoofSnapPrompt = AccuracyTierPolicy.shouldHighlightRoofSnap(fix.accuracyMeters)
             val draft = repository.createDraft(fix)
             if (showRoofSnapPrompt) roofSnapDrafts += draft.id
             _currentFix.value = fix
@@ -495,9 +615,197 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 highlightPinAdjust = highlightPinAdjust || showRoofSnapPrompt,
                 showRoofSnapPrompt = showRoofSnapPrompt,
             )
+            if (startRefinement) startDraftRefinement(draft)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _captureState.value = CaptureUiState.Failed(CaptureFailure.UNKNOWN)
         }
+    }
+
+    /**
+     * v3.3.8 live draft refinement while the PPPoE form is open.
+     *
+     * Bounded 15 s stream; accepts only strictly better fixes
+     * (`newAccuracy < current - 0.5 m`), persists latitude/longitude/accuracy
+     * with a `WHERE isDraft = 1` guard, and stops immediately on manual pin
+     * adjust, Save/close, ON_PAUSE, accuracy <= 5.5 m, or the 15 s cap.
+     */
+    private fun startDraftRefinement(draft: CustomerLocationEntity) {
+        stopDraftRefinementAndClearPill()
+        activeRefinementDraftId = draft.id
+        val pinnedManually = draft.gpsSource.equals("pin_adjusted", ignoreCase = true)
+        if (pinnedManually) manuallyAdjustedDrafts += draft.id
+        draftPinManuallyAdjusted = manuallyAdjustedDrafts.contains(draft.id) || pinnedManually
+        val initialAccuracy = draft.accuracyMeters
+
+        if (draftPinManuallyAdjusted) {
+            _draftRefinement.value = null
+            return
+        }
+        if (!DraftRefinementPolicy.shouldStart(initialAccuracy)) {
+            _draftRefinement.value = if (
+                initialAccuracy != null && initialAccuracy.isFinite() &&
+                DraftRefinementPolicy.shouldDisplayLocked(initialAccuracy, capReached = false)
+            ) {
+                DraftRefinementUi(
+                    draftId = draft.id,
+                    startingAccuracyMeters = initialAccuracy,
+                    currentAccuracyMeters = initialAccuracy,
+                    locked = true,
+                )
+            } else {
+                null
+            }
+            return
+        }
+
+        _draftRefinement.value = DraftRefinementUi(
+            draftId = draft.id,
+            startingAccuracyMeters = initialAccuracy,
+            currentAccuracyMeters = initialAccuracy,
+            locked = DraftRefinementPolicy.shouldDisplayLocked(initialAccuracy, capReached = false),
+        )
+        val channel = Channel<LocationFix>(Channel.CONFLATED)
+        refinementChannel = channel
+        val generation = ++refinementGeneration
+        locationProvider.startLiveRefinement { fix ->
+            channel.trySend(fix)
+        }
+        refinementJob = viewModelScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            while (isActive) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                val currentUi = _draftRefinement.value
+                if (currentUi == null || currentUi.draftId != draft.id) break
+                if (DraftRefinementPolicy.shouldStop(
+                        elapsedMs = elapsed,
+                        accuracyMeters = currentUi.currentAccuracyMeters,
+                        manuallyAdjusted = draftPinManuallyAdjusted,
+                        savedOrClosed = _captureState.value !is CaptureUiState.AwaitingName,
+                        paused = !appResumed,
+                    )
+                ) {
+                    val capReached = elapsed >= DraftRefinementPolicy.STREAM_DURATION_MS
+                    endRefinementFromLoop(draft.id, capReached = capReached)
+                    break
+                }
+                val remainingMs = (DraftRefinementPolicy.STREAM_DURATION_MS - elapsed)
+                    .coerceAtLeast(1L)
+                val fix = try {
+                    withTimeoutOrNull(remainingMs) { channel.receive() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } ?: continue
+
+                if (!isActive) break
+                if (generation != refinementGeneration ||
+                    activeRefinementDraftId != draft.id ||
+                    draftPinManuallyAdjusted ||
+                    _captureState.value !is CaptureUiState.AwaitingName ||
+                    !appResumed
+                ) {
+                    break
+                }
+                val before = _draftRefinement.value ?: break
+                if (before.draftId != draft.id) break
+                if (!DraftRefinementPolicy.shouldAccept(
+                        fix.accuracyMeters,
+                        before.currentAccuracyMeters,
+                    )
+                ) {
+                    continue
+                }
+                val saved = try {
+                    withContext(Dispatchers.IO) {
+                        repository.refineDraftCoordinates(draft.id, fix)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
+                if (!saved) continue
+                if (generation != refinementGeneration ||
+                    activeRefinementDraftId != draft.id ||
+                    draftPinManuallyAdjusted ||
+                    _captureState.value !is CaptureUiState.AwaitingName ||
+                    !appResumed
+                ) {
+                    break
+                }
+                val after = _draftRefinement.value ?: break
+                if (after.draftId != draft.id) break
+                if (!DraftRefinementPolicy.shouldAccept(
+                        fix.accuracyMeters,
+                        after.currentAccuracyMeters,
+                    )
+                ) {
+                    continue
+                }
+                val newAccuracy = fix.accuracyMeters ?: continue
+                _currentFix.value = fix
+                val lockedNow = DraftRefinementPolicy.shouldDisplayLocked(
+                    newAccuracy,
+                    capReached = false,
+                )
+                _draftRefinement.value = after.copy(
+                    currentAccuracyMeters = newAccuracy,
+                    locked = after.locked || lockedNow,
+                )
+                if (DraftRefinementPolicy.isStopAccuracy(newAccuracy)) {
+                    endRefinementFromLoop(draft.id, capReached = false)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun stopRefinementTransport() {
+        refinementGeneration++
+        val job = refinementJob
+        refinementJob = null
+        job?.cancel()
+        refinementChannel?.close()
+        refinementChannel = null
+        locationProvider.stopLiveRefinement()
+        activeRefinementDraftId = null
+    }
+
+    private fun stopDraftRefinementAndClearPill() {
+        stopRefinementTransport()
+        _draftRefinement.value = null
+    }
+
+    private fun onPauseRefinement() {
+        val before = _draftRefinement.value
+        stopRefinementTransport()
+        _draftRefinement.value = when {
+            before == null -> null
+            before.locked ||
+                DraftRefinementPolicy.shouldDisplayLocked(
+                    before.currentAccuracyMeters,
+                    capReached = false,
+                ) -> before.copy(locked = true)
+            else -> null
+        }
+    }
+
+    private fun endRefinementFromLoop(draftId: String, capReached: Boolean) {
+        refinementGeneration++
+        refinementJob = null
+        refinementChannel?.close()
+        refinementChannel = null
+        locationProvider.stopLiveRefinement()
+        if (activeRefinementDraftId == draftId) activeRefinementDraftId = null
+        val ui = _draftRefinement.value
+        if (ui == null || ui.draftId != draftId) return
+        val accuracy = ui.currentAccuracyMeters
+        val locked = DraftRefinementPolicy.shouldDisplayLocked(accuracy, capReached) ||
+            DraftRefinementPolicy.isStopAccuracy(accuracy)
+        _draftRefinement.value = if (locked) ui.copy(locked = true) else null
     }
 
     /**
@@ -515,27 +823,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         floorFlat: String = "",
         boxInfo: String = "",
         photoPath: String? = null,
-    ): String? = try {
-        repository.completeDraft(
-            id = draftId,
-            name = name,
-            notes = notes,
-            category = category,
-            phone = phone,
-            customerCode = customerCode,
-            floorFlat = floorFlat,
-            boxInfo = boxInfo,
-            photoPath = photoPath,
-        )
-        roofSnapDrafts -= draftId
-        _captureState.value = CaptureUiState.Idle
-        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.NAME_SAVED)
-        null
-    } catch (e: IllegalArgumentException) {
-        e.message ?: "Validation failed"
-    } catch (e: Exception) {
-        emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
-        "Could not save the customer name."
+    ): String? {
+        // v3.3.8: stop live refinement immediately on Save — finalized rows
+        // are immutable and no late fix may touch this draft.
+        stopDraftRefinementAndClearPill()
+        return try {
+            repository.completeDraft(
+                id = draftId,
+                name = name,
+                notes = notes,
+                category = category,
+                phone = phone,
+                customerCode = customerCode,
+                floorFlat = floorFlat,
+                boxInfo = boxInfo,
+                photoPath = photoPath,
+            )
+            roofSnapDrafts -= draftId
+            manuallyAdjustedDrafts -= draftId
+            draftPinManuallyAdjusted = false
+            _captureState.value = CaptureUiState.Idle
+            emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.NAME_SAVED)
+            null
+        } catch (e: IllegalArgumentException) {
+            e.message ?: "Validation failed"
+        } catch (e: Exception) {
+            emitMessage(com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_GENERIC)
+            "Could not save the customer name."
+        }
     }
 
     suspend fun updateCustomer(

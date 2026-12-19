@@ -36,7 +36,9 @@ cd native-app
 | `UpdateUiStateTest` (v3.3.7 M-8) | The optional sheet hides after a transient dismiss (`dismissedOptionalVersionCode`) for that exact version only; a newer release is still offered; the permanent skip (`skippedOptionalVersionCode`) keeps hiding; mandatory decisions and placeholder manifests never show the optional sheet. |
 | `FormatTest` (v3.3.7 L-3) | `endOfDay` is DST-safe in America/New_York: a normal 24-h day ends at 23:59:59.999 local; the 2026-03-08 spring-forward day spans exactly 23 h (the old fixed +86 400 000 leaked into the next day); the 2026-11-01 fall-back day spans exactly 25 h (the old code cut off the last real hour). |
 | `MiniJsonTest` literal cases (v3.3.7 L-8) | `true`/`false`/`null` must end at EOF or a valid JSON delimiter (whitespace, `,`, `]`, `}`); `"truex"`, `"nullx"`, `"falsey"`, `[truex]`, `{"a":nullx}` and `[1, truese]` are all rejected, while valid literals in bare/array/object/whitespace positions still parse. |
-| `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. |
+| `LocationCapturePolicyTest` (v3.3.8) | Pure JVM: 45 s warm-burst throttle (`canStart` boundary + backward clock refusal), fresh-fix early stop only ≤8 m (stale/invalid/coarse rejected), warm cache timestamp/freshness and instant capture only ≤15 s and ≤12 m; fast capture accepts one fresh fix ≤10 m or two converged ≤12 m fixes (spread ≤6 m), opens at 5 s for any fresh fix ≤25 m, ignores stale/too-coarse fixes, caps the spinner at 12 s; refinement accepts only `new < current − 0.5 m`, rejects invalid accuracy, stops on manual adjust/save/close/pause/≤5.5 m/15 s, locks pill at ≤6 m or cap; unified tier boundaries ≤8.0 / 8.1–15.0 / >15.0 m and roof-snap highlight. |
+| `CustomerRepositoryTest` live refinement (v3.3.8) | `refineDraftCoordinates` updates latitude, longitude, accuracy and updatedAt for an unnamed draft; after `completeDraft` a late better fix returns false and leaves finalized coordinates/accuracy unchanged. |
+| `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5/v3.3.8) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. v3.3.8 pins the capture spinner timeout at 12 000 ms. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
 | `UpdatePolicyTest` (v3.3.0 release policy) | The optional release remains `forceUpdate=false` with `minimumSupportedVersionCode=12`; the generated v3.3.0 manifest has latest versionCode 15 and does not force an installed v3.2.8+ user. |
 | `PrecisionFixAveragerTest` (v3.2.8) | Accuracy+C/N0 weighting favours clean strong signals; missing C/N0 uses neutral weighting; refined accuracy remains realistic (never 0 and never better than the median raw sigma); >12 m median-distance outliers are trimmed; fixes older than 4 s are rejected; the used-satellite gate requires at least 5; three clean samples are required for stabilization; fused and platform GPS candidates are distinguished while network-only fixes never auto-lock. |
@@ -81,7 +83,7 @@ proof — reports must say which ran.
 ### Manual device checklist (physical phone, release candidate)
 
 1. Fresh install of the candidate launches in English; switching to বাংলা is instant and persists across restart. Airplane mode: capture, save, search, distance badges/Nearest sort, PDF/CSV/KML, photo processing, backup all work; no update modal appears.
-2. On a physical phone beside a multi-storey concrete building, confirm the 3-step capture auto-locks a clean outdoor fix in about 2–5 seconds and never offers "Use current fix now" before 8 seconds. Indoors, confirm the capture no longer sticks on "Satellites: 0 / 42" — a fused indoor fix (GPS + Wi-Fi + cell + sensors, `usedInFix` 0–4) locks in 2–5 s at ≤12 m; confirm a fix weaker than 8 m or weak C/N0 opens the naming sheet with the prominent rooftop card; its action starts Satellite Hybrid with the crosshair already visible.
+2. On a physical phone beside a multi-storey concrete building, confirm the capture flow is instant/fast: with a fresh Home/Map warm fix (≤15 s and ≤12 m) tapping Capture opens the PPPoE form without the spinner; otherwise the locating dialog accepts one fresh fix immediately at ≤10 m (or two converged fresh fixes at ≤12 m, spread ≤6 m), opens the draft form at 5 s with any fresh fix ≤25 m, and never offers "Use current fix now" before 8 seconds. Indoors, confirm the capture no longer sticks on "Satellites: 0 / 42" and a fused indoor fix (GPS + Wi-Fi + cell + sensors, `usedInFix` 0–4) follows the same rules, then refines silently while typing (strictly better fixes only, ≤15 s). Confirm a fix >15 m opens the naming sheet with the prominent rooftop card (the button starts Satellite Hybrid with the crosshair already visible) and that no blocking low-accuracy "Save anyway?" modal appears; zero usable fix by the 12 s spinner cap shows the retryable Failed dialog.
 3. With Google Play Services present, confirm fused fixes are used and platform GPS still works after Play Services is disabled; confirm the Play Store's location permission remains optional for the keyless map path. **Wi-Fi tip (v3.3.5):** with Wi-Fi enabled (the normal Android 10+ state where `isScanThrottleEnabled` reports `true`), the "Wi-Fi scanning is limited" card must NOT appear anywhere in the capture flow; only after actually switching Wi-Fi OFF does the tip appear and its action opens Android scan settings.
 4. **My-location FAB (v3.3.5):** on the Map tab with permission + location ON, tap the green FAB. With a blue dot present it must animate to zoom 18.0 immediately; indoors with no prior fix it must still resolve (fused → `lastLocation` → `LocationManager` cache) and centre the map instead of showing "Something went wrong. Please try again.". Only a denied permission or a disabled location service shows its own specific message. Also confirm the Map "GPS ready" pill reads "GPS ready" only once a real fix exists and "Searching for GPS…" before that.
 5. **osmdroid chrome (v3.3.5):** the white `-` `+` zoom buttons must never overlap the `© Esri · © OpenStreetMap contributors` pill or the my-location FAB, on the Map tab and in Satellite Pin-Adjust; pinch and double-tap zoom still work.
@@ -152,6 +154,28 @@ proof — reports must say which ran.
    relaunch, pick a destination — the export still completes with the exact
    range chosen. Sharing an export twice in a row leaves only the newest
    file in `cacheDir/exports`.
+19. **v3.3.8 warm burst, instant/fast capture, refinement & tiers:**
+   - On Home/Map resume with location permission, observe one bounded 10 s
+     warm request (no `GnssStatus`/polling); switching to Saved/Export or
+     backgrounding (`ON_PAUSE`) cancels it immediately, and a second resume
+     within 45 s does not relaunch. After a fresh warm fix ≤12 m, tap
+     Capture within 15 s: the PPPoE form must open immediately (<300 ms)
+     without the locating spinner.
+   - Without a warm fix, check the locating dialog: entry on ≤10 m fix or
+     two converged ≤12 m fixes, 5 s fallback at ≤25 m, hard 12 s failure with
+     Retry — never a low-accuracy confirmation popup.
+   - While the form is open with a coarse draft, watch the header pill
+     refine (`Refining GPS… start → current`), update only on strictly
+     better fixes (>0.5 m improvement), and lock at ≤6 m or 15 s. Moving the
+     pin via Adjust Pin / Roof-Snap, Save, Cancel, or `ON_PAUSE` must stop
+     refinement instantly; after Save, a finalized record must never move
+     or change accuracy. Verify green/amber/amber-red tier labels at ≤8 m,
+     8.1–15 m, >15 m and that the Satellite Roof-Snap highlight appears only
+     for >15 m drafts (not manually pinned ones).
+   - On a device with location disabled and Play Services present, tap
+     Capture: the system location settings resolution dialog appears without
+     blocking capture; declining it still allows capture to proceed/fail
+     normally. Without Play Services, Capture skips the check gracefully.
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

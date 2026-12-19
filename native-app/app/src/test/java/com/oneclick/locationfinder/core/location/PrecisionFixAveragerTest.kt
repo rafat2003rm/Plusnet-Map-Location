@@ -297,8 +297,8 @@ class PrecisionFixAveragerTest {
     // ---- v3.3.3 regression fixes: cold-start timeout, coarse gate, escape ----
 
     @Test
-    fun `precision timeout allows a cold start satellite lock`() {
-        assertEquals(18_000L, LocationProvider.PRECISION_TIMEOUT_MS)
+    fun `precision timeout caps the capture spinner at twelve seconds`() {
+        assertEquals(12_000L, LocationProvider.PRECISION_TIMEOUT_MS)
     }
 
     @Test

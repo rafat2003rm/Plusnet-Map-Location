@@ -30,16 +30,22 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
   crash or a restart can never lose a capture. The Hybrid Precision engine
   uses free Google Play Services fused fixes when available and falls back
   to platform GPS, while C/N0-weighted averaging rejects reflected/multipath
-  signals. Since v3.3.5 the hardware GNSS radio runs alongside the fused
-  provider for the whole capture, and the satellite gate never blocks a
-  valid fused indoor fix, so a capture indoors locks in ~2–5 s instead of
-  sticking on "Satellites: 0 / 42". The streamlined 3-step capture uses an
-  adaptive 2-tier fast-lock: it locks on 2–3 converged fixes within 10 m and
-  6 m spread, and the manual "use current fix" escape appears after 8 s.
-  Home/Saved/Export run ZERO continuous GPS/GNSS
-  (only a throttled last-known fix on resume); the Map tab runs a gentle
-  low-power blue-dot listener only while visible, and the optional
-  Pre-warm switch (default off) is Map-only.
+  signals. The hardware GNSS radio runs alongside the fused provider, and
+  the satellite gate never blocks a valid fused indoor fix. Since v3.3.8 a
+  bounded 10 s Home/Map warm burst (at most one launch per 45 s, cancelled on
+  pause or leaving Home/Map) lets a fresh ≤12 m warm fix open the PPPoE form
+  instantly without the spinner. Otherwise the locating dialog accepts one
+  fresh fix ≤10 m or two converged fixes ≤12 m immediately, opens with any
+  fresh fix ≤25 m at 5 s, and caps at 12 s; the manual "use current fix"
+  escape appears after 8 s. While the PPPoE form is open, the unnamed draft
+  refines live for up to 15 s (strictly better fixes only; stops on Save,
+  close, manual pin adjust, pause, ≤5.5 m, or the cap) with unified tiers —
+  ≤8 m High precision, 8.1–15 m Fair accuracy, >15 m Indoor drift with a
+  dynamic Satellite Roof-Snap highlight — and no blocking low-accuracy
+  modal. Home/Map run only the bounded warm burst plus a gentle Map-only
+  low-power blue-dot listener; Saved/Export and background run zero
+  continuous GPS/GNSS listeners (only a throttled last-known fix on resume).
+  The optional Pre-warm switch (default off) is Map-only.
 - **Saved customers & ISP field details** — required PPPoE / Customer ID with
   an optional customer name, optional phone (tap to dial, long-press to
   copy), Floor/Flat/Landmark, TJ
@@ -93,7 +99,7 @@ does Stage 2 publish — via `scripts/publish-approved-release.ps1`, a semver
 tag, and GitHub Actions (tests + lint first, APK signed with the stable
 production key, and only after the GitHub Release asset exists does the
 workflow update [`version.json`](version.json) on `main` using
-[`release-policy.json`](release-policy.json) (v3.3.1 is optional:
+[`release-policy.json`](release-policy.json) (v3.3.8 is optional:
   `forceUpdate: false`, `minimumSupportedVersionCode: 12`; future mandatory
 releases change that policy deliberately).
 

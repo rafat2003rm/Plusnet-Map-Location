@@ -130,9 +130,10 @@ column/query reference.
   with one placemark per filtered customer. Coordinates use KML's
   longitude/latitude/altitude order and include name, phone, PPPoE ID,
   floor/flat, TJ box, accuracy, and address metadata.
-- **Release policy:** v3.3.1 remains optional with
+- **Release policy:** v3.3.8 remains optional with
   `forceUpdate=false` and `minimumSupportedVersionCode=12`. The release
-  workflow embeds the real bulleted v3.3.1 changelog in `version.json`.
+  workflow embeds the real bulleted changelog for the tagged version in
+  `version.json`.
 
 ## v3.3.1 additions (PPPoE-first workflow, high-zoom map fix, background update notifications, versionCode 16)
 
@@ -365,16 +366,28 @@ never reused or moved, hence 11 = v3.2.7. Features identical across
 ## Capture workflow (critical path)
 
 ```
-Tap CAPTURE ──► permission/location gates ──► Locating dialog (live best accuracy)
+Tap CAPTURE ──► permission/location gates ──► (Play-Services-safe settings check;
+                  a resolvable system dialog is launched one-shot, decline never blocks)
+  ├─ fresh warm fix cached ≤15 s ago and ≤12 m ──► skip spinner ──► draft + PPPoE form (<300 ms)
+  └─ otherwise Locating dialog (live best accuracy, capped at 12 s)
+       ├─ immediate: fresh fix ≤10 m, or 2 converged fresh fixes ≤12 m (spread ≤6 m)
+       ├─ at 5 s: any fresh fix ≤25 m opens the draft form + live refinement
+       └─ zero usable fix by 12 s ──► Failed dialog with Retry (no blocking low-accuracy modal)
   ──► accepted fix ──► Repository.createDraft  ★ Room INSERT happens HERE ★
-  ──► AwaitingName sheet (dismiss keeps the draft forever until named/deleted)
-  ──► completeDraft (name required ≤120; coords unchanged)
-Low-accuracy fix ──► explicit Save-anyway / Cancel / Retry (never auto-saved)
-No fix ──► Failed dialog with Retry
+  ──► AwaitingName sheet + bounded 15 s live draft refinement while typing
+      (accept only newAccuracy < current − 0.5 m; Room UPDATE ... WHERE isDraft = 1;
+       header pill: Refining GPS… start → current, then ✓ Precision locked · current
+       at ≤6 m or 15 s cap; stops on Save/close, manual pin adjust, ON_PAUSE, ≤5.5 m)
+  ──► completeDraft (PPPoE / Customer ID required; coords unchanged)
 ```
 
-Location is requested only on explicit taps; updates are unregistered on
-completion/cancel. There is no background tracking and no foreground service.
+Location is requested on explicit Capture taps and the bounded v3.3.8
+foreground warm burst (Home/Map `ON_RESUME` → `ON_PAUSE`, one ≤10 s
+`PRIORITY_HIGH_ACCURACY` request per 45 s, auto-stop at the first fresh fix
+≤8 m, cancelled on pause or switching to Saved/Export). There is no
+background tracking and no foreground service. Unified accuracy tiers are
+≤8 m High precision, 8.1–15 m Fair accuracy, and >15 m Indoor drift
+(with the dynamic 1-tap Satellite Roof-Snap highlight).
 
 ## Automatic update architecture
 
@@ -409,7 +422,8 @@ Release side (see `RELEASE_GUIDE.md`): a semver tag triggers
 `.github/workflows/release-apk.yml`, which tests/lints/verifies versions,
 builds the production-signed APK, publishes the GitHub Release
 (APK + `SHA256.txt`), **then** commits the regenerated `version.json`
-(`forceUpdate=true`, `minimumSupportedVersionCode` = new code) to `main`
+(real APK URL/checksum + changelog section + committed `release-policy.json`,
+v3.3.8: `forceUpdate=false`, `minimumSupportedVersionCode=12`) to `main`
 and verifies the raw URL. The manifest host stores no user data.
 
 ## Offline behaviour matrix
@@ -435,7 +449,7 @@ records untouched and safe).
 ## v3.3.3 — thermal GPS lifecycle, osmdroid 2D map, adaptive fast-lock
 
 - **Map engine:** MapLibre OpenGL and Google Maps Compose are removed. The map is osmdroid 6.1.20 (`org.osmdroid:osmdroid-android`), a pure 2D Canvas engine with 0% idle GPU heat and a built-in persistent SQLite tile cache configured in `PlusnetApp.onCreate()` (80 MB cap / 60 MB trim, 4 threads, 40 queue). Keyless sources use exact axis handling — OSM `{z}/{x}/{y}` (max 19), Esri Street/Imagery/Boundaries/Dark `{z}/{y}/{x}` (max 16/18/16/15) — via pure `OsmdroidTileSources` (unit-tested) and a pure `MarkerClusterer` (count badges below zoom 15.5, individual pins above). The same osmdroid `MapView` serves satellite roof-snap/pin-adjust with a crosshair. Markers are osmdroid `Marker`s that persist across layer switches; `MapView` composes only on the Map tab and detaches (`onPause`/`onDetach`) on exit, restoring persisted camera with zero flicker.
-- **GPS lifecycle:** Home/Saved/Export run zero continuous listeners (one throttled last-known fix on resume ≥60 s for distance badges). The Map tab runs only a `PRIORITY_BALANCED_POWER_ACCURACY` 5 s / 8 m blue-dot listener with no `GnssStatus.Callback`, stopped on tab switch or pause. High-accuracy GNSS + `GnssStatus` run only inside an active capture. `fastGpsPrewarm` defaults off (Map-only, honest copy).
+- **GPS lifecycle:** Home/Saved/Export run zero continuous listeners (one throttled last-known fix on resume ≥60 s for distance badges), plus the v3.3.8 bounded warm burst on Home/Map only (see below). The Map tab runs only a `PRIORITY_BALANCED_POWER_ACCURACY` 5 s / 8 m blue-dot listener with no `GnssStatus.Callback`, stopped on tab switch or pause. High-accuracy GNSS + `GnssStatus` run only inside an active capture. `fastGpsPrewarm` defaults off (Map-only, honest copy).
 - **Capture:** adaptive 2-tier fast-lock — Tier-1 locks on 2–3 converged fixes (`<= 7.5 m`, spread `<= 5.0 m`, C/N0-weighted) in ~2–4 s; Tier-2 hard 6 s cap stops radios and finalizes the best fix (`<= 10 m` locks, `> 10 m` opens the naming sheet with a 1-tap Satellite Roof-Snap banner). "Use current fix" escape after 3.5 s when any fix `<= 15 m`. Stale `> 4 s` and `getLastKnownLocation()` rejected. `release-policy.json` remains `{ "forceUpdate": false, "minimumSupportedVersionCode": 12 }`.
 
 ## v3.3.5 — indoor capture unblocked, my-location FAB, osmdroid zoom buttons
@@ -450,7 +464,8 @@ records untouched and safe).
   blocked at `usedInFix` 0–4. Fused fixes stay eligible up to
   `FUSED_CLEAN_ACCURACY_METERS` (12 m); a falling satellite count cannot
   clear a fused burst; and `canFinalizePartial` lets a fused indoor burst be
-  finalized at the 18 s hard cap.
+  finalized at the historical hard cap (superseded by the v3.3.8 12 s spinner
+  cap).
 - **Fast-Lock:** Tier-1 fast-lock ceilings are now ≤10 m accuracy and ≤6 m
   pairwise spread (2–3 fresh converged Fused/GPS fixes), so an indoor
   capture locks in 2–5 s. Every radio is shut down the instant a lock or a
@@ -563,6 +578,61 @@ L-3..L-8). No schema change, no new dependency, no capture-workflow change.
   removed (L-4); `rememberSaveable`-persisted pending export kind+range
   (L-5); `cacheDir/exports` wiped before each shared export (L-6); strict
   literal delimiters in `MiniJson` (`"truex"` rejected) (L-8).
+
+## v3.3.8 — warm burst, fast capture, live refinement, unified tiers (versionCode 23)
+
+Responsiveness and precision pass; no schema change (Room v3 untouched), no
+new dependency, finalized coordinates remain immutable.
+
+- **Warm burst (`LocationProvider.startWarmBurst`, `WarmBurstPolicy`):**
+  `MainViewModel` launches one bounded 10 s fused `PRIORITY_HIGH_ACCURACY`
+  request (1 s, `GRANULARITY_FINE`, no wait-for-accurate, no `GnssStatus`,
+  no polling) on `ON_RESUME` only when Home or Map is active, throttled to
+  once per 45 s via `WarmBurstPolicy.canStart`. It auto-stops on the first
+  fresh fix ≤8 m, caches a fresh `WarmFixCache` with a monotonic timestamp
+  (newer/better fix wins), hard-stops at 10 s, and cancels immediately on
+  `ON_PAUSE` or switching to Saved/Export. `startCapture()` can read the
+  cache synchronously (`warmFixCache()`).
+- **Instant + fast capture (`FastCapturePolicy`, `capturePrecisionFix`):**
+  a cached fresh fix aged ≤15 s and ≤12 m opens the draft PPPoE form without
+  the spinner and starts live refinement immediately. Otherwise capture
+  streams fused `PRIORITY_HIGH_ACCURACY` 500 ms + hardware `GPS_PROVIDER` +
+  `GnssStatus` and accepts immediately on one fresh fix ≤10 m or two
+  converged fresh fixes ≤12 m (pair spread ≤6 m, weighted average); at 5 s
+  any fresh fix ≤25 m opens the form; zero usable fix by the 12 s spinner
+  cap returns `PrecisionOutcome(null, null)` → `Failed(NO_FIX)` with Retry.
+  The `LowAccuracy` capture state, modal, and post-timeout "Save anyway?"
+  prompt are removed.
+- **Live draft refinement (`DraftRefinementPolicy`, `MainViewModel`,
+  `CustomerLocationDao.updateDraftRefinement`, `CustomerRepository.refineDraftCoordinates`):**
+  while the naming form is open, a bounded 15 s background stream (fused 1 s
+  + hardware GPS 500 ms, no `GnssStatus`) feeds a conflated channel; only
+  fixes with `newAccuracy < currentAccuracy − 0.5 m` are accepted and
+  persisted with `WHERE id = :id AND isDraft = 1`, so finalized rows can
+  never be mutated. `DraftRefinementUi` renders a subtle header pill
+  (`Refining GPS… start → current`, `✓ Precision locked · current` at ≤6 m
+  or 15 s cap). Refinement stops immediately on Save (also signalled before
+  duplicate checks), sheet close/dismiss, opening Adjust Pin / Roof-Snap
+  (`draftPinManuallyAdjusted` + per-draft manual set, including drafts
+  already marked `gpsSource = pin_adjusted`), `ON_PAUSE`, accuracy ≤5.5 m,
+  or the 15 s cap.
+- **Unified tiers (`AccuracyTierPolicy`, `AppStrings.accuracyTierLabel`):**
+  ≤8.0 m green "High precision"; 8.1–15.0 m amber "Fair accuracy — refining
+  / check map"; >15.0 m amber/red "Indoor drift — pinpoint on Satellite
+  Map". The capture dialog, draft header tier pill, and dynamic Roof-Snap /
+  Adjust-Pin highlight all read the same helper; manually pinned drafts
+  ignore the roof-snap highlight.
+- **Location settings (`LocationProvider.locationSettingsResolution`,
+  `MainViewModel.locationSettingsResolutionRequests`, `AppRoot`):** Capture
+  calls `SettingsClient.checkLocationSettings` with a one-shot
+  `LocationSettingsRequest`; on `ResolvableApiException` the `IntentSender`
+  is collected and launched through `StartIntentSenderForResult`. Missing
+  Play Services, check failures, and user decline never block capture.
+- **Tests:** `LocationCapturePolicyTest` pins every pure rule (warm throttle,
+  freshness/early-stop/instant thresholds, fast single/pair/5 s/12 s rules,
+  refinement acceptance/stop/lock rules, tier boundaries); `CustomerRepositoryTest`
+  verifies refinement updates only unnamed drafts and never finalized rows;
+  `PrecisionFixAveragerTest` asserts the 12 s spinner timeout.
 
 ## Known limitations
 

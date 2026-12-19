@@ -262,6 +262,29 @@ class CustomerRepository(
         return dao.updateDraftCoordinates(id, latitude, longitude, nowMillis) == 1
     }
 
+    /**
+     * v3.3.8 live draft refinement: apply a strictly better GPS fix while
+     * the PPPoE form is open. Coordinates and accuracy are updated only for
+     * `isDraft = 1` rows (`WHERE ... AND isDraft = 1`); finalized records can
+     * never be mutated here. Returns true when exactly one draft row changed.
+     */
+    suspend fun refineDraftCoordinates(
+        id: String,
+        fix: LocationFix,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        Validation.requireValidCoordinate(fix.latitude, fix.longitude)
+        val accuracy = fix.accuracyMeters
+        if (accuracy == null || !accuracy.isFinite() || accuracy <= 0f) return false
+        return dao.updateDraftRefinement(
+            id = id,
+            latitude = fix.latitude,
+            longitude = fix.longitude,
+            accuracyMeters = accuracy,
+            updatedAt = nowMillis,
+        ) == 1
+    }
+
     suspend fun delete(id: String) {
         val existing = dao.getById(id)
         dao.deleteById(id)

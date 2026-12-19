@@ -1,5 +1,6 @@
 package com.oneclick.locationfinder.ui.strings
 
+import com.oneclick.locationfinder.core.location.AccuracyTier
 import com.oneclick.locationfinder.core.preferences.AppLanguage
 import java.util.Locale
 
@@ -362,6 +363,37 @@ data class AppStrings(
         "backup" -> if (isBangla) "ব্যাকআপ থেকে ইম্পোর্ট" else "Backup import"
         else -> if (isBangla) "অজানা" else "Unknown"
     }
+
+    /**
+     * v3.3.8 unified accuracy tier label (computed — not a constructor
+     * parameter, keeping the data class below the JVM 255-arg ceiling).
+     */
+    fun accuracyTierLabel(tier: AccuracyTier): String = when (tier) {
+        AccuracyTier.HIGH -> accuracyExcellent
+        AccuracyTier.FAIR -> accuracyGood
+        AccuracyTier.INDOOR_DRIFT -> accuracyWeak
+    }
+
+    /**
+     * v3.3.8 live refinement header pill while the PPPoE form is open:
+     * e.g. `Refining GPS… ±12.1 m → ±5.4 m`.
+     */
+    fun refinementProgress(startAccuracyText: String, currentAccuracyText: String): String {
+        val current = currentAccuracyText.ifBlank { "—" }
+        val start = startAccuracyText.ifBlank { current }
+        return if (isBangla) {
+            if (start == current) "GPS উন্নত হচ্ছে… $current"
+            else "GPS উন্নত হচ্ছে… $start → $current"
+        } else {
+            if (start == current) "Refining GPS… $current"
+            else "Refining GPS… $start → $current"
+        }
+    }
+
+    /** v3.3.8 locked refinement pill: `✓ Precision locked · ±4.8 m`. */
+    fun refinementLocked(accuracyText: String): String =
+        if (isBangla) "✓ নির্ভুলতা নিশ্চিত · $accuracyText"
+        else "✓ Precision locked · $accuracyText"
 }
 
 private val Bangla = AppStrings(
@@ -480,9 +512,9 @@ private val Bangla = AppStrings(
     lowAccuracyMessage = "পাওয়া লোকেশনের নির্ভুলতা কম। তবুও এটি সংরক্ষণ করবেন?",
     saveAnyway = "তবুও সংরক্ষণ করুন",
     satellitesLabel = "স্যাটেলাইট: {used} / {visible}",
-    accuracyExcellent = "চমৎকার নির্ভুলতা",
-    accuracyGood = "ভালো নির্ভুলতা",
-    accuracyWeak = "দুর্বল — খোলা আকাশে যান",
+    accuracyExcellent = "উচ্চ নির্ভুলতা",
+    accuracyGood = "মাঝারি নির্ভুলতা — উন্নত হচ্ছে / ম্যাপ দেখুন",
+    accuracyWeak = "ইনডোর ড্রিফট — স্যাটেলাইট ম্যাপে পিন ঠিক করুন",
     refiningPrecision = "নির্ভুলতা উন্নত করা হচ্ছে ({n}/{m})…",
     useCurrentFixNow = "এই ফিক্সটি এখনই ব্যবহার করুন",
     captureStepAcquiring = "স্যাটেলাইট অন্বেষণ হচ্ছে",
@@ -732,9 +764,9 @@ private val English = AppStrings(
     lowAccuracyMessage = "The fix we got is not very accurate. Save it anyway?",
     saveAnyway = "Save anyway",
     satellitesLabel = "Satellites: {used} / {visible}",
-    accuracyExcellent = "Excellent accuracy",
-    accuracyGood = "Good accuracy",
-    accuracyWeak = "Weak — move to open sky",
+    accuracyExcellent = "High precision",
+    accuracyGood = "Fair accuracy — refining / check map",
+    accuracyWeak = "Indoor drift — pinpoint on Satellite Map",
     refiningPrecision = "Refining precision ({n}/{m})…",
     useCurrentFixNow = "Use current fix now",
     captureStepAcquiring = "Acquiring satellites",

@@ -163,6 +163,19 @@ interface CustomerLocationDao {
      */
     @Query(
         "UPDATE customers SET latitude = :latitude, longitude = :longitude, " +
+            "accuracyMeters = :accuracyMeters, updatedAt = :updatedAt " +
+            "WHERE id = :id AND isDraft = 1"
+    )
+    suspend fun updateDraftRefinement(
+        id: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float,
+        updatedAt: Long,
+    ): Int
+
+    @Query(
+        "UPDATE customers SET latitude = :latitude, longitude = :longitude, " +
             "gpsSource = 'pin_adjusted', updatedAt = :updatedAt WHERE id = :id AND isDraft = 1"
     )
     suspend fun updateDraftCoordinates(

@@ -1,5 +1,9 @@
 package com.oneclick.locationfinder.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,7 +68,7 @@ import com.oneclick.locationfinder.R
 import com.oneclick.locationfinder.app.CaptureFailure
 import com.oneclick.locationfinder.app.CaptureUiState
 import com.oneclick.locationfinder.app.MainViewModel
-import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.location.AccuracyTierPolicy
 import com.oneclick.locationfinder.core.location.WifiScanStatus
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.core.update.UpdateViewModel
@@ -98,10 +102,10 @@ private val DETAIL_ROUTES = setOf(Routes.SETTINGS, Routes.ABOUT, Routes.LICENSES
 /**
  * App shell: Material 3 scaffold with a lightweight top bar (brand mark +
  * app name, settings in the actions), native bottom navigation (Home / Map /
- * Saved / Export) and the global capture overlays — locating dialog,
- * low-accuracy warning and the customer-name bottom sheet — so capture works
- * from the Home tab and the resulting draft appears everywhere instantly via
- * Room flows.
+ * Saved / Export) and the global capture overlays — locating dialog, retry
+ * failure and the customer-name bottom sheet with live refinement — so
+ * capture works from the Home tab and the resulting draft appears everywhere
+ * instantly via Room flows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +134,7 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     val totalCount by viewModel.totalCount.collectAsStateWithLifecycle()
     val todayCount by viewModel.todayCount.collectAsStateWithLifecycle()
     val captureState by viewModel.captureState.collectAsStateWithLifecycle()
+    val draftRefinement by viewModel.draftRefinement.collectAsStateWithLifecycle()
     val wifiScanStatus by viewModel.wifiScanStatus.collectAsStateWithLifecycle()
     // v3.3.5: the Wi-Fi tip appears ONLY when Wi-Fi is genuinely switched off.
     // Wi-Fi scan throttling is not reported — Android 10+ reports it as
@@ -146,8 +151,8 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> updateViewModel.onForeground()
-                // Foreground-only GNSS pre-warm lives exactly between these
-                // two events (v3.2.5): paused/minimized/screen-off ⇒ stopped.
+                // Warm burst (Home/Map) and capture streams live only between
+                // these two events (v3.3.8): paused/minimized/screen-off ⇒ stopped.
                 Lifecycle.Event.ON_RESUME -> viewModel.onAppResumed()
                 Lifecycle.Event.ON_PAUSE -> viewModel.onAppPaused()
                 else -> Unit
@@ -155,6 +160,23 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // v3.3.8: Play-Services-safe location settings resolution dialog. The
+    // result is intentionally ignored — declining never blocks capture.
+    val locationSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { }
+    LaunchedEffect(Unit) {
+        viewModel.locationSettingsResolutionRequests.collect { sender ->
+            try {
+                locationSettingsLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            } catch (e: Exception) {
+                viewModel.notifyMessage(
+                    com.oneclick.locationfinder.ui.strings.MessageKey.ERROR_INTENT_FAILED,
+                )
+            }
+        }
     }
 
     if (updateState.isMandatoryGateVisible) {
@@ -175,8 +197,12 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     val isDetailRoute = currentRoute in DETAIL_ROUTES
     LaunchedEffect(currentRoute) {
         // Map-tab-only low-power GPS dot (v3.3.3 thermal fix): Home/Saved/Export
-        // run ZERO continuous GPS/GNSS listeners.
-        viewModel.setMapTabActive(currentRoute == Routes.MAP)
+        // run no continuous Map dot. v3.3.8: bounded 10 s warm burst is active
+        // only on Home or Map and is cancelled immediately on Saved/Export.
+        viewModel.setActiveTabs(
+            homeActive = currentRoute == Routes.HOME,
+            mapActive = currentRoute == Routes.MAP,
+        )
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
@@ -405,55 +431,6 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
             )
         }
 
-        is CaptureUiState.LowAccuracy -> {
-            val accText = Format.accuracyUi(state.fix.accuracyMeters)
-            val isNetworkFallback = state.fix.source == "network_fallback"
-            AlertDialog(
-                onDismissRequest = { viewModel.discardLowAccuracy() },
-                title = { Text(strings.lowAccuracyTitle) },
-                text = {
-                    Column {
-                        Text(
-                            text = (if (isNetworkFallback) {
-                                strings.networkFallbackWarning
-                            } else {
-                                strings.lowAccuracyMessage
-                            }) +
-                                if (accText.isNotEmpty()) "\n${strings.accuracyLabel}: $accText" else "",
-                        )
-                        if (showWifiScanTip) {
-                            Spacer(Modifier.height(12.dp))
-                            WifiScanTip(
-                                strings = strings,
-                                onOpenSettings = {
-                                    Intents.openWifiScanSettings(context) { key ->
-                                        viewModel.notifyMessage(key)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = { viewModel.saveLowAccuracyAnyway() }) {
-                        Text(
-                            when {
-                                isNetworkFallback -> strings.saveApproximateAnyway
-                                state.fix.accuracyMeters != null && state.fix.accuracyMeters > 15f ->
-                                    strings.adjustPinHighlighted
-                                else -> strings.saveAnyway
-                            },
-                        )
-                    }
-                },
-                dismissButton = {
-                    OutlinedButton(onClick = { viewModel.discardLowAccuracy() }) {
-                        Text(strings.cancel)
-                    }
-                },
-            )
-        }
-
         is CaptureUiState.AwaitingName -> {
             val draft = customers.firstOrNull { it.id == state.draftId }
                 ?: drafts.firstOrNull { it.id == state.draftId }
@@ -487,22 +464,29 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     onError = { key -> viewModel.notifyMessage(key) },
                 )
             } else if (draft != null) {
+                val accuracyTier = draft.accuracyMeters?.let { AccuracyTierPolicy.tier(it) }
+                val needsRoofSnap = draft.gpsSource != "pin_adjusted" &&
+                    AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
                 CaptureNameSheet(
                     draft = draft,
                     strings = strings,
                     locale = locale,
                     onDismiss = { viewModel.dismissNameSheet() },
                     onAdjustPin = {
+                        viewModel.beginManualPinAdjust(draft.id)
                         pinAdjustLayer = null
                         pinAdjustDraft = draft
                     },
-                    highlightAdjustPin = state.highlightPinAdjust,
-                    showRoofSnapPrompt = state.showRoofSnapPrompt &&
-                        draft.gpsSource != "pin_adjusted",
+                    highlightAdjustPin = needsRoofSnap,
+                    showRoofSnapPrompt = needsRoofSnap,
                     onRoofSnap = {
+                        viewModel.beginManualPinAdjust(draft.id)
                         pinAdjustLayer = MapLayerMode.SATELLITE
                         pinAdjustDraft = draft
                     },
+                    refinement = draftRefinement?.takeIf { it.draftId == draft.id },
+                    accuracyTier = accuracyTier,
+                    onSaveRequested = { viewModel.stopRefinementOnSave() },
                     onSavePhoto = { uri -> viewModel.stageCustomerPhoto(uri) },
                     onDiscardPhoto = viewModel::discardStagedCustomerPhoto,
                     checkDuplicate = { name, customerCode ->

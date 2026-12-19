@@ -1,8 +1,10 @@
 package com.oneclick.locationfinder.feature.capture
 
 import androidx.compose.runtime.Composable
+import com.oneclick.locationfinder.app.DraftRefinementUi
 import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
+import com.oneclick.locationfinder.core.location.AccuracyTier
 import com.oneclick.locationfinder.feature.customers.CustomerFormSheet
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import java.util.Locale
@@ -23,6 +25,9 @@ fun CaptureNameSheet(
     highlightAdjustPin: Boolean = false,
     showRoofSnapPrompt: Boolean = false,
     onRoofSnap: (() -> Unit)? = null,
+    refinement: DraftRefinementUi? = null,
+    accuracyTier: AccuracyTier? = null,
+    onSaveRequested: () -> Unit = {},
     onSavePhoto: (suspend (android.net.Uri) -> String?)? = null,
     onDiscardPhoto: (String) -> Unit = {},
     checkDuplicate: suspend (name: String, customerCode: String) -> Boolean,
@@ -61,6 +66,9 @@ fun CaptureNameSheet(
         highlightAdjustPin = highlightAdjustPin,
         showRoofSnapPrompt = showRoofSnapPrompt,
         onRoofSnap = onRoofSnap,
+        accuracyTier = accuracyTier,
+        refinement = refinement,
+        onSaveRequested = onSaveRequested,
         onSavePhoto = onSavePhoto,
         onDiscardPhoto = onDiscardPhoto,
         onDismiss = onDismiss,

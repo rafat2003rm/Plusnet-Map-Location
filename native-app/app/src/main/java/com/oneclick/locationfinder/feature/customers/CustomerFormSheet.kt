@@ -32,7 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import com.oneclick.locationfinder.app.DraftRefinementUi
+import com.oneclick.locationfinder.core.common.Format
 import com.oneclick.locationfinder.core.common.Validation
+import com.oneclick.locationfinder.core.location.AccuracyTier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +80,9 @@ fun CustomerFormSheet(
     highlightAdjustPin: Boolean = false,
     showRoofSnapPrompt: Boolean = false,
     onRoofSnap: (() -> Unit)? = null,
+    accuracyTier: AccuracyTier? = null,
+    refinement: DraftRefinementUi? = null,
+    onSaveRequested: () -> Unit = {},
     onDismiss: () -> Unit,
     checkDuplicate: suspend (name: String, customerCode: String) -> Boolean,
     onConfirm: suspend (
@@ -147,6 +153,8 @@ fun CustomerFormSheet(
     }
 
     fun requestSave() {
+        // v3.3.8: Save stops live draft refinement immediately.
+        onSaveRequested()
         val trimmedCustomerCode = customerCode.trim()
         if (trimmedCustomerCode.isEmpty()) {
             customerCodeError = true
@@ -191,6 +199,61 @@ fun CustomerFormSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
+            }
+            if (refinement != null) {
+                val currentAccuracyText = Format.accuracyUi(refinement.currentAccuracyMeters)
+                val startingAccuracyText = Format.accuracyUi(refinement.startingAccuracyMeters)
+                val showPill = if (refinement.locked) currentAccuracyText.isNotEmpty() else true
+                if (showPill) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = if (refinement.locked) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = if (refinement.locked) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
+                    ) {
+                        Text(
+                            text = if (refinement.locked) {
+                                strings.refinementLocked(currentAccuracyText)
+                            } else {
+                                strings.refinementProgress(startingAccuracyText, currentAccuracyText)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+            if (accuracyTier != null) {
+                Spacer(Modifier.height(6.dp))
+                val tierContainer = when (accuracyTier) {
+                    AccuracyTier.HIGH -> MaterialTheme.colorScheme.primaryContainer
+                    AccuracyTier.FAIR -> MaterialTheme.colorScheme.tertiaryContainer
+                    AccuracyTier.INDOOR_DRIFT -> MaterialTheme.colorScheme.errorContainer
+                }
+                val tierContent = when (accuracyTier) {
+                    AccuracyTier.HIGH -> MaterialTheme.colorScheme.onPrimaryContainer
+                    AccuracyTier.FAIR -> MaterialTheme.colorScheme.onTertiaryContainer
+                    AccuracyTier.INDOOR_DRIFT -> MaterialTheme.colorScheme.onErrorContainer
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = tierContainer,
+                    contentColor = tierContent,
+                ) {
+                    Text(
+                        text = strings.accuracyTierLabel(accuracyTier),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
             }
             Spacer(Modifier.height(16.dp))
 

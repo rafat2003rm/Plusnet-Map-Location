@@ -152,6 +152,24 @@ private class FakeDao : CustomerLocationDao {
         return 1
     }
 
+    override suspend fun updateDraftRefinement(
+        id: String,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float,
+        updatedAt: Long,
+    ): Int {
+        val i = rows.indexOfFirst { it.id == id && it.isDraft }
+        if (i < 0) return 0
+        rows[i] = rows[i].copy(
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = accuracyMeters,
+            updatedAt = updatedAt,
+        )
+        return 1
+    }
+
     override suspend fun updateDraftCoordinates(
         id: String, latitude: Double, longitude: Double, updatedAt: Long,
     ): Int {
@@ -605,6 +623,44 @@ class CustomerRepositoryTest {
         val finalized = dao.getById(draft.id)!!
         assertEquals(23.8105, finalized.latitude, 0.0)
         assertEquals(90.4127, finalized.longitude, 0.0)
+    }
+
+    @Test
+    fun `live refinement updates only still-unnamed drafts and never finalized rows`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val draft = repo.createDraft(fix(), nowMillis = 1_000L)
+        val improved = LocationFix(
+            latitude = 23.8109,
+            longitude = 90.4131,
+            accuracyMeters = 6f,
+            source = "fused",
+            fixTimeMillis = 2_000L,
+            elapsedRealtimeNanos = 2_000_000_000L,
+        )
+        assertTrue(repo.refineDraftCoordinates(draft.id, improved, nowMillis = 2_500L))
+        val refined = dao.getById(draft.id)!!
+        assertEquals(23.8109, refined.latitude, 0.0)
+        assertEquals(90.4131, refined.longitude, 0.0)
+        assertEquals(6f, refined.accuracyMeters)
+        assertEquals(2_500L, refined.updatedAt)
+        assertEquals(draft.gpsSource, refined.gpsSource)
+
+        repo.completeDraft(
+            draft.id,
+            "Rahim Traders",
+            "",
+            "",
+            nowMillis = 3_000L,
+            customerCode = "rafat_net",
+        )
+        val late = improved.copy(latitude = 23.9999, longitude = 90.9999, accuracyMeters = 3f)
+        assertFalse(repo.refineDraftCoordinates(draft.id, late, nowMillis = 4_000L))
+        val finalized = dao.getById(draft.id)!!
+        assertEquals(23.8109, finalized.latitude, 0.0)
+        assertEquals(90.4131, finalized.longitude, 0.0)
+        assertEquals(6f, finalized.accuracyMeters)
+        assertFalse(finalized.isDraft)
     }
 
     private fun assertNotEquals(expected: Any?, actual: Any?) {

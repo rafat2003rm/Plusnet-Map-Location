@@ -48,17 +48,13 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.7 (Plusweb Location): v3.3.6 audit fix release —
-        // separator-insensitive PPPoE/Customer-ID duplicate detection &
-        // search, honest backup photo-exclusion notice, PinAdjustMap
-        // pre-layout (0,0) overwrite race fixed, tap-to-select pin
-        // highlight in place, ON_PAUSE capture-interruption message,
-        // update-cancel APK cleanup, startup orphan-photo/camera-temp
-        // sweep off the main thread, WorkManager keep rule, PPPoE-first
-        // search hints, no permanent skip on optional-update swipe,
-        // bounded cluster-badge LRU, DST-safe endOfDay, process-death-safe
-        // export, shared-export cache cleanup, strict MiniJson literals.
-        // Room schema v3 and all contracts unchanged.
+        // Version 3.3.8 (Plusweb Location): bounded 10 s Home/Map warm burst
+        // with 45 s throttle + instant draft open from a fresh ≤15 s / ≤12 m
+        // warm fix, fast 5 s indoor entry + 12 s spinner cap, silent live
+        // draft refinement while typing (15 s cap, draft-only Room update),
+        // unified 8 m / 15 m accuracy tiers, Play-Services-safe location
+        // settings resolution, and removal of the blocking low-accuracy
+        // dialog. Room schema v3 and all contracts unchanged.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
@@ -66,15 +62,15 @@ android {
         // 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8,
         // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
         // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5,
-        // 21 = v3.3.6, 22 = v3.3.7.
+        // 21 = v3.3.6, 22 = v3.3.7, 23 = v3.3.8.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "3.3.7"
+        versionCode = 23
+        versionName = "3.3.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

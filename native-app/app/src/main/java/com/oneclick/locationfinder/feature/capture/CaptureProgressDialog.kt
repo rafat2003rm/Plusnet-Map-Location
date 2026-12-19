@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.app.CapturePhase
 import com.oneclick.locationfinder.app.CaptureUiState
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.location.AccuracyTier
+import com.oneclick.locationfinder.core.location.AccuracyTierPolicy
 import com.oneclick.locationfinder.ui.strings.AppStrings
 
 @Composable
@@ -42,23 +44,22 @@ fun CaptureProgressDialog(
     onCancel: () -> Unit,
 ) {
     val accuracy = state.bestAccuracyMeters
-    val bandContainer = when {
-        accuracy == null -> MaterialTheme.colorScheme.surfaceVariant
-        accuracy <= 8f -> MaterialTheme.colorScheme.primaryContainer
-        accuracy <= 15f -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.tertiaryContainer
+    val tier = accuracy?.let { AccuracyTierPolicy.tier(it) }
+    val bandContainer = when (tier) {
+        null -> MaterialTheme.colorScheme.surfaceVariant
+        AccuracyTier.HIGH -> MaterialTheme.colorScheme.primaryContainer
+        AccuracyTier.FAIR -> MaterialTheme.colorScheme.tertiaryContainer
+        AccuracyTier.INDOOR_DRIFT -> MaterialTheme.colorScheme.errorContainer
     }
-    val bandContent = when {
-        accuracy == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        accuracy <= 8f -> MaterialTheme.colorScheme.onPrimaryContainer
-        accuracy <= 15f -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onTertiaryContainer
+    val bandContent = when (tier) {
+        null -> MaterialTheme.colorScheme.onSurfaceVariant
+        AccuracyTier.HIGH -> MaterialTheme.colorScheme.onPrimaryContainer
+        AccuracyTier.FAIR -> MaterialTheme.colorScheme.onTertiaryContainer
+        AccuracyTier.INDOOR_DRIFT -> MaterialTheme.colorScheme.onErrorContainer
     }
-    val bandLabel = when {
-        accuracy == null -> strings.gpsSearching
-        accuracy <= 8f -> strings.accuracyExcellent
-        accuracy <= 15f -> strings.accuracyGood
-        else -> strings.accuracyWeak
+    val bandLabel = when (tier) {
+        null -> strings.gpsSearching
+        else -> strings.accuracyTierLabel(tier)
     }
     val activeStep = when (state.phase) {
         CapturePhase.ACQUIRING_SATELLITES -> 0
