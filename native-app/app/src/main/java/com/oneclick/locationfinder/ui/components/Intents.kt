@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.common.GeoUri
 import com.oneclick.locationfinder.core.common.Validation
 import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.ui.strings.MessageKey
@@ -50,7 +51,10 @@ object Intents {
         val lat = Format.coordinate(record.latitude)
         val lng = Format.coordinate(record.longitude)
         val label = record.primaryLabel.ifBlank { "Customer location" }
-        val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})")
+        // v3.3.12 audit SEC-3: RFC 5870-safe label encoding — Android's
+        // Uri.encode leaves '(' / ')' literal, which some maps apps
+        // mis-parse inside the q= label (e.g. "Rahim (shop)").
+        val geoUri = Uri.parse(GeoUri.viewUri(lat, lng, label))
         val geoIntent = Intent(Intent.ACTION_VIEW, geoUri)
         if (tryStartActivity(context, Intent.createChooser(geoIntent, label))) return
         val osmUri = Uri.parse("https://www.openstreetmap.org/search?query=$lat%2C$lng")

@@ -10,8 +10,14 @@
   just JSON — treat them as sensitive. Password-protected backups use
   PBKDF2-HMAC-SHA256 (210,000 iterations, random salt) + AES-256-GCM;
   prefer them, use a long unique password, and remember losing it means
-  losing that backup. Legacy v1 web backups may contain old password
-  *hashes*; the native import ignores the users section entirely.
+  losing that backup. Since v3.3.12 NEW encrypted backups require at least
+  an 8-character password (the export dialog enforces it); decryption and
+  import remain backward-compatible with older backups encrypted with
+  shorter passwords. Import is also bounded (v3.3.12): files above a 50 MB
+  ceiling are rejected before allocation, and the JSON parser enforces a
+  strict nesting-depth limit, so hostile backup files fail cleanly instead
+  of exhausting memory or the stack. Legacy v1 web backups may contain old
+  password *hashes*; the native import ignores the users section entirely.
   **Backups carry records, PPPoE IDs, coordinates and notes only — local
   gate/pole photos stay in app-private storage and are never embedded in
   backup files** (v3.3.7: the app states this in the Backup section, the

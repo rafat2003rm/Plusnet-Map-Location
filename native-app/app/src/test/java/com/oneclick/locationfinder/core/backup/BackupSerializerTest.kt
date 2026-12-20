@@ -228,6 +228,20 @@ class BackupSerializerTest {
     }
 
     @Test
+    fun `deeply nested backup payload is rejected cleanly (v3_3_12 STB-1)`() {
+        // The import path must surface a clean BackupParseException — never a
+        // StackOverflowError — for a hostile file with extreme nesting.
+        val deep = """{"app":"plusnet-map-location","version":3,"exportedAt":1,"encrypted":false,"locations":"""" +
+            "[".repeat(5_000) + "]".repeat(5_000) + "}"
+        try {
+            BackupSerializer.parse(deep)
+            fail("deeply nested backup must be rejected")
+        } catch (e: BackupParseException) {
+            assertTrue(e.message!!.isNotEmpty())
+        }
+    }
+
+    @Test
     fun `base64 round-trips binary data`() {
         val bytes = ByteArray(256) { it.toByte() }
         val encoded = BackupCrypto.encodeBase64(bytes)

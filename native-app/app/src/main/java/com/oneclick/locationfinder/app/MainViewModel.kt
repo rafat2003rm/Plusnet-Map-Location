@@ -1081,6 +1081,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun recordsInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity> =
         repository.getInRange(fromMillis, toMillis)
 
+    /**
+     * v3.3.12 audit STB-6: chronological slice bounded to [limit] rows for
+     * the Export preview — the full-range list is never loaded just to show
+     * a few lines.
+     */
+    suspend fun recordsInRangePreview(
+        fromMillis: Long,
+        toMillis: Long,
+        limit: Int,
+    ): List<CustomerLocationEntity> =
+        repository.getInRangeLimited(fromMillis, toMillis, limit)
+
     suspend fun countInRange(fromMillis: Long, toMillis: Long): Int =
         repository.countInRange(fromMillis, toMillis)
 

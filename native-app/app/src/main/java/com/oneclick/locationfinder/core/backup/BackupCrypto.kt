@@ -27,8 +27,18 @@ object BackupCrypto {
     private const val GCM_TAG_BITS = 128
     private const val KEY_BITS = 256
 
+    /**
+     * v3.3.12 audit SEC-1: NEW backup encryption requires at least this many
+     * password characters. [decrypt] deliberately keeps NO minimum so backups
+     * encrypted with older (4–7 character) passwords remain importable —
+     * backward compatibility with existing backups is a hard contract.
+     */
+    const val MIN_PASSWORD_LENGTH = 8
+
     fun encrypt(plaintext: String, password: String): CipherData {
-        require(password.length >= 4) { "Backup password is too short." }
+        require(password.length >= MIN_PASSWORD_LENGTH) {
+            "Backup password is too short (minimum $MIN_PASSWORD_LENGTH characters)."
+        }
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }

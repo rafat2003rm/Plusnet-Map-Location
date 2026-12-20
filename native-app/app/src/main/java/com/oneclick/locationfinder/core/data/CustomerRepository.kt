@@ -69,6 +69,18 @@ class CustomerRepository(
         dao.getInRange(fromMillis, toMillis)
 
     /**
+     * v3.3.12 audit STB-6: chronological slice bounded to [limit] rows —
+     * backs the Export screen's small preview without loading the whole
+     * range into memory.
+     */
+    suspend fun getInRangeLimited(
+        fromMillis: Long,
+        toMillis: Long,
+        limit: Int,
+    ): List<CustomerLocationEntity> =
+        dao.getInRangeLimited(fromMillis, toMillis, limit)
+
+    /**
      * Every non-blank `photoPath` Room still references (v3.3.7 audit M-4).
      * Input for the startup orphan-photo sweep in [CustomerPhotoStore];
      * referenced files are never touched by it.

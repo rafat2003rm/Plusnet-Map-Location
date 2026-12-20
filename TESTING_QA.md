@@ -42,6 +42,12 @@ cd native-app
 | `MotionClassifierTest` (v3.3.11) | Pure JVM: quiet device is MOVING until 1.0 s of stillness then STATIONARY (linear RMS < 0.35 m/s², gyro RMS < 0.25 rad/s over 1.2 s); one loud shake breaks stationarity immediately; gyro-only and accelerometer-only quiet readings both classify (cheap phones without a gyro degrade cleanly); walking-level gyro never stationary; reset returns UNKNOWN; RMS helper; heading smoothing wraps 359°↔1° through north, never south. |
 | `SensorFusedKalmanFilterTest` (v3.3.11) | Pure JVM: first fix initializes; mock/invalid rejected; stationary 12 m spike in 1 s rejected as multipath (state/accuracy untouched) while the same jump while MOVING is accepted and small <8 m jitter still fuses; stationary variance converges below the 6 m raw sigma onto the standing point; moving filter tracks a 1.5 m/s walking path with <2 m lag; L5 band edges (1164/1189 MHz inclusive, L1 excluded), 1.35× boost at ≥2 L5 satellites (neutral at 0/1/null), buffer `weightFor` multiplier and faster L5 accuracy tightening; `RollingPinpointBuffer` integration (stationary spike never enters the window, moving estimate + `l5UsedCount`/`motionState` ride the estimate, UNKNOWN keeps the classic weighted pinpoint). |
 | `MapCameraCommandTest` (updated v3.3.10) | Unique `requestId` per command so every camera snap re-triggers; the `animate` fly-in flag is gone (all camera moves are crisp instant snaps). |
+| `MiniJsonTest` depth cases (v3.3.12 STB-1) | Nesting beyond `MAX_NESTING_DEPTH` (128) throws `MiniJson.ParseException` (1k/5k/10k array/object payloads, mixed containers) instead of `StackOverflowError`; exactly-128-level payloads still parse and the innermost value survives; `BackupSerializerTest` maps a 5 000-level backup payload to a clean `BackupParseException`. |
+| `BackupImportLimitsTest` (v3.3.12 STB-2) | `readBoundedUtf8` decodes small UTF-8 payloads (incl. Bangla), accepts exactly the cap and rejects one byte beyond with the "too large" message, and rejects a huge stream while streaming (before any String allocation); `declaredSizeAllowed` permits null/negative/≤50 MB declared sizes and rejects above. |
+| `BackupCryptoTest` (v3.3.12 SEC-1) | `encrypt` rejects 7-character passwords (and `buildBackupJson` end to end), accepts the 8-character minimum with a round-trip; `decrypt` stays backward-compatible — a hand-built legacy 4-character-password GCM cipher still decrypts. |
+| `UpdateCacheSweepTest` (v3.3.12 STB-5) | Missing `cacheDir/updates` is a no-op; an empty keep-set sweeps every stale APK/`.part` file; the named current-release artifact survives while older APKs and stranded `.part` files are deleted; already-removed files are tolerated. |
+| `GeoUriTest` (v3.3.12 SEC-3) | Parentheses and other reserved/sub-delims are percent-encoded, RFC 3986 unreserved characters stay literal, Bangla labels UTF-8-encode byte-exact, astral-plane emoji encode as one surrogate-pair-aware sequence, and `viewUri` keeps exactly the two label delimiters literal. |
+| `CustomerRepositoryTest` preview slice (v3.3.12 STB-6) | `getInRangeLimited` returns the first N rows chronologically (out-of-range rows excluded), matches the full `getInRange` order when the limit exceeds the range, and a zero limit returns nothing. |
 | `CustomerRepositoryTest` live refinement (v3.3.8) | `refineDraftCoordinates` updates latitude, longitude, accuracy and updatedAt for an unnamed draft; after `completeDraft` a late better fix returns false and leaves finalized coordinates/accuracy unchanged. |
 | `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5/v3.3.8) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. v3.3.8 pins the capture spinner timeout at 12 000 ms. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
@@ -236,6 +242,29 @@ proof — reports must say which ran.
       labels at z16, Street at z19, Dark at z15, with no blurry stretched
       tiles anywhere. Pin-Adjust still opens with the crosshair and its
       confirm-without-pan guard (no (0,0) overwrite).
+
+22. **v3.3.12 audit fixes — backup hardening & forms:**
+    - Settings → Export backup → enable password: the hint states the
+      minimum ("min 8 characters" / "কমপক্ষে ৮ অক্ষর") and the confirm
+      button stays disabled until ≥8 characters are typed. Exporting with a
+      valid 8+ character password produces an encrypted backup that imports
+      back correctly.
+    - Import a pre-v3.3.12 encrypted backup whose password is shorter than
+      8 characters: it must still import (backward compatibility).
+    - Import a file larger than 50 MB (or a deeply nested/corrupt JSON):
+      a clean error dialog appears ("This backup file is too large…" /
+      "not a valid backup") — the app must not crash, freeze or be killed.
+    - Rotate the phone (or trigger a dark-theme change) mid-way through the
+      customer form: typed PPPoE ID/name/notes/etc. must survive; opening
+      the form for a DIFFERENT record must still start from that record's
+      values.
+    - After a previous update download, restart the app: stale files in
+      `cacheDir/updates` are removed at startup (logcat `PluswebApp`:
+      "Startup update-cache sweep"), and the update flow still downloads +
+      verifies + installs normally afterwards.
+    - Open a customer whose label contains parentheses (e.g. "Rahim
+      (shop)") in any maps app via Show-on-map/Directions: the place must
+      open correctly (no mis-parsed label).
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

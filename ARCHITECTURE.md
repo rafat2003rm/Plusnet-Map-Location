@@ -838,6 +838,56 @@ A/B and silent draft tightening unchanged.
   16dp corners; floating map search/layer cards carry hairline borders;
   Home + `PinpointLockingCard` breathing room increased.
 
+## v3.3.12 — v3.3.11 audit fix release (versionCode 27)
+
+Robustness + security hardening only. No schema change (Room v3 untouched),
+no new dependency, finalized coordinates immutable, PPPoE-first workflow,
+English default with Bangla toggle and emerald palette preserved.
+
+- **STB-1 — MiniJson depth guard (`core/backup/MiniJson.kt`):** backup files
+  are untrusted input; the hand-rolled parser now enforces a strict
+  `MAX_NESTING_DEPTH = 128` ceiling (enter/exit counters around the
+  object/array parsers) so deeply nested hostile JSON throws a clean
+  `MiniJson.ParseException` — which `BackupSerializer.parse` maps to its
+  normal `BackupParseException` dialog — instead of recursing into an
+  uncatchable `StackOverflowError`. Real backups nest ~4 levels; the
+  ceiling is unit-tested at the exact boundary (1k/5k/10k payloads).
+- **STB-2 — bounded backup import (`core/backup/BackupImportLimits.kt`,
+  `feature/settings/SettingsScreen.kt`):** import no longer slurps the whole
+  file into a UTF-16 String unchecked. It first rejects an oversized file
+  when the SAF provider advertises `OpenableColumns.SIZE` above the 50 MB
+  cap, then streams the bytes through `readBoundedUtf8`, counting against
+  the cap on every chunk before any String allocation — a lying/absent
+  declared size cannot OOM a 2–3 GB phone. Oversized files surface a clean
+  `BackupParseException` message.
+- **SEC-1 — backup password strength (`core/backup/BackupCrypto.kt`,
+  `feature/settings/SettingsScreen.kt`, `ui/strings/AppStrings.kt`):**
+  `MIN_PASSWORD_LENGTH = 8` is enforced by `encrypt` (new encryption only);
+  the export dialog's hint states the minimum bilingually and its confirm
+  button stays disabled until met. `decrypt` deliberately keeps NO minimum —
+  existing backups encrypted with older 4–7-character passwords remain
+  importable (backward compatibility is a hard contract).
+- **STB-3 — form state survival (`feature/customers/CustomerFormSheet.kt`):**
+  the nine input states use `rememberSaveable` with the same initial-value
+  keys (reset-on-record-change behavior unchanged), so rotation/process
+  recreation no longer wipes typing. Photo staging flags stay plain
+  `remember` (instance-scoped file staging).
+- **STB-5 — startup update-cache sweep (`core/update/UpdateCacheSweep.kt`,
+  `PlusnetApp.kt`):** `cacheDir/updates` is swept in the existing
+  application-scoped `Dispatchers.IO` startup coroutine: every stale APK /
+  `.part` file is deleted except the artifact named by the last validated
+  cached manifest (a verified APK is session-scoped — `UpdateViewModel`
+  re-downloads on demand). Pure keep-set logic is unit-tested.
+- **SEC-3 / STB-6 — safe geo labels, bounded preview (`core/common/GeoUri.kt`,
+  `ui/components/Intents.kt`, `feature/reports/ExportScreen.kt`,
+  `core/database/CustomerLocationDao.kt`, `core/data/CustomerRepository.kt`,
+  `app/MainViewModel.kt`):** the pure `GeoUri` builder percent-encodes
+  `geo:` query labels outside the RFC 3986 unreserved set (Android's
+  `Uri.encode` leaves `(`/`)` literal, which some maps apps mis-parse;
+  Bangla/emoji are UTF-8 encoded with surrogate-pair handling). The Export
+  preview uses a new bounded `LIMIT` DAO query (`getInRangeLimited`, same
+  chronological order as `getInRange`) instead of loading the full range.
+
 ## Known limitations
 
 - ARM APKs only (`arm64-v8a`/`armeabi-v7a`) for minimum APK size; osmdroid itself is pure Java with no native library, so an x86 variant is feasible if ever needed.

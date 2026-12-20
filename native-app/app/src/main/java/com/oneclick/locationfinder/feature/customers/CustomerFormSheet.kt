@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,15 +101,21 @@ fun CustomerFormSheet(
     // Keyed on the initial values so reusing this sheet for a different
     // record (Home detail → Edit → another record) resets the fields
     // instead of showing the previous customer's text (v3.2.1 audit fix).
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    var notes by remember(initialNotes) { mutableStateOf(initialNotes) }
-    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
-    var address by remember(initialAddress) { mutableStateOf(initialAddress ?: "") }
-    var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
-    var customerCode by remember(initialCustomerCode) { mutableStateOf(initialCustomerCode) }
-    var floorFlat by remember(initialFloorFlat) { mutableStateOf(initialFloorFlat) }
-    var boxInfo by remember(initialBoxInfo) { mutableStateOf(initialBoxInfo) }
-    var photoPath by remember(initialPhotoPath) { mutableStateOf(initialPhotoPath) }
+    // v3.3.12 audit STB-3: rememberSaveable keeps the same reset keys but
+    // additionally survives configuration changes / process recreation, so
+    // in-progress typing is never lost to a rotation. The photo staging
+    // flags below stay plain `remember` on purpose: they track files staged
+    // on disk for THIS sheet instance, and restoring a stale staged path
+    // across a process death could double-discard an already-deleted file.
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    var notes by rememberSaveable(initialNotes) { mutableStateOf(initialNotes) }
+    var category by rememberSaveable(initialCategory) { mutableStateOf(initialCategory) }
+    var address by rememberSaveable(initialAddress) { mutableStateOf(initialAddress ?: "") }
+    var phone by rememberSaveable(initialPhone) { mutableStateOf(initialPhone) }
+    var customerCode by rememberSaveable(initialCustomerCode) { mutableStateOf(initialCustomerCode) }
+    var floorFlat by rememberSaveable(initialFloorFlat) { mutableStateOf(initialFloorFlat) }
+    var boxInfo by rememberSaveable(initialBoxInfo) { mutableStateOf(initialBoxInfo) }
+    var photoPath by rememberSaveable(initialPhotoPath) { mutableStateOf(initialPhotoPath) }
     var stagedPhotoPath by remember { mutableStateOf("") }
     var photoCommitted by remember { mutableStateOf(false) }
     val currentStagedPhotoPath by rememberUpdatedState(stagedPhotoPath)

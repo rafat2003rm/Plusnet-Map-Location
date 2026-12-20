@@ -9,6 +9,8 @@ import com.oneclick.locationfinder.core.location.DefaultLocationProvider
 import com.oneclick.locationfinder.core.location.LocationProvider
 import com.oneclick.locationfinder.core.photo.CustomerPhotoStore
 import com.oneclick.locationfinder.core.preferences.AppPreferences
+import com.oneclick.locationfinder.core.update.UpdateCacheSweep
+import com.oneclick.locationfinder.core.update.UpdateManifestParser
 import com.oneclick.locationfinder.core.update.UpdateNotificationManager
 import com.oneclick.locationfinder.core.update.UpdateRepository
 import com.oneclick.locationfinder.ui.strings.stringsFor
@@ -77,6 +79,32 @@ class PlusnetApp : Application() {
                 // Never block startup over hygiene cleanup; log the class
                 // only (no customer data, no paths).
                 Log.w(TAG, "Startup photo sweep skipped: ${it.javaClass.simpleName}")
+            }
+            // v3.3.12 audit STB-5: sweep stale downloaded update APKs and
+            // half-finished .part streams off cacheDir/updates. A verified
+            // APK is session-scoped (UpdateViewModel re-downloads on demand),
+            // so only the artifact of the last validated cached manifest is
+            // kept — for the rare case the system installer re-reads it after
+            // a process restart. Everything else (old-release APKs, stranded
+            // .part files) is deleted. Runs on this IO scope, never on Main.
+            runCatching {
+                val updatesDir = File(cacheDir, UpdateCacheSweep.UPDATES_DIR_NAME)
+                val cachedManifest = UpdateRepository(this@PlusnetApp).cachedManifest()
+                val keep = if (cachedManifest != null &&
+                    !UpdateManifestParser.isPlaceholder(cachedManifest)
+                ) {
+                    setOf(UpdateManifestParser.apkFileName(cachedManifest.releaseTag))
+                } else {
+                    emptySet()
+                }
+                val deleted = UpdateCacheSweep.deleteFiles(
+                    UpdateCacheSweep.staleFiles(updatesDir, keep),
+                )
+                if (deleted > 0) {
+                    Log.i(TAG, "Startup update-cache sweep: $deleted stale file(s) removed")
+                }
+            }.onFailure {
+                Log.w(TAG, "Startup update-cache sweep skipped: ${it.javaClass.simpleName}")
             }
         }
     }

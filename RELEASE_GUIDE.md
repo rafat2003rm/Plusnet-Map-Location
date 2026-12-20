@@ -44,7 +44,7 @@ signing secrets only in GitHub repository secrets).
 - `versionName` (semver `MAJOR.MINOR.PATCH`) lives in
   `native-app/app/build.gradle.kts` and must equal the Git tag minus `v`.
 - `versionCode` is a monotonically increasing integer, **never reused**:
-  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0, 16 = v3.3.1, 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5, 21 = v3.3.6, 22 = v3.3.7 (audit fix release), 23 = v3.3.8 (warm burst + fast capture + live draft refinement), 24 = v3.3.9 (instant live map capture), 25 = v3.3.10 (foreground hot-lock pinpoint GPS + direct capture to the PPPoE review sheet, crisp zero-animation Esri Clarity map), 26 = v3.3.11 (zero-block fast map cache, premium pins/PPPoE micro-labels/compass beam, sensor-fused Kalman GPS engine).
+  1 = v2 web app, 2 = v3.0.0, 3 = v3.1.0, 4 = v3.2.0, 5 = v3.2.1, 6 = v3.2.2, 7 = v3.2.3, 8 = v3.2.4, 9 = v3.2.5, 10 = v3.2.6, 11 = v3.2.7, 12 = v3.2.8, 13 = v3.2.9 (feature candidate; tag pushed, CI failed on workflow YAML), 14 = v3.2.10 (clean workflow fix, same features), 15 = v3.3.0, 16 = v3.3.1, 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5, 21 = v3.3.6, 22 = v3.3.7 (audit fix release), 23 = v3.3.8 (warm burst + fast capture + live draft refinement), 24 = v3.3.9 (instant live map capture), 25 = v3.3.10 (foreground hot-lock pinpoint GPS + direct capture to the PPPoE review sheet, crisp zero-animation Esri Clarity map), 26 = v3.3.11 (zero-block fast map cache, premium pins/PPPoE micro-labels/compass beam, sensor-fused Kalman GPS engine), 27 = v3.3.12 (v3.3.11 audit fix release: MiniJson depth guard, 50 MB backup import size cap, 8-char minimum new-backup password, rememberSaveable forms, startup update-cache sweep, geo: label encoding, bounded export preview).
 - Tags are strict `vMAJOR.MINOR.PATCH` (`v3.2.0`, `v3.2.1`, `v4.0.0`).
   The workflow rejects anything else (leading zeros, suffixes, `v3.2`…).
 - The workflow also rejects a tag whose `versionCode` does not exceed the
@@ -67,7 +67,7 @@ The live update policy is a small JSON file at the repository root:
 - `forceUpdate: true`: any installed build below
   `minimumSupportedVersionCode` gets the non-dismissable mandatory gate;
   builds at/above the minimum still see an optional update.
-- v3.3.11 is the current optional release (`false` / `12`), so v3.2.8
+- v3.3.12 is the current optional release (`false` / `12`), so v3.2.8
   devices keep using the app while newer releases are offered normally. The
   v3.2.9 tag was pushed but its CI failed before publishing on an invalid
   workflow YAML; it is not live and was never reused. A future mandatory

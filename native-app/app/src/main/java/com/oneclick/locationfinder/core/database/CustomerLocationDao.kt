@@ -91,6 +91,22 @@ interface CustomerLocationDao {
     )
     suspend fun getInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity>
 
+    /**
+     * v3.3.12 audit STB-6: chronological slice bounded to [limit] rows —
+     * the Export screen's 4-row preview never loads the whole range just to
+     * render a handful of lines (same ORDER BY as [getInRange], so the
+     * preview shows exactly the first rows the export would contain).
+     */
+    @Query(
+        "SELECT * FROM customers WHERE createdAt BETWEEN :fromMillis AND :toMillis " +
+            "ORDER BY createdAt ASC LIMIT :limit"
+    )
+    suspend fun getInRangeLimited(
+        fromMillis: Long,
+        toMillis: Long,
+        limit: Int,
+    ): List<CustomerLocationEntity>
+
     @Query("SELECT * FROM customers ORDER BY createdAt ASC")
     suspend fun getAllOnce(): List<CustomerLocationEntity>
 

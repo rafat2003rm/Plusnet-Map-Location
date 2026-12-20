@@ -54,6 +54,45 @@ class MiniJsonTest {
     }
 
     @Test
+    fun `deeply nested json is rejected as ParseException not StackOverflowError (v3_3_12 STB-1)`() {
+        // A hostile/corrupted backup must never recurse the parser into a
+        // process-killing StackOverflowError: anything beyond the ceiling is
+        // a clean ParseException. 10k levels would crash an unguarded parser.
+        listOf(
+            "[".repeat(10_000) + "]".repeat(10_000),
+            "[".repeat(1_000) + "]" .repeat(1_000),
+            """{"a":""" .repeat(5_000) + "1" + "}".repeat(5_000),
+            // Mixed containers count as one nesting level each.
+            "[".repeat(200) + "{" + "]".repeat(200) + "}",
+        ).forEach { deep ->
+            try {
+                MiniJson.parse(deep)
+                fail("expected depth-limit rejection")
+            } catch (e: MiniJson.ParseException) {
+                assertTrue(e.message!!.contains("depth", ignoreCase = true))
+            }
+        }
+    }
+
+    @Test
+    fun `nesting at the ceiling parses and one level beyond is rejected (v3_3_12 STB-1)`() {
+        val max = MiniJson.MAX_NESTING_DEPTH
+        // Exactly `max` nested arrays parses; the innermost value survives.
+        val atLimit = "[".repeat(max) + "1" + "]".repeat(max)
+        var node: Any? = MiniJson.parse(atLimit)
+        repeat(max) { node = (node as List<*>)[0] }
+        assertEquals(1.0, node)
+
+        // One level beyond the ceiling is rejected with a clean ParseException.
+        try {
+            MiniJson.parse("[$atLimit]")
+            fail("one level beyond the ceiling must be rejected")
+        } catch (e: MiniJson.ParseException) {
+            assertTrue(e.message!!.contains("depth", ignoreCase = true))
+        }
+    }
+
+    @Test
     fun `literals must end at EOF or a valid JSON delimiter (v3_3_7 L-8)`() {
         // Trailing junk after a literal is rejected, never silently parsed.
         listOf("truex", "nullx", "falsey", "[truex]", "{\"a\":nullx}", "[1, truese]").forEach { bad ->

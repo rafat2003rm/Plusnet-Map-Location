@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.11 (`versionCode 26`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.12 (`versionCode 27`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -78,7 +78,15 @@ WebP gate/pole photos, and one-tap KML export),
  23 = v3.3.8 (bounded 10 s Home/Map warm burst throttled 45 s + instant draft entry from fresh warm cache, fast 5 s indoor entry + 12 s spinner cap, silent 15 s live draft refinement with header pill + manual-adjust/save/pause/accuracy stop rules, unified 8 m/15 m accuracy tiers + Satellite Roof-Snap highlight, Play-Services-safe location settings resolution, blocking low-accuracy dialog removed, pure JVM policy tests),
  24 = v3.3.9 (instant live map capture killing the "No GPS fix found" dead-end: immediate-fix cascade ≤60 s any accuracy + 500 ms Fused stream with no 4 s/12 m/25 m gates, Satellite-Hybrid LiveCaptureMapSheet with auto-follow vs manual thumb override, 1-tap Confirm as fused_gps/manual_pin, pure LiveCaptureState/cascade JVM tests),
   25 = v3.3.10 (owner-approved foreground hot-lock pinpoint GPS — continuous ON_RESUME..ON_PAUSE fused+GPS+GnssStatus engine feeding the pure RollingPinpointBuffer, 100% radio teardown on pause/route-change/clear, zero background GPS — + direct 1-tap capture into the PPPoE Review Sheet: instant <0.2 s hot-lock path or a calm non-animated ≤5 s tighten card with best-available fallback (no dead-end while a fix exists), LiveCaptureMapSheet/LiveCaptureState/warm-burst machinery deleted, silent ≤12 s draft tightening from the buffer (>6 m start), crisp zero-animation Esri World Imagery Clarity satellite base with STRICT native zoom ceilings and 17.2 default detail zoom),
-  26 = v3.3.11 (zero-block fast map cache — 96-tile RAM cache, 120 MB/14-day SQLite disk cache, shared MapView surviving tab switches, fast server.arcgisonline.com satellite CDN — + premium layered-emerald pins with zoomed-in PPPoE micro-labels and blue-dot compass beam, CustomerCard truncation polish, and the sensor-fused GPS engine: foreground-only accel/gyro/rotation-vector motion monitor + pure motion-adaptive 2D Kalman filter with stationary multipath rejection and L5 GNSS weighting, 100% sensor teardown in stopHotLockEngine()).
+  26 = v3.3.11 (zero-block fast map cache — 96-tile RAM cache, 120 MB/14-day SQLite disk cache, shared MapView surviving tab switches, fast server.arcgisonline.com satellite CDN — + premium layered-emerald pins with zoomed-in PPPoE micro-labels and blue-dot compass beam, CustomerCard truncation polish, and the sensor-fused GPS engine: foreground-only accel/gyro/rotation-vector motion monitor + pure motion-adaptive 2D Kalman filter with stationary multipath rejection and L5 GNSS weighting, 100% sensor teardown in stopHotLockEngine()),
+  27 = v3.3.12 (v3.3.11 audit fix release — strict MiniJson nesting-depth guard
+  (128 levels, ParseException instead of StackOverflowError), bounded 50 MB backup
+  import size cap (OpenableColumns.SIZE + streamed byte counting before any UTF-16
+  allocation), 8-char minimum password for NEW backup encryption (decrypt/import stay
+  backward-compatible with older backups), rememberSaveable customer-form inputs,
+  startup sweep of stale cacheDir/updates APKs off the main thread (keep only the
+  cached-manifest artifact), RFC 5870-safe geo: label encoding (percent-encoded
+  parentheses via pure GeoUri), bounded LIMIT SQL slice for the 4-row export preview).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.

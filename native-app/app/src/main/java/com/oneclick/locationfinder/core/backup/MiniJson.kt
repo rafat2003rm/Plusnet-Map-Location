@@ -15,6 +15,17 @@ object MiniJson {
 
     class ParseException(message: String) : Exception(message)
 
+    /**
+     * v3.3.12 audit STB-1: strict nesting-depth ceiling. Backup files are
+     * untrusted input, and a hostile/corrupted file with tens of thousands
+     * of nested containers would otherwise recurse the parser until
+     * `StackOverflowError` — an uncatchable, process-killing `Error` on
+     * Android. Real backups nest at most ~4 levels (root → locations →
+     * row → fields), so anything beyond [MAX_NESTING_DEPTH] is rejected as
+     * a [ParseException] with a clean message instead.
+     */
+    const val MAX_NESTING_DEPTH = 128
+
     fun parse(text: String): Any? {
         val parser = Parser(text)
         parser.skipWhitespace()
@@ -52,6 +63,24 @@ object MiniJson {
 
     private class Parser(private val text: String) {
         var pos: Int = 0
+
+        /** Current container nesting depth (v3.3.12 audit STB-1). */
+        private var depth: Int = 0
+
+        /** Enters one container level; rejects beyond [MiniJson.MAX_NESTING_DEPTH]. */
+        private fun enterDepth() {
+            if (depth >= MiniJson.MAX_NESTING_DEPTH) {
+                throw ParseException(
+                    "JSON nesting exceeds the maximum depth of ${MiniJson.MAX_NESTING_DEPTH}.",
+                )
+            }
+            depth++
+        }
+
+        /** Leaves one container level (paired with [enterDepth] in a finally). */
+        private fun exitDepth() {
+            depth--
+        }
 
         fun atEnd(): Boolean = pos >= text.length
 
@@ -103,51 +132,61 @@ object MiniJson {
         }
 
         private fun parseObject(): Map<String, Any?> {
-            expect('{')
-            val map = LinkedHashMap<String, Any?>()
-            skipWhitespace()
-            if (pos < text.length && text[pos] == '}') {
-                pos++
-                return map
-            }
-            while (true) {
+            enterDepth()
+            try {
+                expect('{')
+                val map = LinkedHashMap<String, Any?>()
                 skipWhitespace()
-                val key = parseString()
-                skipWhitespace()
-                expect(':')
-                val value = parseValue()
-                map[key] = value
-                skipWhitespace()
-                when (peek()) {
-                    ',' -> pos++
-                    '}' -> {
-                        pos++
-                        return map
-                    }
-                    else -> throw ParseException("Expected ',' or '}' at index $pos.")
+                if (pos < text.length && text[pos] == '}') {
+                    pos++
+                    return map
                 }
+                while (true) {
+                    skipWhitespace()
+                    val key = parseString()
+                    skipWhitespace()
+                    expect(':')
+                    val value = parseValue()
+                    map[key] = value
+                    skipWhitespace()
+                    when (peek()) {
+                        ',' -> pos++
+                        '}' -> {
+                            pos++
+                            return map
+                        }
+                        else -> throw ParseException("Expected ',' or '}' at index $pos.")
+                    }
+                }
+            } finally {
+                exitDepth()
             }
         }
 
         private fun parseArray(): List<Any?> {
-            expect('[')
-            val list = mutableListOf<Any?>()
-            skipWhitespace()
-            if (pos < text.length && text[pos] == ']') {
-                pos++
-                return list
-            }
-            while (true) {
-                list += parseValue()
+            enterDepth()
+            try {
+                expect('[')
+                val list = mutableListOf<Any?>()
                 skipWhitespace()
-                when (peek()) {
-                    ',' -> pos++
-                    ']' -> {
-                        pos++
-                        return list
-                    }
-                    else -> throw ParseException("Expected ',' or ']' at index $pos.")
+                if (pos < text.length && text[pos] == ']') {
+                    pos++
+                    return list
                 }
+                while (true) {
+                    list += parseValue()
+                    skipWhitespace()
+                    when (peek()) {
+                        ',' -> pos++
+                        ']' -> {
+                            pos++
+                            return list
+                        }
+                        else -> throw ParseException("Expected ',' or ']' at index $pos.")
+                    }
+                }
+            } finally {
+                exitDepth()
             }
         }
 

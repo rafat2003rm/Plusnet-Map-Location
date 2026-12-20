@@ -66,6 +66,17 @@ private class FakeDao : CustomerLocationDao {
     override suspend fun getInRange(fromMillis: Long, toMillis: Long): List<CustomerLocationEntity> =
         rows.filter { it.createdAt in fromMillis..toMillis }.sortedBy { it.createdAt }
 
+    // Mirrors SQLite semantics: a negative LIMIT means "no limit".
+    override suspend fun getInRangeLimited(
+        fromMillis: Long,
+        toMillis: Long,
+        limit: Int,
+    ): List<CustomerLocationEntity> {
+        val sorted = rows.filter { it.createdAt in fromMillis..toMillis }
+            .sortedBy { it.createdAt }
+        return if (limit < 0) sorted else sorted.take(limit)
+    }
+
     override suspend fun getAllOnce(): List<CustomerLocationEntity> = rows.toList()
 
     override suspend fun getAllPhotoPaths(): List<String> =
@@ -661,6 +672,28 @@ class CustomerRepositoryTest {
         assertEquals(90.4131, finalized.longitude, 0.0)
         assertEquals(6f, finalized.accuracyMeters)
         assertFalse(finalized.isDraft)
+    }
+
+    @Test
+    fun `bounded preview slice returns the first rows chronologically (v3_3_12 STB-6)`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        // Insert out of order to prove the slice sorts chronologically.
+        dao.rows += entity("c", "Third", 23.81, 90.41, createdAt = 3_000L)
+        dao.rows += entity("a", "First", 23.82, 90.42, createdAt = 1_000L)
+        dao.rows += entity("b", "Second", 23.83, 90.43, createdAt = 2_000L)
+        dao.rows += entity("d", "Outside range", 23.84, 90.44, createdAt = 9_000L)
+
+        val slice = repo.getInRangeLimited(0L, 5_000L, limit = 2)
+        assertEquals(listOf("a", "b"), slice.map { it.id })
+
+        // A limit beyond the range returns everything in range (same order as
+        // the full getInRange), and a zero limit returns nothing.
+        assertEquals(
+            repo.getInRange(0L, 5_000L).map { it.id },
+            repo.getInRangeLimited(0L, 5_000L, limit = 99).map { it.id },
+        )
+        assertEquals(emptyList<CustomerLocationEntity>(), repo.getInRangeLimited(0L, 5_000L, limit = 0))
     }
 
     private fun assertNotEquals(expected: Any?, actual: Any?) {

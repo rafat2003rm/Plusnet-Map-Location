@@ -1,5 +1,8 @@
 package com.oneclick.locationfinder.feature.settings
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -47,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.BuildConfig
 import com.oneclick.locationfinder.app.ImportPreview
 import com.oneclick.locationfinder.app.MainViewModel
+import com.oneclick.locationfinder.core.backup.BackupCrypto
+import com.oneclick.locationfinder.core.backup.BackupImportLimits
 import com.oneclick.locationfinder.core.backup.BackupParseException
 import com.oneclick.locationfinder.core.backup.ParsedBackup
 import com.oneclick.locationfinder.core.common.Format
@@ -141,9 +146,7 @@ fun SettingsScreen(
             scope.launch {
                 try {
                     val content = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            input.bufferedReader(Charsets.UTF_8).readText()
-                        } ?: throw BackupParseException("Could not read the selected file.")
+                        readBackupImportBounded(context, uri)
                     }
                     pendingImportContent = content
                     try {
@@ -513,12 +516,22 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    pendingExportPassword = if (exportUsePassword) exportPassword.trim() else null
-                    showExportPasswordDialog = false
-                    val name = "plusweb-location-backup-${Format.fileStamp(System.currentTimeMillis())}.json"
-                    exportLauncher.launch(name)
-                }) { Text(strings.exportBackup) }
+                // v3.3.12 audit SEC-1: NEW backup encryption requires at least
+                // BackupCrypto.MIN_PASSWORD_LENGTH characters; the field hint
+                // states the minimum, so the disabled confirm is never a
+                // mystery. Decryption/import stays compatible with older
+                // (shorter-password) backups — this gate only blocks export.
+                val passwordTooShort = exportUsePassword &&
+                    exportPassword.trim().length < BackupCrypto.MIN_PASSWORD_LENGTH
+                Button(
+                    onClick = {
+                        pendingExportPassword = if (exportUsePassword) exportPassword.trim() else null
+                        showExportPasswordDialog = false
+                        val name = "plusweb-location-backup-${Format.fileStamp(System.currentTimeMillis())}.json"
+                        exportLauncher.launch(name)
+                    },
+                    enabled = !passwordTooShort,
+                ) { Text(strings.exportBackup) }
             },
             dismissButton = {
                 TextButton(onClick = { showExportPasswordDialog = false }) {
@@ -651,4 +664,29 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+/**
+ * v3.3.12 audit STB-2: bounded backup-import read. Runs on IO: first
+ * rejects an oversized file when the SAF provider honestly advertises
+ * [OpenableColumns.SIZE], then streams the bytes through
+ * [BackupImportLimits.readBoundedUtf8] so a lying/absent size still cannot
+ * force a full UTF-16 String allocation beyond the cap. Oversized files
+ * surface a clean [BackupParseException] message instead of risking an OOM
+ * on 2–3 GB low-end phones.
+ */
+private fun readBackupImportBounded(context: Context, uri: Uri): String {
+    val declaredSize = runCatching {
+        context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+            }
+    }.getOrNull()
+    if (!BackupImportLimits.declaredSizeAllowed(declaredSize)) {
+        throw BackupParseException(BackupImportLimits.oversizeMessage())
+    }
+    return context.contentResolver.openInputStream(uri)?.use { input ->
+        BackupImportLimits.readBoundedUtf8(input)
+    } ?: throw BackupParseException("Could not read the selected file.")
 }

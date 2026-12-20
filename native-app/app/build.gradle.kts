@@ -48,19 +48,19 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.11 (Plusweb Location): zero-block fast map cache
-        // (96-tile RAM cache, 8 download threads, 120 MB/14-day SQLite disk
-        // cache, fast server.arcgisonline.com World Imagery satellite base,
-        // shared MapView that survives Home ↔ Map tab switches without
-        // wiping tiles) + premium layered-emerald map pins, zoomed-in PPPoE
-        // micro-labels, blue-dot compass beam and CustomerCard truncation
-        // polish + sensor-fused GPS engine (foreground-only accel/gyro/
-        // rotation-vector motion monitor feeding a pure motion-adaptive 2D
-        // Kalman filter with stationary multipath rejection and L5 GNSS
-        // confidence weighting; 100% sensor+radio teardown on ON_PAUSE).
-        // The v3.3.10 direct-capture rules (instant Path A, calm ≤5 s
-        // Path B, silent draft tightening) are unchanged. Room schema v3
-        // and all contracts unchanged.
+        // Version 3.3.12 (Plusweb Location): v3.3.11 audit fix release —
+        // strict MiniJson nesting-depth guard (no StackOverflowError on
+        // hostile backups), bounded backup-import size cap (50 MB, declared
+        // SIZE + streamed byte counting before any UTF-16 allocation),
+        // 8-character minimum password for NEW backup encryption (decrypt
+        // stays backward-compatible with older backups), rememberSaveable
+        // customer-form inputs, startup sweep of stale cacheDir/updates APKs
+        // off the main thread, RFC 5870-safe geo: label encoding
+        // (percent-encoded parentheses) and a bounded SQL slice for the
+        // 4-row export preview. No schema change (Room v3 untouched), no new
+        // dependency, finalized coordinates immutable, PPPoE-first workflow,
+        // English default + Bangla toggle, emerald palette,
+        // isMinifyEnabled = false and targetSdk = 34 all preserved.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
@@ -69,15 +69,15 @@ android {
         // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
         // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5,
         // 21 = v3.3.6, 22 = v3.3.7, 23 = v3.3.8, 24 = v3.3.9,
-        // 25 = v3.3.10, 26 = v3.3.11.
+        // 25 = v3.3.10, 26 = v3.3.11, 27 = v3.3.12.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 26
-        versionName = "3.3.11"
+        versionCode = 27
+        versionName = "3.3.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

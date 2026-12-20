@@ -79,6 +79,9 @@ import java.util.TimeZone
 private enum class ExportRange { ALL, TODAY, WEEK, CUSTOM }
 private enum class ExportKind { PDF, CSV, KML }
 
+/** v3.3.12 audit STB-6: rows shown in the range preview (bounded SQL slice). */
+private const val EXPORT_PREVIEW_ROWS = 4
+
 private data class PendingExport(
     val kind: ExportKind,
     val range: Pair<Long, Long>,
@@ -150,8 +153,10 @@ fun ExportScreen(
 
     LaunchedEffect(fromMillis, toMillis, locale, strings) {
         recordCount = viewModel.countInRange(fromMillis, toMillis)
-        previewNames = viewModel.recordsInRange(fromMillis, toMillis)
-            .take(4)
+        // v3.3.12 audit STB-6: bounded SQL slice (LIMIT) instead of loading
+        // the whole range just to render the few preview lines.
+        previewNames = viewModel
+            .recordsInRangePreview(fromMillis, toMillis, EXPORT_PREVIEW_ROWS)
             .map { record ->
                 val displayName = record.primaryLabel.ifBlank { strings.unnamedLocation }
                 "$displayName · ${Format.dateTime(record.createdAt, locale)}"
