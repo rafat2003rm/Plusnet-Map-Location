@@ -48,18 +48,19 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.10 (Plusweb Location): owner-approved continuous
-        // FOREGROUND hot-lock GPS warm-up (ON_RESUME..ON_PAUSE only — fused
-        // HIGH_ACCURACY 1 s/500 ms + hardware GPS 1 s + GnssStatus feeding a
-        // pure RollingPinpointBuffer; 100% radio teardown the instant the app
-        // pauses, zero background GPS ever) + DIRECT 1-tap pinpoint capture:
-        // instant hot-lock (<0.2 s) or a calm non-animated ≤5 s tightening
-        // card opens the PPPoE Naming & Review Sheet with NO LiveCaptureMapSheet
-        // fly-in (deleted); the 5 s cap persists the best available fix and
-        // never dead-ends while a valid fix exists. Silent ≤12 s draft
-        // tightening (>6 m start) + crisp zero-animation Esri World Imagery
-        // Clarity satellite base with STRICT native zoom ceilings (17.2
-        // default detail zoom). Room schema v3 and all contracts unchanged.
+        // Version 3.3.11 (Plusweb Location): zero-block fast map cache
+        // (96-tile RAM cache, 8 download threads, 120 MB/14-day SQLite disk
+        // cache, fast server.arcgisonline.com World Imagery satellite base,
+        // shared MapView that survives Home ↔ Map tab switches without
+        // wiping tiles) + premium layered-emerald map pins, zoomed-in PPPoE
+        // micro-labels, blue-dot compass beam and CustomerCard truncation
+        // polish + sensor-fused GPS engine (foreground-only accel/gyro/
+        // rotation-vector motion monitor feeding a pure motion-adaptive 2D
+        // Kalman filter with stationary multipath rejection and L5 GNSS
+        // confidence weighting; 100% sensor+radio teardown on ON_PAUSE).
+        // The v3.3.10 direct-capture rules (instant Path A, calm ≤5 s
+        // Path B, silent draft tightening) are unchanged. Room schema v3
+        // and all contracts unchanged.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
         // versionCode stays monotonic: 1 = v2 web app, 2 = v3.0.0,
@@ -68,15 +69,15 @@ android {
         // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
         // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5,
         // 21 = v3.3.6, 22 = v3.3.7, 23 = v3.3.8, 24 = v3.3.9,
-        // 25 = v3.3.10.
+        // 25 = v3.3.10, 26 = v3.3.11.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 25
-        versionName = "3.3.10"
+        versionCode = 26
+        versionName = "3.3.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

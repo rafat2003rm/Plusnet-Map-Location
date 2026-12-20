@@ -789,6 +789,55 @@ coordinates remain immutable, PPPoE-first workflow and bilingual UI preserved.
   updated for the 12 s cap, the > 6 m start rule and the removed fly-in flag.
   Device/CI verification is reported honestly per release (local vs hosted).
 
+## v3.3.11 — zero-block fast map cache, premium pins, sensor-fused GPS (versionCode 26)
+
+Responsiveness + precision release. No schema change (Room v3 untouched),
+no new dependency, finalized coordinates immutable, direct-capture Path
+A/B and silent draft tightening unchanged.
+
+- **Fast tile cache (`PlusnetApp`, `OsmMapView`, `PinAdjustMap`,
+  `OsmdroidTileSources`):** `cacheMapTileCount = 96` (was 18 — one FHD+
+  screen needs ~15–20 tiles, so 18 evicted tiles on every pinch/pan),
+  `tileDownloadThreads = 8`, queue 120, disk cache 120 MB / 90 MB trim,
+  `expirationOverrideDuration` 14 days. Loading tiles paint a neutral
+  surface (`#E9EEF2` / `#1C252C`, `loadingLineColor` transparent) at scale
+  factor 1.0 with DPI scaling and no map repetition; every tile cache
+  calls `ensureCapacity(96)`. The Map tab keeps ONE application-scoped
+  `MapView` in `SharedMapTileMemory` (`setDestroyMode(false)`, never
+  `onDetach()`-wiped — osmdroid's provider detach cleared the RAM cache),
+  so Home ↔ Map switches render instantly from warm RAM/SQLite. Satellite
+  Hybrid defaults to the fast `server.arcgisonline.com` World Imagery
+  CDN (maxZoom 18); Clarity remains the documented alternate base.
+- **Premium pins (`res/drawable/ic_map_pin*.xml`, `feature/map/MapMarkers.kt`):**
+  layered teardrops — `#047857` border → `#059669` body → gloss → white
+  badge with signal dot → elliptical ground shadow (2dp padding);
+  selected 46×58dp with white double-ring + emerald halo; amber drafts
+  `#D97706`/`#F59E0B`. At zoom ≥ 16.5 (`MapZoomPolicy.MICRO_LABEL_MIN_ZOOM`,
+  debounced threshold crossing) each single pin carries a compact white
+  PPPoE pill (slate text, emerald border, ≤12 chars, bounded LRU 48 in
+  `MapPinArt`). Cluster badges layer a translucent halo → solid core →
+  white ring → count. The blue dot adds a `#381A73E8` compass cone from
+  the fused heading (`LocationOverlay`, 90° beam, canvas-angle mapped).
+- **Sensor-fused GPS (`core/location/MotionSensorMonitor.kt`,
+  `MotionClassifier.kt`, `SensorFusedKalmanFilter.kt`, `LocationProvider.kt`):**
+  `SENSOR_DELAY_UI` linear-acceleration (accelerometer high-pass fallback)
+  + gyroscope feed the pure rolling RMS classifier (1.2 s window;
+  STATIONARY = accel RMS < 0.35 m/s² AND gyro RMS < 0.25 rad/s for ≥ 1.0 s);
+  `TYPE_ROTATION_VECTOR` feeds the circularly-smoothed heading. The pure
+  2D Kalman filter (tangent-plane, isotropic variance) uses `Q = 0.08`
+  stationary / `Q = 4.5 m²/s` moving and rejects stationary multipath
+  bounces (> 8 m jump, > 2.5 m/s implied speed, locked ≤ 12 m). `GnssStatus`
+  counts used L5-band satellites (1164–1189 MHz, API 26+ guarded) for a
+  1.35× weight at ≥ 2. `RollingPinpointBuffer` consumes the Kalman
+  coordinate only when a real motion state is supplied; `UNKNOWN` keeps
+  the exact v3.3.10 weighted pinpoint. Sensors start/stop with the
+  hot-lock/refinement engines — `stopHotLockEngine()` unregisters sensors
+  first, so zero background GPS/sensors survive `ON_PAUSE`.
+- **UI polish:** `CustomerCard` splits timestamp and accuracy/category
+  onto balanced rows/chips (no more mid-word truncation), consistent
+  16dp corners; floating map search/layer cards carry hairline borders;
+  Home + `PinpointLockingCard` breathing room increased.
+
 ## Known limitations
 
 - ARM APKs only (`arm64-v8a`/`armeabi-v7a`) for minimum APK size; osmdroid itself is pure Java with no native library, so an x86 variant is feasible if ever needed.

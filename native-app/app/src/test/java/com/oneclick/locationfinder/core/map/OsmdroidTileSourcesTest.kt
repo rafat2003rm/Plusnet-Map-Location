@@ -40,7 +40,7 @@ class OsmdroidTileSourcesTest {
     }
 
     @Test
-    fun `esri world imagery clarity is the v3_3_10 satellite base with z y x axis order`() {
+    fun `esri world imagery clarity is the documented alternate base with z y x axis order`() {
         val spec = OsmdroidTileSources.ESRI_IMAGERY_CLARITY
         assertEquals(
             "https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/17/98765/12345",
@@ -49,6 +49,23 @@ class OsmdroidTileSourcesTest {
         // Exact official endpoint shape: clarity.maptiles.arcgis.com,
         // World_Imagery MapServer, {z}/{y}/{x}, png, minZoom 0, maxZoom 18.
         assertTrue(spec.urlTemplate.startsWith("https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/"))
+        assertTrue(spec.urlTemplate.endsWith("/{z}/{y}/{x}"))
+        assertEquals(0, spec.minZoom)
+        assertEquals(18, spec.maxZoom)
+        assertEquals("png", spec.imageExtension)
+    }
+
+    @Test
+    fun `esri world imagery on the fast server cdn is the v3_3_11 satellite base`() {
+        val spec = OsmdroidTileSources.ESRI_IMAGERY
+        assertEquals(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/17/98765/12345",
+            OsmdroidTileSources.tileUrl(spec, zoom = 17, x = 12345, y = 98765),
+        )
+        // v3.3.11: the fast global edge CDN serves the default satellite base
+        // (real-device testing showed clarity.maptiles.arcgis.com is slower
+        // from Bangladesh). Same {z}/{y}/{x} axis, minZoom 0, maxZoom 18.
+        assertTrue(spec.urlTemplate.startsWith("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"))
         assertTrue(spec.urlTemplate.endsWith("/{z}/{y}/{x}"))
         assertEquals(0, spec.minZoom)
         assertEquals(18, spec.maxZoom)
@@ -108,17 +125,18 @@ class OsmdroidTileSourcesTest {
     }
 
     @Test
-    fun `satellite mode resolves the sharper clarity base with the label overlay`() {
+    fun `satellite mode resolves the fast server cdn base with the label overlay`() {
         val sources = OsmdroidTileSources.sourcesForMode(MapLayerMode.SATELLITE)
         assertEquals(2, sources.size)
-        // v3.3.10: Esri World Imagery Clarity is the base...
-        assertEquals(OsmdroidTileSources.ESRI_IMAGERY_CLARITY, sources.first())
+        // v3.3.11: fast server.arcgisonline.com World Imagery is the base...
+        assertEquals(OsmdroidTileSources.ESRI_IMAGERY, sources.first())
         // ...with Boundaries-and-Places (maxZoom 16) as the label overlay.
         assertEquals(OsmdroidTileSources.ESRI_BOUNDARIES_PLACES, sources.last())
-        // Classic World Imagery remains defined as the documented fallback.
-        assertEquals(18, OsmdroidTileSources.ESRI_IMAGERY.maxZoom)
+        // The sharper Clarity base remains defined as the documented alternate.
+        assertEquals(18, OsmdroidTileSources.ESRI_IMAGERY_CLARITY.maxZoom)
         assertTrue(
-            OsmdroidTileSources.ESRI_IMAGERY.urlTemplate.contains("World_Imagery/MapServer/tile/{z}/{y}/{x}"),
+            OsmdroidTileSources.ESRI_IMAGERY_CLARITY.urlTemplate
+                .contains("clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"),
         )
     }
 

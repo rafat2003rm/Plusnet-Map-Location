@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Incomplete-draft map pin (v3.3.6): same 36dp x 46dp teardrop geometry as
-  ic_map_pin.xml, amber #D97706 fill so unnamed/pending drafts read as
-  "not finished yet" at a glance. Finalized customers stay emerald.
+  Incomplete-draft map pin (v3.3.11 premium redesign): same sleek 36dp x
+  46dp proportions as ic_map_pin.xml, refined warm amber — #D97706 outer
+  border -> #F59E0B body -> top gloss, white badge with amber signal dot,
+  soft ground shadow beneath the tip at (18,43.5).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="36dp"
@@ -10,7 +11,7 @@
     android:viewportWidth="36"
     android:viewportHeight="46">
 
-    <!-- Soft elliptical ground shadow. -->
+    <!-- Soft elliptical ground shadow beneath the tip. -->
     <path
         android:fillColor="#1F000000"
         android:pathData="M12.4,43.6 A5.6,1.6 0 1,0 23.6,43.6 A5.6,1.6 0 1,0 12.4,43.6 Z" />
@@ -18,21 +19,26 @@
         android:fillColor="#33000000"
         android:pathData="M14.4,43.6 A3.6,1.0 0 1,0 21.6,43.6 A3.6,1.0 0 1,0 14.4,43.6 Z" />
 
-    <!-- White silhouette: fill + stroke expands the teardrop by 1.5dp. -->
+    <!-- Layered amber body: #F59E0B fill, #D97706 outer border. -->
     <path
-        android:fillColor="#FFFFFF"
+        android:fillColor="#F59E0B"
         android:pathData="M18,43.5 C14,35.8 6,26.5 6,16 C6,9.4 11.4,4 18,4 C24.6,4 30,9.4 30,16 C30,26.5 22,35.8 18,43.5 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3"
+        android:strokeColor="#D97706"
+        android:strokeWidth="2"
         android:strokeLineJoin="round" />
 
-    <!-- Amber body. -->
+    <!-- Subtle top inner gloss highlight. -->
     <path
-        android:fillColor="#D97706"
-        android:pathData="M18,43.5 C14,35.8 6,26.5 6,16 C6,9.4 11.4,4 18,4 C24.6,4 30,9.4 30,16 C30,26.5 22,35.8 18,43.5 Z" />
+        android:fillColor="#33FFFFFF"
+        android:pathData="M9.6,11 A3.4,1.8 0 1,0 16.4,11 A3.4,1.8 0 1,0 9.6,11 Z" />
 
-    <!-- Centered white inner dot. -->
+    <!-- Centered white circular badge. -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M13.5,16 A4.5,4.5 0 1,0 22.5,16 A4.5,4.5 0 1,0 13.5,16 Z" />
+        android:pathData="M12.5,16 A5.5,5.5 0 1,0 23.5,16 A5.5,5.5 0 1,0 12.5,16 Z" />
+
+    <!-- Crisp mini signal/node dot inside the badge. -->
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M15.6,16 A2.4,2.4 0 1,0 20.4,16 A2.4,2.4 0 1,0 15.6,16 Z" />
 </vector>

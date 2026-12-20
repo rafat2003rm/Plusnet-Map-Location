@@ -55,6 +55,7 @@ import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.map.tileSourceFor
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
 import com.oneclick.locationfinder.feature.map.MapCoordinate
+import com.oneclick.locationfinder.feature.map.loadingBackgroundColorFor
 import com.oneclick.locationfinder.ui.components.Intents
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
@@ -70,6 +71,15 @@ import org.osmdroid.tileprovider.tilesource.ITileSource
  * roof tile renders razor-sharp immediately instead of the over-zoomed 18.5.
  */
 private val PIN_ADJUST_ZOOM = MapZoomPolicy.DEFAULT_DETAIL_ZOOM
+
+/**
+ * v3.3.11: in-memory tile capacity for the pin-adjust picker's own tile
+ * cache. This MapView is short-lived (created per pin-adjust session and
+ * fully detached afterwards), so the shared SQLite disk cache is what keeps
+ * its tiles warm — 96 in RAM just prevents pinch-zoom evictions while the
+ * picker is open.
+ */
+private const val MAP_PIN_ADJUST_TILE_CACHE_COUNT = 96
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -374,12 +384,29 @@ private fun OsmdroidPinAdjustCanvas(
             val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
             setTileSource(tileSourceFor(spec))
             isTilesScaledToDpi = true
+            setTilesScaleFactor(1.0f)
+            // v3.3.11: no wrap-around world copies (extra requests + duplicate
+            // pins), and room for the visible screen plus its zoom
+            // neighbourhood so pinch zoom never paints broken blocks.
+            isHorizontalMapRepetitionEnabled = false
+            isVerticalMapRepetitionEnabled = false
             setMinZoomLevel(MapZoomPolicy.MIN_ZOOM)
             // v3.3.10: STRICT native sharp zoom per source (Esri Street
             // z16 -> 16, Imagery/Clarity z18 -> 18) — no over-zoom level at
             // all, so satellite tiles are never stretched into blurry blocks.
             setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
             setMultiTouchControls(true)
+            tileProvider.tileCache.ensureCapacity(MAP_PIN_ADJUST_TILE_CACHE_COUNT)
+            val tilesOverlay = overlayManager.tilesOverlay
+            if (tilesOverlay != null) {
+                // Clean subtle loading backdrop (never transparent holes /
+                // black tearing) and zero gridline artefacts while tiles
+                // scale in. Keep the data connection on; caches decide reuse.
+                tilesOverlay.setUseDataConnection(true)
+                tilesOverlay.loadingBackgroundColor =
+                    com.oneclick.locationfinder.feature.map.loadingBackgroundColorFor(layerMode)
+                tilesOverlay.loadingLineColor = android.graphics.Color.TRANSPARENT
+            }
             // v3.3.5: hide osmdroid's own white -/+ buttons so they never
             // overlap the attribution pill (same fix as the main map).
             zoomController.setVisibility(
@@ -432,6 +459,13 @@ private fun OsmdroidPinAdjustCanvas(
         mapViewRef.setTileSource(tileSourceFor(spec))
         // Keep the strict native zoom ceiling in sync with the new source.
         mapViewRef.setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
+        // The loading backdrop must follow the new layer too (a dark
+        // satellite backdrop under a Street layer would flash black).
+        val tilesOverlay = mapViewRef.overlayManager.tilesOverlay
+        if (tilesOverlay != null) {
+            tilesOverlay.loadingBackgroundColor = loadingBackgroundColorFor(layerMode)
+            tilesOverlay.loadingLineColor = android.graphics.Color.TRANSPARENT
+        }
     }
 
     LaunchedEffect(mapViewRef, controller, styleReady) {

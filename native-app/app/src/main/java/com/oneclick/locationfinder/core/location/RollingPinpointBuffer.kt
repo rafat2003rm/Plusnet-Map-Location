@@ -16,6 +16,10 @@ data class PinpointEstimate(
     val fix: LocationFix,
     val satellitesUsed: Int?,
     val sampleCount: Int,
+    /** v3.3.11: latest used-in-fix L5-band satellite count, when reported. */
+    val l5UsedCount: Int? = null,
+    /** v3.3.11: motion state that fed the sensor-fused Kalman filter. */
+    val motionState: MotionState = MotionState.UNKNOWN,
 ) {
     val latitude: Double get() = fix.latitude
     val longitude: Double get() = fix.longitude
@@ -59,6 +63,29 @@ class RollingPinpointBuffer {
 
     private val samples = ArrayDeque<LocationFix>()
 
+    /**
+     * v3.3.11 sensor-fused 2D Kalman filter. Fed only when the caller
+     * supplies a real [MotionState] (STATIONARY/MOVING from the motion
+     * monitor); with `UNKNOWN` the buffer keeps the exact v3.3.10
+     * C/N0 + inverse-variance weighted average, so sensor-less phones and
+     * existing callers behave identically to before.
+     */
+    private val kalmanFilter = SensorFusedKalmanFilter()
+
+    @Volatile
+    private var lastMotionState: MotionState = MotionState.UNKNOWN
+
+    @Volatile
+    private var lastL5UsedCount: Int? = null
+
+    /** Latest motion state offered to the buffer, if any. */
+    val motionState: MotionState
+        get() = lastMotionState
+
+    /** Latest used-in-fix L5 satellite count reported to the buffer, if any. */
+    val l5UsedCount: Int?
+        get() = lastL5UsedCount
+
     @Volatile
     private var lastSatellitesUsed: Int? = null
 
@@ -74,11 +101,25 @@ class RollingPinpointBuffer {
     /** Alias kept for call-site readability (`setSatellitesUsed(11)`). */
     fun setSatellitesUsed(usedInFix: Int?) = updateSatellitesUsed(usedInFix)
 
-    fun weightFor(fix: LocationFix): Double {
+    fun weightFor(fix: LocationFix): Double = weightFor(fix, fix.l5UsedCount)
+
+    /**
+     * v3.3.11: the classic C/N0 + inverse-variance weight, plus the
+     * dual-frequency bonus — a fix reporting at least two used L5
+     * satellites is weighted 1.35x (L5 strongly resists multipath).
+     */
+    fun weightFor(fix: LocationFix, l5UsedCount: Int?): Double {
         val cn0 = fix.cn0DbHz?.takeIf { it.isFinite() } ?: NEUTRAL_CN0_DB_HZ
         val signalFactor = max(cn0, NEUTRAL_CN0_DB_HZ)
         val sigma = max(rawSigmaMeters(fix), 1.0)
-        return signalFactor.pow(2) / sigma.pow(2)
+        val base = signalFactor.pow(2) / sigma.pow(2)
+        return base * GnssL5Band.weightMultiplier(l5UsedCount ?: fix.l5UsedCount)
+    }
+
+    /** Records the latest L5-band used-in-fix count (null clears nothing). */
+    @Synchronized
+    fun updateL5UsedCount(l5UsedCount: Int?) {
+        if (l5UsedCount != null) lastL5UsedCount = l5UsedCount
     }
 
     private fun rawSigmaMeters(fix: LocationFix): Double {
@@ -104,14 +145,26 @@ class RollingPinpointBuffer {
         fix: LocationFix,
         satellitesUsed: Int? = null,
         nowElapsedRealtimeNanos: Long = fix.elapsedRealtimeNanos,
+        motionState: MotionState = MotionState.UNKNOWN,
+        l5UsedCount: Int? = null,
     ): PinpointEstimate? {
         if (satellitesUsed != null) lastSatellitesUsed = satellitesUsed
+        val effectiveL5 = l5UsedCount ?: fix.l5UsedCount
+        if (effectiveL5 != null) lastL5UsedCount = effectiveL5
+        if (motionState != MotionState.UNKNOWN) lastMotionState = motionState
         if (!isValidSample(fix)) return computeEstimateLocked()
         if (BestFixSelector.ageMillis(fix, nowElapsedRealtimeNanos) > WINDOW_MS) {
             return computeEstimateLocked()
         }
         val reference = max(nowElapsedRealtimeNanos, fix.elapsedRealtimeNanos)
+        val wasEmpty = samples.isEmpty()
         pruneLocked(reference)
+        if (samples.isEmpty() && !wasEmpty) {
+            // Every prior sample aged out of the window: the Kalman state
+            // belongs to a previous position epoch — restart it cleanly.
+            kalmanFilter.reset()
+            lastMotionState = motionState
+        }
         if (samples.size >= 3) {
             val medianLat = PrecisionFixAverager.median(samples.map { it.latitude })
             val medianLng = PrecisionFixAverager.median(samples.map { it.longitude })
@@ -120,6 +173,17 @@ class RollingPinpointBuffer {
             )
             if (jump > OUTLIER_RADIUS_METERS) return computeEstimateLocked()
         }
+        // v3.3.11 stationary multipath rejection: while the user stands
+        // still with a locked filter, an >8 m jump at >2.5 m/s implied
+        // speed is a building bounce — never enter the window.
+        var kalmanRejected = false
+        if (motionState != MotionState.UNKNOWN) {
+            val result = kalmanFilter.update(fix, motionState, effectiveL5)
+            if (result != null && result.rejectedAsMultipath) {
+                kalmanRejected = true
+            }
+        }
+        if (kalmanRejected) return computeEstimateLocked()
         samples.addLast(fix)
         val sorted = samples.sortedBy { it.elapsedRealtimeNanos }
         samples.clear()
@@ -134,7 +198,11 @@ class RollingPinpointBuffer {
         fix: LocationFix,
         satellitesUsed: Int? = null,
         nowElapsedRealtimeNanos: Long = fix.elapsedRealtimeNanos,
-    ): PinpointEstimate? = offer(fix, satellitesUsed, nowElapsedRealtimeNanos)
+        motionState: MotionState = MotionState.UNKNOWN,
+        l5UsedCount: Int? = null,
+    ): PinpointEstimate? = offer(
+        fix, satellitesUsed, nowElapsedRealtimeNanos, motionState, l5UsedCount,
+    )
 
     /** Current converged estimate after pruning samples older than the window. */
     @Synchronized
@@ -196,6 +264,9 @@ class RollingPinpointBuffer {
     fun clear() {
         samples.clear()
         lastSatellitesUsed = null
+        lastL5UsedCount = null
+        lastMotionState = MotionState.UNKNOWN
+        kalmanFilter.reset()
     }
 
     private fun pruneLocked(referenceElapsedRealtimeNanos: Long) {
@@ -214,14 +285,14 @@ class RollingPinpointBuffer {
         samples.forEachIndexed { index, fix ->
             val sigma = max(rawSigmaMeters(fix), 1.0)
             sigmas[index] = rawSigmaMeters(fix)
-            val weight = weightFor(fix)
+            val weight = weightFor(fix, fix.l5UsedCount ?: lastL5UsedCount)
             sumWeight += weight
             sumLatitude += weight * fix.latitude
             sumLongitude += weight * fix.longitude
             sumWeightedSigmaSquared += weight * sigma * sigma
         }
         if (sumWeight <= 0.0 || !sumWeight.isFinite()) return null
-        val refinedAccuracy = if (samples.size == 1) {
+        val weightedAccuracy = if (samples.size == 1) {
             sigmas[0]
         } else {
             val weightedRms = sqrt(sumWeightedSigmaSquared / sumWeight)
@@ -230,10 +301,34 @@ class RollingPinpointBuffer {
             weightedRms.coerceIn(MIN_REFINED_ACCURACY_METERS.toDouble(), upperBound)
         }
         val latest = samples.maxByOrNull { it.elapsedRealtimeNanos } ?: samples.last()
+
+        // v3.3.11: when a real motion state has been supplied, the estimate
+        // is backed by the sensor-fused Kalman coordinate (stationary:
+        // jitter-free tightening; moving: zero-lag tracking). Its accuracy
+        // is the filtered sigma honestly clamped to the same rails as the
+        // weighted RMS. `UNKNOWN` keeps the exact v3.3.10 weighted mean.
+        val kalman = if (lastMotionState != MotionState.UNKNOWN) {
+            kalmanFilter.current()
+        } else {
+            null
+        }
+        val useKalman = kalman != null && kalmanFilter.isInitialized
+        val estimateLatitude = if (useKalman) kalman!!.latitude else sumLatitude / sumWeight
+        val estimateLongitude = if (useKalman) kalman!!.longitude else sumLongitude / sumWeight
+        val estimateAccuracy = if (useKalman) {
+            val medianSigma = PrecisionFixAverager.median(sigmas.toList())
+            val upperBound = max(medianSigma, MIN_REFINED_ACCURACY_METERS.toDouble())
+            kalman!!.accuracyMeters.coerceIn(
+                MIN_REFINED_ACCURACY_METERS.toDouble(), upperBound,
+            )
+        } else {
+            weightedAccuracy
+        }
+        val effectiveL5 = latest.l5UsedCount ?: lastL5UsedCount
         val estimateFix = LocationFix(
-            latitude = sumLatitude / sumWeight,
-            longitude = sumLongitude / sumWeight,
-            accuracyMeters = refinedAccuracy.toFloat(),
+            latitude = estimateLatitude,
+            longitude = estimateLongitude,
+            accuracyMeters = estimateAccuracy.toFloat(),
             source = PrecisionFixAverager.averagedSource(samples.toList()),
             fixTimeMillis = latest.fixTimeMillis,
             elapsedRealtimeNanos = latest.elapsedRealtimeNanos,
@@ -241,11 +336,14 @@ class RollingPinpointBuffer {
                 .takeIf { it.isNotEmpty() }
                 ?.let { PrecisionFixAverager.median(it) },
             isMock = false,
+            l5UsedCount = effectiveL5,
         )
         return PinpointEstimate(
             fix = estimateFix,
             satellitesUsed = lastSatellitesUsed,
             sampleCount = samples.size,
+            l5UsedCount = effectiveL5,
+            motionState = lastMotionState,
         )
     }
 }

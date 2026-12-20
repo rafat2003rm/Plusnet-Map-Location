@@ -24,6 +24,12 @@ data class LocationFix(
     val elapsedRealtimeNanos: Long,
     val cn0DbHz: Double? = null,
     val isMock: Boolean = false,
+    /**
+     * v3.3.11: used-in-fix dual-frequency (L5/E5a/B2a, 1164-1189 MHz)
+     * satellites associated with this fix when GNSS telemetry is fresh;
+     * null on devices/APIs without L5 reporting (clean degradation).
+     */
+    val l5UsedCount: Int? = null,
 )
 
 object IndoorPrecision {

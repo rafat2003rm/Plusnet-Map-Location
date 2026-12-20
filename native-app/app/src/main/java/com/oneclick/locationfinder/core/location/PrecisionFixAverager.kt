@@ -14,6 +14,8 @@ data class GnssTelemetrySnapshot(
     val visible: Int?,
     val medianCn0DbHz: Double?,
     val elapsedRealtimeNanos: Long,
+    /** v3.3.11: used-in-fix L5-band satellites (null when unknown/no API). */
+    val l5UsedCount: Int? = null,
 )
 
 /** Keeps only fresh GNSS telemetry and attaches its median C/N0 to streamed fixes. */
@@ -34,9 +36,15 @@ class GnssTelemetryStore(private val maxAgeMs: Long = 2_000L) {
         fix: LocationFix,
         observedElapsedRealtimeNanos: Long = fix.elapsedRealtimeNanos,
     ): LocationFix {
-        if (fix.cn0DbHz != null) return fix
-        val median = freshAt(observedElapsedRealtimeNanos)?.medianCn0DbHz ?: return fix
-        return fix.copy(cn0DbHz = median)
+        val fresh = freshAt(observedElapsedRealtimeNanos) ?: return fix
+        var result = fix
+        if (result.cn0DbHz == null && fresh.medianCn0DbHz != null) {
+            result = result.copy(cn0DbHz = fresh.medianCn0DbHz)
+        }
+        if (result.l5UsedCount == null && fresh.l5UsedCount != null) {
+            result = result.copy(l5UsedCount = fresh.l5UsedCount)
+        }
+        return result
     }
 }
 

@@ -35,21 +35,27 @@ class PlusnetApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // osmdroid app-private persistent SQLite tile cache (80 MB) — zero
+        // osmdroid app-private persistent SQLite tile cache (120 MB) — zero
         // storage permissions, tiles survive tab switches and app restarts.
-        // Worker/queue/in-memory cache sizes keep tiles hot for smooth pinch
-        // zoom-in/zoom-out instead of blanking while tiles refetch.
+        // v3.3.11 zoom/tab-switch fix: the old 18-tile in-memory cache could
+        // not even hold a single FHD+ screen of tiles, so every pinch zoom or
+        // pan immediately evicted tiles (broken rectangular blocks) and every
+        // Home ↔ Map switch refetched from scratch. 96 tiles hold the visible
+        // screen plus its zoom neighbourhood; 8 download threads + a 120-slot
+        // queue keep refetches fast; the 14-day disk freshness makes
+        // previously viewed areas load instantaneously from SQLite.
         // Must be configured before any MapView is created — the only part
         // of startup that stays synchronous in onCreate().
         val config = Configuration.getInstance()
         config.userAgentValue = "PluswebLocation/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
         config.osmdroidBasePath = File(cacheDir, "osmdroid")
         config.osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
-        config.tileFileSystemCacheMaxBytes = 80L * 1024L * 1024L
-        config.tileFileSystemCacheTrimBytes = 60L * 1024L * 1024L
-        config.tileDownloadThreads = 6
-        config.tileDownloadMaxQueueSize = 80
-        config.cacheMapTileCount = 18
+        config.tileFileSystemCacheMaxBytes = 120L * 1024L * 1024L
+        config.tileFileSystemCacheTrimBytes = 90L * 1024L * 1024L
+        config.tileDownloadThreads = 8
+        config.tileDownloadMaxQueueSize = 120
+        config.cacheMapTileCount = 96
+        config.expirationOverrideDuration = 14L * 24L * 60L * 60L * 1000L
 
         // v3.3.7 audit M-4 + M-5: the language pref read (first
         // SharedPreferences disk load), the notification channel, the

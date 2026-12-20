@@ -42,6 +42,29 @@ object MapZoomPolicy {
     const val CLUSTER_ZOOM_THRESHOLD = 15.5
 
     /**
+     * v3.3.11 PPPoE micro-labels: individual pins grow a compact PPPoE-ID
+     * pill at/above this zoom level, so ISP technicians can visually scan
+     * customer IDs directly on the map. Below it the labels would overlap
+     * hopelessly and are omitted.
+     */
+    const val MICRO_LABEL_MIN_ZOOM = 16.5
+
+    /** True when [zoom] shows the PPPoE micro-labels beneath individual pins. */
+    fun showsMicroLabels(zoom: Double): Boolean =
+        zoom.isFinite() && zoom >= MICRO_LABEL_MIN_ZOOM
+
+    /**
+     * True when [lastReportedZoom] and [candidateZoom] sit on opposite sides
+     * of [MICRO_LABEL_MIN_ZOOM] — the debounced map listener must commit the
+     * zoom change so micro-labels appear/disappear exactly at the threshold,
+     * even when the step is smaller than [RECLUSTER_STEP].
+     */
+    fun crossedMicroLabelThreshold(lastReportedZoom: Double, candidateZoom: Double): Boolean {
+        if (!lastReportedZoom.isFinite() || !candidateZoom.isFinite()) return false
+        return (lastReportedZoom < MICRO_LABEL_MIN_ZOOM) != (candidateZoom < MICRO_LABEL_MIN_ZOOM)
+    }
+
+    /**
      * Minimum zoom change (in zoom levels) that re-runs clustering. Pinch
      * jitter below this never rebuilds markers; crossing
      * [CLUSTER_ZOOM_THRESHOLD] always does, in either direction.

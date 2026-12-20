@@ -92,6 +92,9 @@ fun MapScreen(
     val locationOn by viewModel.isLocationEnabled.collectAsStateWithLifecycle()
     val currentFix by viewModel.currentFix.collectAsStateWithLifecycle()
     val layerMode by viewModel.mapLayerMode.collectAsStateWithLifecycle()
+    // v3.3.11 live fused heading for the blue-dot compass beam (null while
+    // the foreground hot-lock engine is stopped or no sensor exists).
+    val headingDegrees by viewModel.headingDegrees.collectAsStateWithLifecycle()
 
     var engineError by remember { mutableStateOf(false) }
     var styleReady by remember { mutableStateOf(false) }
@@ -203,6 +206,14 @@ fun MapScreen(
         if (customers.none { it.id == current.id }) selected = null
     }
 
+    // Keep the blue dot following the ViewModel's latest fix (FAB taps,
+    // resume refreshes) so its halo + v3.3.11 compass beam stay live.
+    LaunchedEffect(currentFix) {
+        val fix = currentFix ?: return@LaunchedEffect
+        myLocation = MapCoordinate(fix.latitude, fix.longitude)
+        myLocationAccuracy = fix.accuracyMeters
+    }
+
     // One-shot last-known fix for blue dot on resume (throttled in ViewModel).
     LaunchedEffect(hasPermission) {
         if (!hasPermission) return@LaunchedEffect
@@ -275,6 +286,7 @@ fun MapScreen(
             cameraCommand = cameraCommand,
             myLocation = myLocation,
             myLocationAccuracyMeters = myLocationAccuracy,
+            headingDegrees = headingDegrees,
             onCustomerSelected = { selected = it },
             onSaveCamera = viewModel::saveMapCamera,
             onReady = { styleReady = true; engineError = false },

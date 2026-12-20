@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.10 (`versionCode 25`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.11 (`versionCode 26`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -77,7 +77,8 @@ WebP gate/pole photos, and one-tap KML export),
  22 = v3.3.7 (v3.3.6 audit fix release: separator-insensitive PPPoE/Customer-ID duplicate detection + search, honest backup photo-exclusion notice, PinAdjustMap pre-layout (0,0) overwrite race fixed, tap-to-select pin highlight in place, ON_PAUSE capture-interruption message, update-cancel APK cleanup, startup orphan-photo/camera-temp sweep off the main thread, WorkManager keep rule, PPPoE-first search hints, no permanent skip on optional-update swipe, bounded cluster-badge LRU, DST-safe endOfDay, process-death-safe export, shared-export cache cleanup, smooth cluster tap zoom, strict MiniJson literals),
  23 = v3.3.8 (bounded 10 s Home/Map warm burst throttled 45 s + instant draft entry from fresh warm cache, fast 5 s indoor entry + 12 s spinner cap, silent 15 s live draft refinement with header pill + manual-adjust/save/pause/accuracy stop rules, unified 8 m/15 m accuracy tiers + Satellite Roof-Snap highlight, Play-Services-safe location settings resolution, blocking low-accuracy dialog removed, pure JVM policy tests),
  24 = v3.3.9 (instant live map capture killing the "No GPS fix found" dead-end: immediate-fix cascade ≤60 s any accuracy + 500 ms Fused stream with no 4 s/12 m/25 m gates, Satellite-Hybrid LiveCaptureMapSheet with auto-follow vs manual thumb override, 1-tap Confirm as fused_gps/manual_pin, pure LiveCaptureState/cascade JVM tests),
-  25 = v3.3.10 (owner-approved foreground hot-lock pinpoint GPS — continuous ON_RESUME..ON_PAUSE fused+GPS+GnssStatus engine feeding the pure RollingPinpointBuffer, 100% radio teardown on pause/route-change/clear, zero background GPS — + direct 1-tap capture into the PPPoE Review Sheet: instant <0.2 s hot-lock path or a calm non-animated ≤5 s tighten card with best-available fallback (no dead-end while a fix exists), LiveCaptureMapSheet/LiveCaptureState/warm-burst machinery deleted, silent ≤12 s draft tightening from the buffer (>6 m start), crisp zero-animation Esri World Imagery Clarity satellite base with STRICT native zoom ceilings and 17.2 default detail zoom).
+  25 = v3.3.10 (owner-approved foreground hot-lock pinpoint GPS — continuous ON_RESUME..ON_PAUSE fused+GPS+GnssStatus engine feeding the pure RollingPinpointBuffer, 100% radio teardown on pause/route-change/clear, zero background GPS — + direct 1-tap capture into the PPPoE Review Sheet: instant <0.2 s hot-lock path or a calm non-animated ≤5 s tighten card with best-available fallback (no dead-end while a fix exists), LiveCaptureMapSheet/LiveCaptureState/warm-burst machinery deleted, silent ≤12 s draft tightening from the buffer (>6 m start), crisp zero-animation Esri World Imagery Clarity satellite base with STRICT native zoom ceilings and 17.2 default detail zoom),
+  26 = v3.3.11 (zero-block fast map cache — 96-tile RAM cache, 120 MB/14-day SQLite disk cache, shared MapView surviving tab switches, fast server.arcgisonline.com satellite CDN — + premium layered-emerald pins with zoomed-in PPPoE micro-labels and blue-dot compass beam, CustomerCard truncation polish, and the sensor-fused GPS engine: foreground-only accel/gyro/rotation-vector motion monitor + pure motion-adaptive 2D Kalman filter with stationary multipath rejection and L5 GNSS weighting, 100% sensor teardown in stopHotLockEngine()).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -113,8 +114,10 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
     database/                Room entity/DAO/AppDatabase (schema v3)
     data/                    CustomerRepository (all business rules)
     location/                LocationFix, BestFixSelector, RollingPinpointBuffer
-                             + DirectCapturePolicy (pure), LocationProvider
-                             (foreground hot-lock engine)
+                             + DirectCapturePolicy, MotionClassifier (pure),
+                             SensorFusedKalmanFilter (pure, v3.3.11),
+                             MotionSensorMonitor (foreground-only sensors),
+                             LocationProvider (foreground hot-lock engine)
     permissions/             permission helpers
     preferences/             AppPreferences (language/theme/map camera)
     map/                     Esri/OSM raster config + MapProviderConfig
@@ -174,6 +177,16 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   Home/Map, or the ViewModel clears — zero background GPS, never a service,
   no WorkManager location polling. The Home pill stays honest
   (`Warming GPS… ±x m (n sats)` → `✓ Pinpoint Ready · ±x m (n sats)`).
+  **Sensor-fused precision (v3.3.11):** the same engine lifecycle also owns
+  the foreground-only `MotionSensorMonitor` (`SENSOR_DELAY_UI` linear
+  acceleration/accelerometer-fallback + gyroscope + rotation vector);
+  `stopHotLockEngine()` unregisters every sensor in the same teardown
+  instant — zero background GPS *or sensors* after `ON_PAUSE`. The pure
+  `MotionClassifier` + `SensorFusedKalmanFilter` feed stationary multipath
+  rejection and motion-adaptive process noise into `RollingPinpointBuffer`;
+  dual-frequency `GnssStatus` counts used L5 satellites (1164–1189 MHz,
+  API 26+ guarded) for the 1.35× weight at ≥2. `UNKNOWN` motion (no sensors)
+  keeps the exact v3.3.10 weighted pinpoint.
   Live draft refinement (v3.3.10) runs only while the unnamed-draft sheet is
   open with accuracy missing or >6 m, is bounded to 12 s, consumes the
   hot-lock buffer (a bounded extra stream serves drafts re-opened from

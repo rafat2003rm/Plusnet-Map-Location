@@ -120,6 +120,28 @@ class MapZoomPolicyTest {
         assertFalse(MapZoomPolicy.shouldRecluster(12.0, Double.NEGATIVE_INFINITY))
     }
 
+    // ---- PPPoE micro-label threshold (v3.3.11) ----
+
+    @Test
+    fun `micro labels show only at or above sixteen point five zoom`() {
+        assertEquals(16.5, MapZoomPolicy.MICRO_LABEL_MIN_ZOOM, 0.0)
+        assertFalse(MapZoomPolicy.showsMicroLabels(16.49))
+        assertFalse(MapZoomPolicy.showsMicroLabels(15.5))
+        assertTrue(MapZoomPolicy.showsMicroLabels(16.5))
+        assertTrue(MapZoomPolicy.showsMicroLabels(18.0))
+        assertFalse(MapZoomPolicy.showsMicroLabels(Double.NaN))
+    }
+
+    @Test
+    fun `crossing the micro label threshold commits the zoom change`() {
+        assertTrue(MapZoomPolicy.crossedMicroLabelThreshold(16.4, 16.6))
+        assertTrue(MapZoomPolicy.crossedMicroLabelThreshold(16.6, 16.4))
+        assertTrue(MapZoomPolicy.crossedMicroLabelThreshold(16.5, 16.49))
+        assertFalse(MapZoomPolicy.crossedMicroLabelThreshold(17.0, 17.2))
+        assertFalse(MapZoomPolicy.crossedMicroLabelThreshold(16.0, 16.4))
+        assertFalse(MapZoomPolicy.crossedMicroLabelThreshold(Double.NaN, 17.0))
+    }
+
     @Test
     fun `clusterer threshold stays in sync with the policy`() {
         // MarkerClusterer must split/merge at exactly the policy threshold,

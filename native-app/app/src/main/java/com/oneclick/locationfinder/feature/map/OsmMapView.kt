@@ -1,8 +1,11 @@
 package com.oneclick.locationfinder.feature.map
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +27,8 @@ import com.oneclick.locationfinder.core.map.MarkerClusterer
 import com.oneclick.locationfinder.core.map.OsmdroidTileSources
 import com.oneclick.locationfinder.core.map.tileSourceFor
 import com.oneclick.locationfinder.core.preferences.MapLayerMode
+import com.oneclick.locationfinder.ui.theme.MapTileLoadingDark
+import com.oneclick.locationfinder.ui.theme.MapTileLoadingLight
 import androidx.compose.ui.viewinterop.AndroidView
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
@@ -40,6 +45,18 @@ private const val CLUSTER_EXPAND_ZOOM_STEP = 2.0
 
 /** Bounds-fit camera zoom for multi-customer initial framing. */
 private const val BOUNDS_FIT_ZOOM = 11.0
+
+/** Max characters of a PPPoE/Customer ID shown in a zoomed-in micro-label pill. */
+private const val MICRO_LABEL_MAX_CHARS = 12
+
+/**
+ * In-memory tile capacity for every osmdroid tile cache (v3.3.11). 18 tiles
+ * could not even hold a single FHD+ screen, so every pinch zoom or pan
+ * immediately evicted tiles (broken rectangular blocks). 96 tiles hold the
+ * visible screen plus its zoom neighbourhood; must match
+ * `Configuration.cacheMapTileCount` in [com.oneclick.locationfinder.PlusnetApp].
+ */
+private const val MAP_TILE_CACHE_COUNT = 96
 
 internal val DefaultMapCoordinate = MapCoordinate(23.8103, 90.4125)
 
@@ -79,51 +96,74 @@ private fun applyInstantCameraSnap(
 }
 
 /**
+ * Clean subtle loading backdrop colour per layer mode (v3.3.11): tiles that
+ * are still loading show a calm neutral surface colour instead of
+ * v3.3.10's `Color.TRANSPARENT`, which read as broken transparent holes on
+ * satellite imagery and black tearing on Street. No gridlines either.
+ */
+internal fun loadingBackgroundColorFor(layerMode: MapLayerMode): Int = when (layerMode) {
+    MapLayerMode.STREET, MapLayerMode.RASTER_STREET -> MapTileLoadingLight
+    MapLayerMode.SATELLITE, MapLayerMode.DARK -> MapTileLoadingDark
+}
+
+/**
  * Applies the tile source for [layerMode] and clamps the view zoom range
- * STRICTLY to the source's native sharp zoom — v3.3.10: Esri Satellite /
- * Clarity z18 -> 18.0, OSM Street z19 -> 19.0, Esri Street z16 -> 16.0,
- * Dark z15 -> 15.0. The old +1 over-zoom level still stretched raster
- * tiles into soft blocks, so satellite over-zoom is gone entirely.
+ * STRICTLY to the source's native sharp zoom — Esri Satellite z18 -> 18.0,
+ * OSM Street z19 -> 19.0, Esri Street z16 -> 16.0, Dark z15 -> 15.0 (no
+ * over-zoom level at all, so raster is never stretched into soft blocks).
  *
- * Only ever invoked on construction and on layer-mode changes — never
- * from AndroidView.update, so unrelated recompositions can never rebuild
- * the TilesOverlay mid-gesture.
+ * Only ever invoked on construction/acquire and on layer-mode changes —
+ * never from AndroidView.update, so unrelated recompositions can never
+ * rebuild the TilesOverlay mid-gesture.
  */
 private fun MapView.applyTileSourceForMode(layerMode: MapLayerMode) {
     val spec = OsmdroidTileSources.baseSourceForMode(layerMode)
     setTileSource(tileSourceFor(spec))
     setMinZoomLevel(MapZoomPolicy.MIN_ZOOM)
     setMaxZoomLevel(MapZoomPolicy.viewMaxZoomFor(spec.maxZoom))
-    // Crisp zoom: never paint osmdroid's dark loading backdrop/line while
-    // over-zoomed tiles scale in.
     val tilesOverlay = overlayManager.tilesOverlay
     if (tilesOverlay != null) {
-        tilesOverlay.loadingBackgroundColor = Color.TRANSPARENT
+        // Never sever the data connection — the RAM + SQLite disk caches
+        // decide reuse, and a disconnected overlay would blank the map.
+        tilesOverlay.setUseDataConnection(true)
+        // Clean subtle loading backdrop + zero gridline artefacts while
+        // over-zoomed/loading tiles scale in.
+        tilesOverlay.loadingBackgroundColor = loadingBackgroundColorFor(layerMode)
         tilesOverlay.loadingLineColor = Color.TRANSPARENT
     }
+    // Room for the visible screen plus its zoom neighbourhood, so panning
+    // and pinch zoom never evict tiles the user is about to look at.
+    tileProvider.tileCache.ensureCapacity(MAP_TILE_CACHE_COUNT)
 }
 
 /**
- * Live user blue dot + accuracy halo as a non-blocking overlay (v3.3.6
- * Google-Maps polish): solid #1A73E8 center, crisp white border, soft
- * translucent #261A73E8 accuracy halo sized with
- * [Projection.metersToPixels] (the deprecated `mapView.mapScale` is gone).
- * Drawn before the customer markers, so pins always stay on top of it.
+ * Live user blue dot + accuracy halo + heading compass beam (v3.3.11) as a
+ * non-blocking overlay: solid #1A73E8 center, crisp white border, soft
+ * translucent #261A73E8 accuracy halo sized with [Projection.metersToPixels]
+ * (the deprecated `mapView.mapScale` is gone), and — when a valid fused
+ * compass heading is available — a sleek Google-Maps-style translucent blue
+ * cone pointing in the live heading. Drawn before the customer markers, so
+ * pins always stay on top of it.
  */
-private class LocationOverlay(private val density: Float) : Overlay() {
+internal class LocationOverlay(private val density: Float) : Overlay() {
     private var location: MapCoordinate? = null
     private var accuracyMeters: Float? = null
+    private var headingDegrees: Float? = null
 
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLUE_DOT }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLUE_DOT_HALO }
+    private val conePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BLUE_DOT_CONE }
+    private val coneRect = RectF()
+    private val conePath = Path()
 
     private val dotRadiusPx = 7f * density
     private val borderPx = 2f * density
 
-    fun update(location: MapCoordinate?, accuracyMeters: Float?) {
+    fun update(location: MapCoordinate?, accuracyMeters: Float?, headingDegrees: Float?) {
         this.location = location
         this.accuracyMeters = accuracyMeters
+        this.headingDegrees = headingDegrees
     }
 
     override fun draw(c: Canvas, mapView: MapView, shadow: Boolean) {
@@ -143,6 +183,18 @@ private class LocationOverlay(private val density: Float) : Overlay() {
         val cx = point.x.toFloat()
         val cy = point.y.toFloat()
         c.drawCircle(cx, cy, haloRadius, haloPaint)
+        val heading = headingDegrees
+        if (heading != null && heading.isFinite()) {
+            // Google-Maps-style 90-degree compass beam, compass bearings
+            // mapped onto canvas angles (canvas 0° = east, y down): bearing h
+            // spans canvas angles [h - 135, h - 45].
+            coneRect.set(cx - haloRadius, cy - haloRadius, cx + haloRadius, cy + haloRadius)
+            conePath.reset()
+            conePath.moveTo(cx, cy)
+            conePath.arcTo(coneRect, heading - 135f, 90f)
+            conePath.close()
+            c.drawPath(conePath, conePaint)
+        }
         c.drawCircle(cx, cy, dotRadiusPx + borderPx, borderPaint)
         c.drawCircle(cx, cy, dotRadiusPx, dotPaint)
     }
@@ -150,6 +202,73 @@ private class LocationOverlay(private val density: Float) : Overlay() {
     private companion object {
         const val BLUE_DOT = 0xFF1A73E8.toInt()
         const val BLUE_DOT_HALO = 0x261A73E8.toInt()
+        const val BLUE_DOT_CONE = 0x381A73E8.toInt()
+    }
+}
+
+/**
+ * Application-scoped holder for the Map tab's osmdroid MapView (v3.3.11).
+ *
+ * THE TAB-SWITCH FIX: the same [MapView] — and with it its tile provider and
+ * 96-tile in-memory cache — is reused for every visit to the Map tab. The
+ * previous per-visit MapView called `onDetach()` on disposal, and osmdroid's
+ * `MapTileProviderBase.detach()` starts with `clearTileCache()`, wiping every
+ * cached RAM tile — so each Home ↔ Map switch reloaded the map from disk or
+ * network and painted broken rectangular blocks while tiles arrived.
+ *
+ * This holder deliberately NEVER calls `MapView.onDetach()` /
+ * `clearTileCache()`: `setDestroyMode(false)` keeps the system's
+ * `onDetachedFromWindow` from destroying the provider either, and the
+ * idempotent `onResume()`/`onPause()` lifecycle calls keep the detached view
+ * dormant between tab visits. The persistent SQLite disk cache (shared with
+ * `PinAdjustMap`) and the 14-day freshness window keep the tiles valid even
+ * after the app process is killed. Bounded: exactly one MapView for the whole
+ * process, built on the application context (no Activity leak).
+ */
+internal object SharedMapTileMemory {
+
+    internal class MapTabState(context: Context, initialLayerMode: MapLayerMode) {
+        val mapView: MapView = MapView(context.applicationContext).apply {
+            setUseDataConnection(true)
+            isTilesScaledToDpi = true
+            setTilesScaleFactor(1.0f)
+            // Wrap-around world copies only create extra tile requests and
+            // confusing duplicate pins at Bangladesh's longitude — disable.
+            isHorizontalMapRepetitionEnabled = false
+            isVerticalMapRepetitionEnabled = false
+            setMultiTouchControls(true)
+            // Survival switch: the system must not auto-destroy the tile
+            // provider when this view is temporarily detached between tabs.
+            setDestroyMode(false)
+            // v3.3.5: never show osmdroid's own white -/+ buttons — they used
+            // to overlap the attribution pill and the my-location FAB.
+            zoomController.setVisibility(
+                org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER,
+            )
+            // Initial tile source + zoom ceiling for the starting layer mode.
+            applyTileSourceForMode(initialLayerMode)
+            tileProvider.tileCache.ensureCapacity(MAP_TILE_CACHE_COUNT)
+        }
+
+        // Customer markers persist across recompositions, layer switches AND
+        // tab switches (they belong to the shared view, not a composition).
+        val customerMarkers: MutableList<Marker> = mutableListOf()
+        val markersByCustomerId: MutableMap<String, Marker> = mutableMapOf()
+        val myLocationOverlays: MutableList<LocationOverlay> = mutableListOf()
+    }
+
+    @Volatile
+    private var tabState: MapTabState? = null
+
+    /** Acquires (or creates once per process) the shared Map tab state. */
+    fun acquire(context: Context, initialLayerMode: MapLayerMode): MapTabState {
+        tabState?.let { return it }
+        synchronized(this) {
+            tabState?.let { return it }
+            val created = MapTabState(context, initialLayerMode)
+            tabState = created
+            return created
+        }
     }
 }
 
@@ -164,6 +283,7 @@ internal fun OsmdroidMapView(
     onSaveCamera: (latitude: Double, longitude: Double, zoom: Float) -> Unit,
     modifier: Modifier = Modifier,
     myLocationAccuracyMeters: Float? = null,
+    headingDegrees: Float? = null,
     onReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -183,34 +303,21 @@ internal fun OsmdroidMapView(
     // marker — panning, zooming and recomposition never allocate bitmaps.
     val pinArt = remember(context) { MapPinArt(context) }
 
-    // Customer markers persist across recompositions and layer switches.
-    val customerMarkers: MutableList<Marker> = remember { mutableListOf() }
-    // v3.3.7 audit M-1: customer id -> single-pin marker, so a tap can
-    // re-icon the old and the new selection IN PLACE (no camera move, no
-    // marker rebuild, no flickering overlay).
-    val markersByCustomerId: MutableMap<String, Marker> = remember { mutableMapOf() }
-    val myLocationOverlays: MutableList<LocationOverlay> = remember { mutableListOf() }
-
-    val mapViewRef = remember(context) {
-        MapView(context).apply {
-            setUseDataConnection(true)
-            isTilesScaledToDpi = true
-            setMultiTouchControls(true)
-            // v3.3.5: never show osmdroid's own white -/+ buttons — they used
-            // to overlap the "© Esri · © OpenStreetMap contributors" pill and
-            // the my-location FAB. Pinch + double-tap zoom remain.
-            zoomController.setVisibility(
-                org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER,
-            )
-            // Initial tile source + zoom ceiling for the starting layer mode.
-            applyTileSourceForMode(layerMode)
-        }
+    // v3.3.11: acquire the shared Map tab state (one MapView per process).
+    // Markers and the blue-dot overlay survive tab switches inside it.
+    val tabState = remember(context) {
+        SharedMapTileMemory.acquire(context, layerMode)
     }
+    val mapViewRef = tabState.mapView
+    val customerMarkers = tabState.customerMarkers
+    val markersByCustomerId = tabState.markersByCustomerId
+    val myLocationOverlays = tabState.myLocationOverlays
 
     // Debounced zoom level: only committed when it moved at least
-    // MapZoomPolicy.RECLUSTER_STEP or crossed the cluster/split threshold,
-    // so pinch jitter never rebuilds markers but clusters ALWAYS split and
-    // re-merge correctly (v3.3.6 stale-marker fix).
+    // MapZoomPolicy.RECLUSTER_STEP, crossed the cluster/split threshold, or
+    // crossed the PPPoE micro-label threshold, so pinch jitter never rebuilds
+    // markers but clusters ALWAYS split/re-merge and micro-labels always
+    // appear/disappear exactly at the threshold (v3.3.6 stale-marker fix).
     var currentZoom by remember { mutableStateOf(mapViewRef.zoomLevelDouble) }
 
     DisposableEffect(mapViewRef) {
@@ -218,7 +325,9 @@ internal fun OsmdroidMapView(
             override fun onScroll(event: ScrollEvent): Boolean = true
             override fun onZoom(event: ZoomEvent): Boolean {
                 val candidate = event.zoomLevel
-                if (MapZoomPolicy.shouldRecluster(currentZoom, candidate)) {
+                if (MapZoomPolicy.shouldRecluster(currentZoom, candidate) ||
+                    MapZoomPolicy.crossedMicroLabelThreshold(currentZoom, candidate)
+                ) {
                     currentZoom = candidate
                 }
                 return true
@@ -266,20 +375,14 @@ internal fun OsmdroidMapView(
                 resumed = false
                 runCatching { mapViewRef.onPause() }
             }
-            // Remove location overlays from the overlay manager before the
-            // view is discarded.
-            for (overlay in myLocationOverlays) {
-                runCatching { mapViewRef.overlayManager.remove(overlay) }
-            }
-            myLocationOverlays.clear()
-            customerMarkers.clear()
-            markersByCustomerId.clear()
-            // v3.3.6 leak fix: osmdroid only auto-releases its tile provider,
-            // projection and handlers when the view detaches in destroy mode;
-            // a Compose-discarded MapView would otherwise keep tile-loader
-            // resources alive after every Map-tab exit. onDetach() is
-            // idempotent and null-safe; never let it throw during dispose.
-            runCatching { mapViewRef.onDetach() }
+            // v3.3.11 ZERO-WIPE GUARD: do NOT call mapViewRef.onDetach() and
+            // do NOT clear the tile provider cache here. The shared MapView,
+            // its tile provider and its 96-tile RAM cache stay warm so the
+            // next Home → Map switch renders instantly with zero broken
+            // blocks (osmdroid's MapTileProviderBase.detach() starts with
+            // clearTileCache(), which was the root cause of the reloads).
+            // setDestroyMode(false) protects the view while it is detached
+            // from the window between tab visits.
             controller = null
         }
     }
@@ -292,23 +395,25 @@ internal fun OsmdroidMapView(
         mapViewRef.applyTileSourceForMode(layerMode)
     }
 
-    // Blue dot overlay (added once, updated on location changes — never
-    // rebuilds markers). Accuracy drives the translucent halo radius.
-    LaunchedEffect(mapViewRef, myLocation, myLocationAccuracyMeters) {
+    // Blue dot overlay (created once per process, updated on location,
+    // accuracy and heading changes — never rebuilds markers). Accuracy drives
+    // the translucent halo radius; the heading drives the compass beam cone.
+    LaunchedEffect(mapViewRef, myLocation, myLocationAccuracyMeters, headingDegrees) {
         val mv = mapViewRef
         if (myLocationOverlays.isEmpty()) {
             val overlay = LocationOverlay(density)
             mv.overlayManager.add(overlay)
             myLocationOverlays.add(overlay)
         }
-        myLocationOverlays.first().update(myLocation, myLocationAccuracyMeters)
+        myLocationOverlays.first().update(myLocation, myLocationAccuracyMeters, headingDegrees)
         mv.invalidate()
     }
 
     // Markers + clustering: rebuild when customers or the (debounced) zoom
     // level change. The effect always clusters at the map's real current
     // zoom, so stale cluster badges can never survive a pinch past the
-    // split threshold.
+    // split threshold. Markers live in the shared tab state, so a rebuild
+    // also cleanly removes the previous visit's markers on re-entry.
     LaunchedEffect(mapViewRef, customersState, controller, currentZoom) {
         val mv = mapViewRef
         val ctrl = controller ?: return@LaunchedEffect
@@ -321,6 +426,7 @@ internal fun OsmdroidMapView(
 
         val zoom = mv.zoomLevelDouble
         val items = MarkerClusterer.clusterFromEntities(customersState, zoom)
+        val showMicroLabels = MapZoomPolicy.showsMicroLabels(zoom)
 
         for (item in items) {
             when (item) {
@@ -351,6 +457,32 @@ internal fun OsmdroidMapView(
                     mv.overlayManager.add(marker)
                     customerMarkers.add(marker)
                     markersByCustomerId[customer.id] = marker
+                    // v3.3.11 PPPoE micro-label: at high zoom, a compact
+                    // white pill beneath the pin shows the PPPoE / Customer
+                    // ID so technicians can scan IDs directly on the map.
+                    if (showMicroLabels) {
+                        val labelText = customer.primaryLabel.trim()
+                            .take(MICRO_LABEL_MAX_CHARS)
+                        if (labelText.isNotBlank()) {
+                            val labelMarker = Marker(mv).apply {
+                                setPosition(GeoPoint(customer.latitude, customer.longitude))
+                                setIcon(pinArt.microLabel(labelText))
+                                // Top edge of the pill starts exactly at the
+                                // coordinate, so the label hangs beneath the
+                                // pin tip without covering it.
+                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_TOP)
+                                setInfoWindow(null as InfoWindow?)
+                            }
+                            labelMarker.setOnMarkerClickListener { _, _ ->
+                                onCustomerSelectedState(
+                                    customersState.firstOrNull { c -> c.id == item.point.id },
+                                )
+                                true
+                            }
+                            mv.overlayManager.add(labelMarker)
+                            customerMarkers.add(labelMarker)
+                        }
+                    }
                 }
                 is ClusterItem.Cluster -> {
                     val marker = Marker(mv).apply {
@@ -443,6 +575,14 @@ internal fun OsmdroidMapView(
 
     // No `update` block on purpose: unrelated recompositions must never touch
     // the tile provider. Tile-source changes go through the layerMode-keyed
-    // LaunchedEffect above instead.
-    AndroidView(factory = { mapViewRef }, modifier = modifier)
+    // LaunchedEffect above instead. The factory re-parents defensively — the
+    // shared view must never be added while a stale parent still holds it.
+    AndroidView(
+        factory = {
+            tabState.mapView.also { view ->
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+            }
+        },
+        modifier = modifier,
+    )
 }

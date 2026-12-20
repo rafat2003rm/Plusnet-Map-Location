@@ -163,7 +163,7 @@ fun HomeScreen(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
         }
 
         item(key = "home-hero", contentType = "hero") {

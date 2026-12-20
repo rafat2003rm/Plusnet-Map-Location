@@ -245,6 +245,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val hotLockRunning: StateFlow<Boolean> = _hotLockRunning.asStateFlow()
     private var hotLockEngineActive = false
 
+    /**
+     * v3.3.11 live fused heading (0f..360f) for the Map blue-dot compass
+     * beam. Delegates to the provider's foreground-only motion monitor;
+     * null whenever the hot-lock engine is stopped (ON_PAUSE / tab exit /
+     * clear) or the phone has no rotation-vector sensor.
+     */
+    val headingDegrees: StateFlow<Float?> = locationProvider.headingDegrees
+
     // v3.3.8: one-shot SettingsClient resolution (Play-Services-safe). The UI
     // launches the dialog if present; declining never blocks capture.
     private val _locationSettingsResolution = MutableSharedFlow<IntentSender>(extraBufferCapacity = 1)

@@ -103,12 +103,12 @@ fun CustomerCard(
     val dateTime = remember(customer.createdAt, locale) {
         Format.dateTime(customer.createdAt, locale)
     }
-    val metaLine = remember(dateTime, accuracy, customer.category, strings.accuracyLabel) {
-        buildList {
-            add(dateTime)
-            if (accuracy.isNotEmpty()) add("${strings.accuracyLabel}\u00A0$accuracy")
-            if (customer.category.isNotBlank()) add(customer.category)
-        }.joinToString(" · ")
+    // v3.3.11: timestamp and accuracy render on their own balanced rows
+    // (date line, then accuracy/category chips) instead of one joined
+    // "19 Dec 2026 · 3:24 PM · GPS ac…" line that truncated mid-word on
+    // 5–6.7" screens.
+    val accuracyText = remember(accuracy, strings.accuracyLabel) {
+        if (accuracy.isEmpty()) "" else "${strings.accuracyLabel}\u00A0$accuracy"
     }
     val primaryLabel = customer.primaryLabel
     val secondaryLabel = customer.secondaryLabel
@@ -117,7 +117,7 @@ fun CustomerCard(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         border = borderStroke,
@@ -185,12 +185,49 @@ fun CustomerCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = metaLine,
+                        text = dateTime,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (accuracyText.isNotEmpty() || customer.category.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (accuracyText.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ) {
+                                    Text(
+                                        text = accuracyText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(
+                                            horizontal = 7.dp,
+                                            vertical = 3.dp,
+                                        ),
+                                    )
+                                }
+                            }
+                            if (customer.category.isNotBlank()) {
+                                if (accuracyText.isNotEmpty()) {
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    text = customer.category,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
                     if (distanceText != null) {
                         Spacer(Modifier.height(4.dp))
                         Surface(

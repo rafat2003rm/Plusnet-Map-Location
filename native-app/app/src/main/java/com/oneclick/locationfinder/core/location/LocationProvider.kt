@@ -7,6 +7,7 @@ import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,6 +29,9 @@ import com.oneclick.locationfinder.core.common.Validation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -139,6 +143,18 @@ interface LocationProvider {
     fun startHotLockEngine(onEstimate: (PinpointEstimate?) -> Unit)
     fun stopHotLockEngine()
 
+    /**
+     * v3.3.11 smoothed fused heading (0f..360f degrees) from the
+     * rotation-vector sensor, or null when no heading sensor is available
+     * or the monitor is stopped. The Map blue dot draws its compass beam
+     * from this flow while the hot-lock engine runs; it resets to null the
+     * instant the engine stops (ON_PAUSE / tab exit / clear).
+     */
+    val headingDegrees: StateFlow<Float?>
+
+    /** v3.3.11 latest motion classification (UNKNOWN when sensors are off). */
+    fun currentMotionState(): MotionState = MotionState.UNKNOWN
+
     fun pinpointEstimate(nowElapsedRealtimeNanos: Long): PinpointEstimate? =
         pinpointBuffer.estimate(nowElapsedRealtimeNanos)
 
@@ -198,7 +214,20 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
     }
     private val gnssTelemetry = GnssTelemetryStore()
 
+    // v3.3.11 foreground-only motion/heading sensors. Started ONLY inside
+    // startHotLockEngine()/startLiveRefinement() and unregistered 100% in
+    // the matching stop calls (ON_PAUSE / tab exit / onCleared).
+    private val _headingDegrees = MutableStateFlow<Float?>(null)
+    override val headingDegrees: StateFlow<Float?> = _headingDegrees.asStateFlow()
+
+    private val motionSensorMonitor = MotionSensorMonitor(appContext) { heading ->
+        _headingDegrees.value = heading
+    }
+
+    override fun currentMotionState(): MotionState = motionSensorMonitor.motionState
+
     @Volatile private var satellitesUsed: Int? = null
+    @Volatile private var l5UsedCount: Int? = null
     @Volatile private var prewarmLastFix: LocationFix? = null
 
     private var mapDotCallback: LocationCallback? = null
@@ -242,11 +271,30 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             val usedCn0 = mutableListOf<Float>()
             val visible = status.satelliteCount
             var used = 0
+            var l5Used = 0
+            var l5Known = false
             for (index in 0 until visible) {
                 if (!status.usedInFix(index)) continue
                 used++
                 val cn0 = status.getCn0DbHz(index)
                 if (cn0.isFinite() && cn0 >= 0f) usedCn0 += cn0
+                // v3.3.11 dual-frequency: count used L5-band satellites
+                // (1164-1189 MHz). Carrier-frequency APIs are API 26+, and
+                // some devices report none — degrade cleanly to "unknown".
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        if (status.hasCarrierFrequencyHz(index)) {
+                            l5Known = true
+                            if (GnssL5Band.isL5FrequencyHz(
+                                status.getCarrierFrequencyHz(index).toDouble(),
+                            )) {
+                                l5Used++
+                            }
+                        }
+                    } catch (e: Exception) {
+                        // Per-satellite carrier quirks must never break telemetry.
+                    }
+                }
             }
             val medianCn0 = if (usedCn0.isEmpty()) {
                 null
@@ -258,6 +306,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                 visible = visible,
                 medianCn0DbHz = medianCn0,
                 elapsedRealtimeNanos = observedAt,
+                l5UsedCount = if (l5Known) l5Used else null,
             )
         } catch (e: Exception) {
             GnssTelemetrySnapshot(
@@ -275,6 +324,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                 val telemetry = readGnssTelemetry(status)
                 gnssTelemetry.update(telemetry)
                 satellitesUsed = telemetry.usedInFix
+                l5UsedCount = telemetry.l5UsedCount
                 onStatus()
             }
         }
@@ -434,15 +484,22 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             // gnssTelemetry association on every fix above).
             val gnssCallback = newGnssCallback {
                 pinpointBuffer.updateSatellitesUsed(satellitesUsed)
+                pinpointBuffer.updateL5UsedCount(l5UsedCount)
             }
             if (registerGnss(manager, gnssCallback)) {
                 hotLockGnssCallback = gnssCallback
                 anySourceStarted = true
             }
         }
+        // v3.3.11: foreground motion/heading sensors ride the SAME engine
+        // lifecycle — started here (ON_RESUME on Home/Map only) and torn
+        // down 100% in stopHotLockEngine(). SENSOR_DELAY_UI costs <1 mA;
+        // missing sensors (cheap phones) simply never deliver samples.
+        motionSensorMonitor.start()
         if (!anySourceStarted) {
             // No radio could start (no Play Services AND no LocationManager):
             // stay cleanly inactive instead of pretending to run.
+            motionSensorMonitor.stop()
             hotLockRunning.set(false)
             hotLockOnEstimate = null
         }
@@ -455,6 +512,8 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
             fix,
             satellitesUsed,
             SystemClock.elapsedRealtimeNanos(),
+            motionSensorMonitor.motionState,
+            fix.l5UsedCount ?: l5UsedCount,
         )
         hotLockOnEstimate?.invoke(estimate)
     }
@@ -468,6 +527,10 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
     override fun stopHotLockEngine() {
         hotLockRunning.set(false)
         hotLockOnEstimate = null
+        // v3.3.11 HARD RULE: motion/heading sensors unregister FIRST, in the
+        // same teardown instant as GPS/GNSS — zero background sensors after
+        // ON_PAUSE / tab exit / onCleared, exactly like zero background GPS.
+        motionSensorMonitor.stop()
         hotLockCallback?.let { callback ->
             try {
                 fusedClient?.removeLocationUpdates(callback)
@@ -569,6 +632,10 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
      */
     override fun startLiveRefinement(onFix: (LocationFix) -> Unit) {
         stopLiveRefinement()
+        // v3.3.11: the bounded refinement stream also starts the motion
+        // sensors (drafts re-opened from Saved/Export have no hot-lock
+        // engine); stopLiveRefinement() tears them down again.
+        motionSensorMonitor.start()
         val manager = locationManager
         val client = fusedClient
         if (manager == null && client == null) return
@@ -584,7 +651,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                         associateTelemetry = true,
                     ) ?: return
                     if (!LiveCapturePolicy.isUsableLiveFix(fix)) return
-                    pinpointBuffer.offer(fix, satellitesUsed, now)
+                    pinpointBuffer.offer(fix, satellitesUsed, now, motionSensorMonitor.motionState, fix.l5UsedCount ?: l5UsedCount)
                     onFix(fix)
                 }
 
@@ -617,7 +684,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
                             associateTelemetry = true,
                         ) ?: continue
                         if (!LiveCapturePolicy.isUsableLiveFix(fix)) continue
-                        pinpointBuffer.offer(fix, satellitesUsed, now)
+                        pinpointBuffer.offer(fix, satellitesUsed, now, motionSensorMonitor.motionState, fix.l5UsedCount ?: l5UsedCount)
                         onFix(fix)
                     }
                 }
@@ -648,6 +715,7 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
         }
         if (refinementGpsListener == null && refinementCallback == null) {
             refinementActive = false
+            if (!hotLockRunning.get()) motionSensorMonitor.stop()
             return
         }
         val stop = Runnable { stopLiveRefinement() }
@@ -657,6 +725,11 @@ class DefaultLocationProvider(context: Context) : LocationProvider {
 
     override fun stopLiveRefinement() {
         refinementActive = false
+        // Sensors stop with the refinement stream — unless the foreground
+        // hot-lock engine is (also) running, which owns them until pause.
+        if (!hotLockRunning.get()) {
+            motionSensorMonitor.stop()
+        }
         refinementStopRunnable?.let { mainHandler.removeCallbacks(it) }
         refinementStopRunnable = null
         refinementCallback?.let { callback ->

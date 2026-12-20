@@ -59,3 +59,22 @@ val DarkOutline = Color(0xFF43564B)
 val DarkOutlineVariant = Color(0xFF32443A)
 val DarkErrorContainer = Color(0xFF8C1D18)
 val DarkOnErrorContainer = Color(0xFFFFDAD6)
+
+// v3.3.11 map-art palette. These are ARGB Ints (not Compose [Color]) because
+// the map pins, cluster badges, PPPoE micro-labels, blue dot/compass beam and
+// osmdroid tile-loading surfaces are drawn outside Compose with Android
+// Canvas. The layered emerald (#047857 border -> #059669 body) stays in the
+// brand emerald family; amber marks unfinished drafts.
+const val MapPinEmeraldDeep: Int = 0xFF047857.toInt()
+const val MapPinEmerald: Int = 0xFF059669.toInt()
+const val MapPinAmberDeep: Int = 0xFFD97706.toInt()
+const val MapPinAmber: Int = 0xFFF59E0B.toInt()
+/** Dark slate text of the zoomed-in PPPoE micro-label pill. */
+const val MapLabelSlate: Int = 0xFF1F2937.toInt()
+/** Live user-position dot, its accuracy halo and its heading compass beam. */
+const val MapBlueDot: Int = 0xFF1A73E8.toInt()
+const val MapBlueDotHalo: Int = 0x261A73E8.toInt()
+const val MapBlueDotBeam: Int = 0x381A73E8.toInt()
+/** Clean neutral tile-loading surfaces (Street vs Satellite/Dark layers). */
+const val MapTileLoadingLight: Int = 0xFFE9EEF2.toInt()
+const val MapTileLoadingDark: Int = 0xFF1C252C.toInt()
