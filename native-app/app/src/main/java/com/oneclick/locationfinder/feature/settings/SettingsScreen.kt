@@ -53,8 +53,10 @@ import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.backup.BackupCrypto
 import com.oneclick.locationfinder.core.backup.BackupImportLimits
 import com.oneclick.locationfinder.core.backup.BackupParseException
+import com.oneclick.locationfinder.core.backup.CsvImporter
 import com.oneclick.locationfinder.core.backup.ParsedBackup
 import com.oneclick.locationfinder.core.common.Format
+import com.oneclick.locationfinder.core.database.CustomerLocationEntity
 import com.oneclick.locationfinder.core.preferences.AppLanguage
 import com.oneclick.locationfinder.core.preferences.ThemeMode
 import com.oneclick.locationfinder.core.update.UpdateDecision
@@ -65,10 +67,35 @@ import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.SectionTitle
 import com.oneclick.locationfinder.ui.strings.AppStrings
 import com.oneclick.locationfinder.ui.strings.MessageKey
+import com.oneclick.locationfinder.ui.strings.csvInvalidSkipped
+import com.oneclick.locationfinder.ui.strings.csvPreviewTitle
+import com.oneclick.locationfinder.ui.strings.csvRowsFound
+import com.oneclick.locationfinder.ui.strings.csvTooLarge
+import com.oneclick.locationfinder.ui.strings.importCompleteTitle
+import com.oneclick.locationfinder.ui.strings.importCsv
+import com.oneclick.locationfinder.ui.strings.importCsvDesc
+import com.oneclick.locationfinder.ui.strings.importDoneOk
+import com.oneclick.locationfinder.ui.strings.importModeAddOnly
+import com.oneclick.locationfinder.ui.strings.importModeSmartMerge
+import com.oneclick.locationfinder.ui.strings.importModeSmartMergeFull
+import com.oneclick.locationfinder.ui.strings.mergeSummary
+import com.oneclick.locationfinder.ui.strings.teamSyncDesc
+import com.oneclick.locationfinder.ui.strings.teamSyncTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+/** v3.3.13 backup import mode — Smart Merge is the team-sync default. */
+private enum class BackupImportMode { SMART_MERGE, ADD_ONLY }
+
+/** Parsed CSV awaiting confirmation: entities + honest counts + merge preview. */
+private data class CsvPreviewState(
+    val entities: List<CustomerLocationEntity>,
+    val dataRows: Int,
+    val invalidSkipped: Int,
+    val mergePreview: MainViewModel.MergePreview,
+)
 
 /**
  * Settings: Bangla/English language, light/dark/system theme, local backup
@@ -106,6 +133,17 @@ fun SettingsScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
+    // v3.3.13 zero-server team sync: Smart Merge is the recommended default
+    // import mode; Add-only keeps the legacy skip-duplicates behaviour.
+    var importMode by remember { mutableStateOf(BackupImportMode.SMART_MERGE) }
+    var mergePreview by remember { mutableStateOf<MainViewModel.MergePreview?>(null) }
+    var mergeResult by remember { mutableStateOf<MainViewModel.MergePreview?>(null) }
+
+    // v3.3.13 bulk CSV (Excel) import flow.
+    var csvPreview by remember { mutableStateOf<CsvPreviewState?>(null) }
+    var csvResult by remember { mutableStateOf<MainViewModel.MergePreview?>(null) }
+    var csvError by remember { mutableStateOf<String?>(null) }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
@@ -133,8 +171,15 @@ fun SettingsScreen(
 
     fun showParsed(parsed: ParsedBackup) {
         scope.launch {
+            // Both previews computed before any state is set, so the dialog
+            // never renders half-ready (Smart Merge default + Add-only).
+            val legacyPreview = viewModel.previewImport(parsed)
+            val smartPreview = viewModel.previewSmartMerge(
+                parsed.locations.map { it.toEntity() },
+            )
             pendingParsed = parsed
-            importPreview = viewModel.previewImport(parsed)
+            importPreview = legacyPreview
+            mergePreview = smartPreview
         }
     }
 
@@ -165,6 +210,42 @@ fun SettingsScreen(
                     errorMessage = e.message ?: strings.errorGeneric
                 } catch (e: Exception) {
                     errorMessage = strings.errorGeneric
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    // v3.3.13: bulk CSV (Excel) import — same bounded-read hardening as the
+    // backup import (50 MB declared SIZE + streamed byte cap), pure RFC 4180
+    // parse, honest invalid-row count, then the Smart Merge preview.
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    val content = withContext(Dispatchers.IO) {
+                        readCsvImportBounded(context, uri)
+                    }
+                    val parsed = withContext(Dispatchers.IO) {
+                        CsvImporter.parse(content)
+                    }
+                    val merge = viewModel.previewSmartMerge(parsed.entities)
+                    csvPreview = CsvPreviewState(
+                        entities = parsed.entities,
+                        dataRows = parsed.dataRows,
+                        invalidSkipped = parsed.invalidSkipped,
+                        mergePreview = merge,
+                    )
+                } catch (e: CsvOversizeException) {
+                    csvError = strings.csvTooLarge
+                } catch (e: CsvImporter.CsvParseException) {
+                    csvError = e.message ?: strings.errorGeneric
+                } catch (e: Exception) {
+                    csvError = strings.errorGeneric
                 } finally {
                     busy = false
                 }
@@ -314,6 +395,41 @@ fun SettingsScreen(
             ) {
                 Text(strings.importBackup)
             }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        // v3.3.13 zero-server team sync: bulk CSV (Excel) import merged
+        // through CustomerMergePolicy — never duplicates a PPPoE ID.
+        SectionTitle(strings.teamSyncTitle)
+        AppCard {
+            Text(
+                strings.teamSyncDesc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = {
+                    csvLauncher.launch(
+                        arrayOf(
+                            "text/csv",
+                            "text/plain",
+                            "application/octet-stream",
+                            "*/*",
+                        ),
+                    )
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(strings.importCsv)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                strings.importCsvDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -597,18 +713,61 @@ fun SettingsScreen(
                 importPreview = null
                 pendingParsed = null
                 pendingImportContent = null
+                // Next import starts from the recommended default again.
+                importMode = BackupImportMode.SMART_MERGE
             },
             title = { Text(strings.importPreviewTitle) },
             text = {
                 Column {
-                    Text(strings.importWillImport.replace("{n}", preview.willImport.toString()))
-                    if (preview.duplicatesSkipped > 0) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(strings.importDuplicates.replace("{n}", preview.duplicatesSkipped.toString()))
+                    // v3.3.13: Smart Merge (recommended for team sync) is the
+                    // default; Add-only keeps the legacy skip-duplicates mode.
+                    Text(
+                        strings.importModeSmartMergeFull,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = importMode == BackupImportMode.SMART_MERGE,
+                            onClick = { importMode = BackupImportMode.SMART_MERGE },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            label = {
+                                Text(strings.importModeSmartMerge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                        )
+                        SegmentedButton(
+                            selected = importMode == BackupImportMode.ADD_ONLY,
+                            onClick = { importMode = BackupImportMode.ADD_ONLY },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            label = {
+                                Text(strings.importModeAddOnly, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                        )
                     }
-                    if (preview.invalidSkipped > 0) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(strings.importInvalidSkipped.replace("{n}", preview.invalidSkipped.toString()))
+                    Spacer(Modifier.height(12.dp))
+                    when (importMode) {
+                        BackupImportMode.SMART_MERGE -> {
+                            val smart = mergePreview
+                            if (smart != null) {
+                                Text(strings.mergeSummary(smart.inserted, smart.merged, smart.unchanged))
+                            }
+                            if (preview.invalidSkipped > 0) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(strings.importInvalidSkipped.replace("{n}", preview.invalidSkipped.toString()))
+                            }
+                        }
+                        BackupImportMode.ADD_ONLY -> {
+                            Text(strings.importWillImport.replace("{n}", preview.willImport.toString()))
+                            if (preview.duplicatesSkipped > 0) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(strings.importDuplicates.replace("{n}", preview.duplicatesSkipped.toString()))
+                            }
+                            if (preview.invalidSkipped > 0) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(strings.importInvalidSkipped.replace("{n}", preview.invalidSkipped.toString()))
+                            }
+                        }
                     }
                     if (preview.encrypted) {
                         Spacer(Modifier.height(6.dp))
@@ -627,14 +786,23 @@ fun SettingsScreen(
             confirmButton = {
                 Button(onClick = {
                     val toImport = parsed
+                    val mode = importMode
                     importPreview = null
                     pendingParsed = null
                     pendingImportContent = null
+                    importMode = BackupImportMode.SMART_MERGE
                     busy = true
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                viewModel.importBackup(toImport)
+                                if (mode == BackupImportMode.SMART_MERGE) {
+                                    val result = viewModel.applySmartMerge(
+                                        toImport.locations.map { it.toEntity() },
+                                    )
+                                    mergeResult = result
+                                } else {
+                                    viewModel.importBackup(toImport)
+                                }
                             }
                         } catch (e: Exception) {
                             viewModel.emitMessage(MessageKey.ERROR_GENERIC)
@@ -649,7 +817,94 @@ fun SettingsScreen(
                     importPreview = null
                     pendingParsed = null
                     pendingImportContent = null
+                    importMode = BackupImportMode.SMART_MERGE
                 }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    // v3.3.13: applied Smart Merge result for a backup import.
+    mergeResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { mergeResult = null },
+            title = { Text(strings.importCompleteTitle) },
+            text = { Text(strings.mergeSummary(result.inserted, result.merged, result.unchanged)) },
+            confirmButton = {
+                TextButton(onClick = { mergeResult = null }) { Text(strings.importDoneOk) }
+            },
+        )
+    }
+
+    // v3.3.13: CSV import preview + result + error dialogs.
+    val csv = csvPreview
+    if (csv != null) {
+        AlertDialog(
+            onDismissRequest = { csvPreview = null },
+            title = { Text(strings.csvPreviewTitle) },
+            text = {
+                Column {
+                    Text(strings.csvRowsFound(csv.dataRows))
+                    if (csv.invalidSkipped > 0) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(strings.csvInvalidSkipped(csv.invalidSkipped))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        strings.mergeSummary(
+                            csv.mergePreview.inserted,
+                            csv.mergePreview.merged,
+                            csv.mergePreview.unchanged,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val toImport = csv.entities
+                    csvPreview = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            val result = viewModel.applySmartMerge(toImport)
+                            csvResult = result
+                        } catch (e: Exception) {
+                            viewModel.emitMessage(MessageKey.ERROR_GENERIC)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text(strings.importConfirm) }
+            },
+            dismissButton = {
+                TextButton(onClick = { csvPreview = null }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    csvResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { csvResult = null },
+            title = { Text(strings.importCompleteTitle) },
+            text = {
+                Text(
+                    strings.mergeSummary(result.inserted, result.merged, result.unchanged),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { csvResult = null }) { Text(strings.importDoneOk) }
+            },
+        )
+    }
+
+    csvError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { csvError = null },
+            title = { Text(strings.importCsv) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { csvError = null }) { Text(strings.cancel) }
             },
         )
     }
@@ -689,4 +944,37 @@ private fun readBackupImportBounded(context: Context, uri: Uri): String {
     return context.contentResolver.openInputStream(uri)?.use { input ->
         BackupImportLimits.readBoundedUtf8(input)
     } ?: throw BackupParseException("Could not read the selected file.")
+}
+
+/** v3.3.13: CSV exceeded the 50 MB cap (the caller shows the localized message). */
+private class CsvOversizeException : Exception("CSV file exceeds the import size cap")
+
+/**
+ * v3.3.13: bounded CSV-import read — the same STB-2 hardening as the backup
+ * import: first rejects an oversized file when the SAF provider honestly
+ * advertises [OpenableColumns.SIZE], then counts streamed bytes through
+ * [BackupImportLimits.readBoundedUtf8] so a lying/absent size still cannot
+ * force a full UTF-16 allocation beyond the 50 MB cap before parsing.
+ */
+private fun readCsvImportBounded(context: Context, uri: Uri): String {
+    val declaredSize = runCatching {
+        context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+            }
+    }.getOrNull()
+    if (!BackupImportLimits.declaredSizeAllowed(declaredSize)) {
+        throw CsvOversizeException()
+    }
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw CsvImporter.CsvParseException("Could not read the selected file.")
+    return input.use {
+        try {
+            BackupImportLimits.readBoundedUtf8(it)
+        } catch (e: BackupParseException) {
+            // The streamed byte counter caught a lying/absent declared size.
+            throw CsvOversizeException()
+        }
+    }
 }

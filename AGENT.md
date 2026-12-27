@@ -35,7 +35,7 @@ versions (minSdk 24 / Android 7.0), slow CPUs, unstable networks.
 
 | Path | Role |
 |---|---|
-| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.12 (`versionCode 27`). All feature work belongs here. |
+| `native-app/` | **The product.** Native Kotlin + Jetpack Compose app, v3.3.13 (`versionCode 28`). All feature work belongs here. |
 | Root web app (`src/`, `android/` Capacitor, `public/`, `shared/`) | **Legacy v2 reference only** (offline-first PWA/WebView, IndexedDB/Dexie, local multi-user auth). Do not revive the WebView UI as the product surface; do not delete it in passing. Its backup format must stay importable by the native app. |
 | `docs/` | Older native-app notes (v3.0 era). Several details are superseded by the root docs — where they conflict, **the root docs and this file win**. |
 | `Testing-APK/` | Local debug test-APK notes (`README-TESTING.md`, `SHA256.txt` tracked; the `.apk` binary itself is git-ignored). |
@@ -86,7 +86,20 @@ WebP gate/pole photos, and one-tap KML export),
   backward-compatible with older backups), rememberSaveable customer-form inputs,
   startup sweep of stale cacheDir/updates APKs off the main thread (keep only the
   cached-manifest artifact), RFC 5870-safe geo: label encoding (percent-encoded
-  parentheses via pure GeoUri), bounded LIMIT SQL slice for the 4-row export preview).
+  parentheses via pure GeoUri), bounded LIMIT SQL slice for the 4-row export preview),
+  28 = v3.3.13 (Google Maps link / coord 1-click add — pure LocationInputParser
+  (pin/param/viewport/DMS/raw-pair priorities, strict coordinate validation) +
+  SSRF-hardened GoogleMapsLinkResolver (HTTPS-only, exact host allowlist, manual
+  ≤5-hop redirect following, coordinates-from-redirect-URL short-circuit, ≤64 KB
+  body cap); PasteLocationSheet bottom sheet + ACTION_SEND text/plain share sheet
+  (singleTop, EXTRA_TEXT consumed once); ManualPlacementPolicy guarantees pasted /
+  CSV-imported coordinates are never GPS-refined; zero-server team sync — pure
+  CustomerMergePolicy (normalised-PPPoE-ID zero-duplicate matching, field-level
+  non-destructive fill, newer-updatedAt conflicts, protected photos + finalized
+  coordinates, single Room transaction) with a Smart Merge default import mode,
+  and a bounded 50 MB bulk CSV (Excel) importer with RFC 4180 parsing + header
+  aliases. All new strings live in ui/strings/ExtraStrings.kt as AppStrings
+  extensions — AppStrings stays at 245 constructor params (JVM ceiling 255)).
 `versionCode` only ever increases. The display name changed from
 Plusnet Map Location to Plusweb Location in v3.2.1; identity-critical
 internals (package id, DB name, repo, asset filename, backup id) did not.
@@ -118,33 +131,49 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   PlusnetApp.kt              Application singletons (Room repo, location, prefs)
   app/MainViewModel.kt       capture state machine + screen state
   core/
-    common/                  Validation, Format, GeoDistance (pure, unit-tested)
+    common/                  Validation, Format, GeoDistance, GeoUri (pure, unit-tested)
     database/                Room entity/DAO/AppDatabase (schema v3)
     data/                    CustomerRepository (all business rules)
+                             + CustomerMergePolicy (pure, v3.3.13 smart merge)
     location/                LocationFix, BestFixSelector, RollingPinpointBuffer
                              + DirectCapturePolicy, MotionClassifier (pure),
                              SensorFusedKalmanFilter (pure, v3.3.11),
                              MotionSensorMonitor (foreground-only sensors),
-                             LocationProvider (foreground hot-lock engine)
+                             LocationProvider (foreground hot-lock engine),
+                             LocationInputParser + ManualPlacementPolicy (pure,
+                             v3.3.13), GoogleMapsLinkResolver (IO-only, v3.3.13)
     permissions/             permission helpers
     preferences/             AppPreferences (language/theme/map camera)
     map/                     Esri/OSM raster config + MapProviderConfig
     address/                 AddressLookup + Nominatim (explicit-tap only, throttled)
     photo/                   CustomerPhotoStore (private WebP conversion)
     export/                  CsvExporter + KmlExporter (pure), PdfExporter (native)
-    backup/                  MiniJson, BackupCrypto, BackupSerializer (pure*)
+    backup/                  MiniJson, BackupCrypto, BackupSerializer (pure*),
+                             CsvImporter (pure, v3.3.13 bulk CSV import)
     update/                  UpdateManifest, UpdatePolicy, UpdateRepository,
                              UpdateChecker, UpdateChangelog, UpdateLog,
                              ApkDownloader, ApkVerifier, PackageInstaller,
                              UpdateViewModel  (see §7)
   feature/                   home/capture/map/customers/reports/settings/about/update
-  ui/                        theme, strings (Bangla-first AppStrings), components, AppRoot
+                             (home includes PasteLocationSheet — v3.3.13 link/coord
+                             1-click add + share-sheet target)
+  ui/                        theme, strings (AppStrings + ExtraStrings.kt extensions),
+                             components, AppRoot
 ```
 
-- **Pure logic** (`core/common`, `BestFixSelector`, `CsvExporter`, `KmlExporter`, `backup/*`,
+- **Pure logic** (`core/common`, `BestFixSelector`, `CsvExporter`, `KmlExporter`, `backup/*`
+  incl. `CsvImporter`, `core/data/CustomerMergePolicy`, `core/location/LocationInputParser`
+  + `ManualPlacementPolicy` + `GoogleMapsLinkPolicy`,
   `core/update` policy/manifest/verifier helpers) has no Android imports and
   stays JVM-unit-testable. Android-only code (`PdfExporter`, installer intent,
-  PackageManager archive inspection) is isolated and thin.
+  `GoogleMapsLinkResolver`'s HTTP half, PackageManager archive inspection) is
+  isolated and thin.
+- **AppStrings JVM guard (permanent):** `AppStrings` carries 245 constructor
+  parameters and the JVM `copy$default` ceiling is 255 — NEVER add a constructor
+  parameter. New user-visible strings go into `ui/strings/ExtraStrings.kt` as
+  `AppStrings` extension properties/functions keyed by `isBangla` (derived from
+  `AppLanguage`), or into computed properties at the end of the class. Both
+  languages must stay in parity.
 - **Repository** owns every business rule (draft-first insert, validation,
   duplicate guard, import merge). Screens call ViewModels; UI never touches
   the DAO. The updater likewise goes ViewModel → checker/repository/verifier;
@@ -203,6 +232,22 @@ native-app/app/src/main/java/com/oneclick/locationfinder/
   touches `manual_pin`/`pin_adjusted` drafts, and stops on Save/close,
   manual pin adjust, pause, or `<= 5.5 m`; finalized coordinates stay
   immutable.
+  **Paste-by-link input path (v3.3.13):** a technician can also add a
+  pinpoint WITHOUT GPS — Home's "Paste Link / Coords" action or the Android
+  share sheet (`ACTION_SEND` text/plain from WhatsApp / Google Maps) opens
+  `PasteLocationSheet`, which parses any pasted text (Maps pin/param/
+  viewport/DMS/raw pair via the pure `LocationInputParser`) or safely
+  resolves a short Maps link (`GoogleMapsLinkResolver`, IO-only, HTTPS-only
+  + host allowlist). **Continue to Save** persists a draft with
+  `gpsSource = pasted_link` / `pasted_coords`, `accuracyMeters = null` and
+  opens the same PPPoE Naming & Review Sheet. `ManualPlacementPolicy`
+  (`manual_pin`, `pin_adjusted`, `pasted_link`, `pasted_coords`,
+  `csv_import`) is the single rule that keeps human-placed coordinates out
+  of GPS refinement and roof-snap nagging everywhere. Team sync imports
+  (Settings) merge through the pure `CustomerMergePolicy` in ONE Room
+  transaction: normalized-PPPoE-ID zero-duplicate matching, field-level
+  non-destructive fill, newer-`updatedAt` conflict resolution, protected
+  local photos and finalized coordinates.
 
 ## Project Structure, File Organization & Code Hygiene Rules (Mandatory for All Future AI Agents)
 
@@ -292,13 +337,20 @@ unless a later, explicitly approved architecture decision replaces it.
 - GPS capture, saving, search, notes, distance badges/Nearest sort, private
   photo processing, PDF/CSV/KML, backup/restore, themes, settings and the
   map-area marker list all work with networking disabled.
-- Network surfaces are limited to degradable map/address/update requests:
+- Network surfaces are limited to degradable map/address/update/link requests:
   (1) Esri raster map tiles with an OpenStreetMap Street fallback and
   OpenFreeMap-hosted font glyphs for cluster counts, (2) explicit-tap
   Nominatim reverse geocode (coordinates only, ≤1 req/s, cached into the
-  record), and (3) the update check/download in §7 (public static files only).
-  A build with a Google Maps key may additionally contact Google for its
-  optional native map engine.
+  record), (3) the update check/download in §7 (public static files only),
+  and (4) v3.3.13 Google Maps short-link resolution — ONLY when the user
+  explicitly pastes/shares a `maps.app.goo.gl` / `goo.gl` link and taps
+  Continue: strict HTTPS-only + exact host allowlist enforced on every hop,
+  manual ≤5-hop redirect following, ≤64 KB body read, generic User-Agent.
+  The only thing ever sent is the user-pasted link itself — never customer
+  names, coordinates, notes or backups. Offline the sheet degrades honestly
+  (resolved-link error + retry; direct coordinate parses keep working with
+  zero network). A build with a Google Maps key may additionally contact
+  Google for its optional native map engine.
 - The update check must never send customer names, coordinates, notes,
   backup files or any personal record anywhere. It is one HTTPS GET of
   `version.json`, and later one HTTPS GET of the release APK, with a generic

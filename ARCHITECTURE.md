@@ -453,12 +453,16 @@ and verifies the raw URL. The manifest host stores no user data.
 
 Works fully offline: GPS capture, Room CRUD/search/sort/filters, Haversine
 distance badges and Nearest sorting, notes, private photo capture/processing,
-PDF/CSV/KML export, backup/restore, themes, settings, marker list, and update
-*decisions* from the cached validated manifest.
+PDF/CSV/KML export, backup/restore, themes, settings, marker list, update
+*decisions* from the cached validated manifest, paste-by-link ADD for direct
+coordinates (raw pairs / full Maps URLs / DMS parse with zero network), and
+both import paths (backup + CSV) for already-downloaded files.
 Needs network (degrades gracefully, never crashes, never fakes data):
 OSM map tiles (notice + list), explicit-tap address lookup (fails quietly,
 record untouched), update check/download (offline gate messaging; local
-records untouched and safe).
+records untouched and safe), and v3.3.13 short-Google-Maps-link resolution
+(offline → honest retryable error in the Paste sheet; direct parses and all
+other features unaffected).
 
 ## Performance design
 
@@ -887,6 +891,96 @@ English default with Bangla toggle and emerald palette preserved.
   Bangla/emoji are UTF-8 encoded with surrogate-pair handling). The Export
   preview uses a new bounded `LIMIT` DAO query (`getInRangeLimited`, same
   chronological order as `getInRange`) instead of loading the full range.
+
+## v3.3.13 — Google Maps link 1-click add, share sheet, zero-server team sync (versionCode 28)
+
+Feature release on the audit-hardened v3.3.12 base. No schema change (Room v3
+untouched, zero migration, zero data loss), no new dependency, finalized
+coordinates immutable, PPPoE-first workflow, English default with Bangla
+toggle, emerald palette, `isMinifyEnabled = false`, `targetSdk = 34` and
+`release-policy.json` at `{ "forceUpdate": false, "minimumSupportedVersionCode": 12 }`
+all preserved. `AppStrings` stays at **245 constructor parameters** (JVM
+`copy$default` ceiling 255): every new string is an `AppStrings` extension in
+`ui/strings/ExtraStrings.kt` keyed by `isBangla`/`AppLanguage`.
+
+- **Smart location input (`core/location/LocationInputParser.kt`, pure,
+  JVM-tested):** `parse(rawText)` extracts a pinpoint from ANY pasteable text
+  in strict priority order — (1) exact Maps pin `!3d<lat>!4d<lng>`,
+  (2) `q=`/`query=`/`ll=`/`destination=`/`center=` params (`%2C`-decoded),
+  (3) `/@lat,lng` viewport, (4) DMS (`23°28'01.3"N 91°09'56.7"E`, N/S+E/W
+  hemispheres), (5) raw decimal pair (comma/semicolon/space; both sides must
+  carry a decimal point so message numbers like "Room 12, Flat 3" never
+  match). Every candidate passes `Validation.isValidCoordinate` (NaN,
+  Infinity, (0,0), out-of-range rejected; an invalid match falls through to
+  the next priority). Short `maps.app.goo.gl` / `goo.gl` links (http or
+  https) return `NeedsResolution(url)` only when no direct coordinate exists
+  — direct text always wins (offline, higher precision).
+- **SSRF-hardened resolver (`core/location/GoogleMapsLinkResolver.kt`):**
+  the pure `GoogleMapsLinkPolicy` allowlist (EXACTLY `maps.app.goo.gl`,
+  `goo.gl`, `google.com`, `www.google.com`, `maps.google.com`,
+  `m.google.com`; HTTPS-only; no userinfo; port -1/443 only; no trailing-dot
+  or lookalike hosts) is enforced on the initial URL AND every redirect
+  `Location` header (resolved against the current URL) BEFORE connecting.
+  The IO-only resolver follows redirects manually
+  (`instanceFollowRedirects = false`, ≤5 hops, 5 s connect/read timeouts);
+  a redirect URL carrying parseable coordinates short-circuits the resolve
+  WITHOUT downloading the body; a final coordinate-less page is read at most
+  64 KB (canonical/meta/embed/pin patterns) before an honest localized
+  failure (`INSECURE_OR_DISALLOWED` / `NETWORK` / `LINK_NOT_FOUND` /
+  `TOO_MANY_REDIRECTS` / `NO_COORDINATES` / `HTTP_ERROR`). Only the
+  user-pasted link is ever sent — no customer data, generic User-Agent.
+- **1-click UI + share sheet (`feature/home/PasteLocationSheet.kt`,
+  `HomeHero.kt`, `HomeScreen.kt`, `MainActivity.kt`, `AndroidManifest.xml`,
+  `ui/AppRoot.kt`):** Home gains a compact "Paste Link / Coords" action
+  below Capture Location; the bottom sheet offers a 1-tap clipboard paste,
+  a live validation preview (green check + coordinate pair for direct
+  parses; debounced 600 ms "Resolving Google Maps link…" spinner + Retry for
+  short links; honest no-coordinate hint for junk) and a **Continue to Save**
+  CTA → `MainViewModel.savePastedLocation` persists a draft
+  (`gpsSource = pasted_link`/`pasted_coords`, `accuracyMeters = null`) and
+  opens the existing PPPoE Naming & Review Sheet (Review/Adjust Pin on Map
+  included). `MainActivity` is now `singleTop` with an `ACTION_SEND` +
+  `text/plain` intent-filter; shared text is consumed (`removeExtra`) in both
+  `onCreate` and `onNewIntent`, handed to `MainViewModel.pendingSharedText`
+  and opened pre-filled + auto-parsed exactly once by AppRoot.
+- **Manual-placement safety (`core/location/ManualPlacementPolicy.kt`, pure,
+  JVM-tested):** one rule for `manual_pin`, `pin_adjusted`, `pasted_link`,
+  `pasted_coords`, `csv_import` — human-placed coordinates are never
+  overwritten by live GPS refinement (`startDraftRefinement`, re-opened
+  drafts), never nagged to roof-snap (`persistDraft`, `openDraftForNaming`,
+  AppRoot highlight), and CSV-imported spreadsheet coordinates stay
+  authoritative until the technician adjusts the pin.
+- **Zero-server team sync — smart merge (`core/data/CustomerMergePolicy.kt`,
+  pure, JVM-tested; `CustomerRepository.kt`, `CustomerLocationDao.kt`,
+  `feature/settings/SettingsScreen.kt`):** identity = normalized PPPoE code
+  (`Validation.normaliseCustomerCode`) with an `id` fallback when no code;
+  matching IDs NEVER create duplicate rows (including two rows inside one
+  import file). Field-level non-destructive fill for name/phone/address/
+  notes/category/floorFlat/boxInfo: blank incoming never overwrites a
+  populated existing value; both-populated conflicts prefer the newer
+  `updatedAt`. Local `photoPath` is always kept; finalized coordinates stay
+  immutable (only a still-draft existing row adopts incoming coordinates +
+  accuracy + source; `isDraft` finalizes when either side is finalized).
+  `planMerge` also regenerates colliding insert ids (ABORT-proof). The plan
+  applies through `@Transaction applyMergePlan` (inserts + `@Update`
+  full-row updates) in ONE Room transaction. Settings' backup preview gained
+  a mode selector — **Smart Merge (Recommended for Team Sync)** default vs
+  legacy Add-only (skip duplicates) — with the live summary
+  `X new · Y merged/updated · Z unchanged`.
+- **Bulk CSV (Excel) import (`core/backup/CsvImporter.kt`, pure, JVM-tested;
+  `feature/settings/SettingsScreen.kt`):** Team Sync card → SAF picker
+  (`.csv`/text types) → the same 50 MB hardening as backups (declared
+  `OpenableColumns.SIZE` + streamed byte cap via `BackupImportLimits`) →
+  RFC 4180 tokenizer (quoted fields, `""` escapes, embedded commas/newlines,
+  CRLF/LF, BOM) → case-insensitive header aliases matching `CsvExporter`
+  output + common ISP sheets (`PPPoE ID`/`Customer Code`/`ID`, `Name`,
+  `Phone`/`Mobile`, `Latitude`/`Lat`, `Longitude`/`Lng`/`Lon`, `Address`,
+  `Floor`/`Flat`, `Box`/`TJ Box`/`Splitter`, `Notes`/`Remarks`, `Category`;
+  longer canonical header wins a field collision) → coordinate validation
+  with honest invalid-row skip counts → `CustomerMergePolicy` in the same
+  single transaction. Rows carry `gpsSource = csv_import`, null accuracy,
+  `createdAt/updatedAt = now` (the spreadsheet is the newer data), and
+  `isDraft` only when both code and name are blank.
 
 ## Known limitations
 

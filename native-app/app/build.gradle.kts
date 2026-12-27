@@ -48,18 +48,17 @@ android {
 
     defaultConfig {
         applicationId = "com.oneclick.locationfinder"
-        // Version 3.3.12 (Plusweb Location): v3.3.11 audit fix release —
-        // strict MiniJson nesting-depth guard (no StackOverflowError on
-        // hostile backups), bounded backup-import size cap (50 MB, declared
-        // SIZE + streamed byte counting before any UTF-16 allocation),
-        // 8-character minimum password for NEW backup encryption (decrypt
-        // stays backward-compatible with older backups), rememberSaveable
-        // customer-form inputs, startup sweep of stale cacheDir/updates APKs
-        // off the main thread, RFC 5870-safe geo: label encoding
-        // (percent-encoded parentheses) and a bounded SQL slice for the
-        // 4-row export preview. No schema change (Room v3 untouched), no new
-        // dependency, finalized coordinates immutable, PPPoE-first workflow,
-        // English default + Bangla toggle, emerald palette,
+        // Version 3.3.13 (Plusweb Location): Google Maps link / coord
+        // 1-click add (pure LocationInputParser + SSRF-hardened
+        // GoogleMapsLinkResolver), Android ACTION_SEND share sheet,
+        // ManualPlacementPolicy (pasted/CSV coordinates are never GPS-
+        // refined), zero-server team sync (pure CustomerMergePolicy smart
+        // merge in one Room transaction + bounded 50 MB bulk CSV import).
+        // All new strings live in ui/strings/ExtraStrings.kt as AppStrings
+        // extensions — AppStrings stays at 245 constructor params (JVM
+        // copy$default ceiling 255). No schema change (Room v3 untouched),
+        // no new dependency, finalized coordinates immutable, PPPoE-first
+        // workflow, English default + Bangla toggle, emerald palette,
         // isMinifyEnabled = false and targetSdk = 34 all preserved.
         // Package id and Room database name are unchanged so the permanent
         // production signer upgrades this build in place without data loss.
@@ -69,15 +68,15 @@ android {
         // 13 = v3.2.9, 14 = v3.2.10, 15 = v3.3.0, 16 = v3.3.1,
         // 17 = v3.3.2, 18 = v3.3.3, 19 = v3.3.4, 20 = v3.3.5,
         // 21 = v3.3.6, 22 = v3.3.7, 23 = v3.3.8, 24 = v3.3.9,
-        // 25 = v3.3.10, 26 = v3.3.11, 27 = v3.3.12.
+        // 25 = v3.3.10, 26 = v3.3.11, 27 = v3.3.12, 28 = v3.3.13.
         // NOTE: v3.1.0+ test APKs are debug-signed; the first production
         // release uses the stable release key, so phones on a debug-signed
         // test build need the one-time backup/uninstall/reinstall/import
         // migration documented in RELEASE_GUIDE.md.
         minSdk = 24
         targetSdk = 34
-        versionCode = 27
-        versionName = "3.3.12"
+        versionCode = 28
+        versionName = "3.3.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", quotedBuildConfig(googleMapsApiKey))

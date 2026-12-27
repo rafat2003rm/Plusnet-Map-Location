@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -124,6 +126,33 @@ interface CustomerLocationDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(entities: List<CustomerLocationEntity>)
+
+    /**
+     * v3.3.13 smart merge: full-row update by primary key with the
+     * policy-decided state (field-level non-destructive merge outcomes).
+     * Coordinates only ever move here for rows [CustomerMergePolicy] proved
+     * are still drafts — finalized rows keep their immutable coordinate
+     * because the merged entity carries the existing values back unchanged.
+     */
+    @Update
+    suspend fun updateAll(entity: CustomerLocationEntity)
+
+    /**
+     * v3.3.13 zero-server team sync: applies one smart-merge plan —
+     * inserts + merged-row updates — inside a SINGLE Room transaction, so a
+     * backup/CSV import can never half-apply and never duplicates an
+     * existing normalized PPPoE ID. Room wraps this default-method body in
+     * `beginTransaction`/`endTransaction` (documented `@Transaction`-with-body
+     * DAO pattern).
+     */
+    @Transaction
+    suspend fun applyMergePlan(
+        toInsert: List<CustomerLocationEntity>,
+        toUpdate: List<CustomerLocationEntity>,
+    ) {
+        if (toInsert.isNotEmpty()) insertAll(toInsert)
+        toUpdate.forEach { updateAll(it) }
+    }
 
     /** Name a draft (or rename any record) without touching coordinates. */
     @Query(

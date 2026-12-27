@@ -362,6 +362,11 @@ data class AppStrings(
         "fused", "fused_gps" -> if (isBangla) "ফিউজড GPS" else "Fused GPS"
         "passive" -> if (isBangla) "ডিভাইস (প্যাসিভ)" else "Device (Passive)"
         "backup" -> if (isBangla) "ব্যাকআপ থেকে ইম্পোর্ট" else "Backup import"
+        // v3.3.13 manually placed sources (labels live in ExtraStrings.kt —
+        // the constructor is at the JVM ceiling, see backupPhotoNote).
+        "pasted_link" -> pastedLinkSourceLabel
+        "pasted_coords" -> pastedCoordsSourceLabel
+        "csv_import" -> csvImportSourceLabel
         else -> if (isBangla) "অজানা" else "Unknown"
     }
 

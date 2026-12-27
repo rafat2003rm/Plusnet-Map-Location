@@ -21,6 +21,7 @@ import com.oneclick.locationfinder.core.location.DraftRefinementPolicy
 import com.oneclick.locationfinder.core.location.LiveCapturePolicy
 import com.oneclick.locationfinder.core.location.LocationFix
 import com.oneclick.locationfinder.core.location.LocationProvider
+import com.oneclick.locationfinder.core.location.ManualPlacementPolicy
 import com.oneclick.locationfinder.core.location.PinpointEstimate
 import com.oneclick.locationfinder.core.location.WifiScanChecker
 import com.oneclick.locationfinder.core.location.WifiScanStatus
@@ -621,7 +622,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val draft = repository.getById(draftId) ?: return@launch
             if (!draft.isDraft) return@launch
             stopDraftRefinementAndClearPill()
-            val needsPinpoint = AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
+            // v3.3.13: a manually placed draft (pasted link/coords, CSV
+            // import, manual pin) is never nagged to roof-snap its own
+            // placement — null-accuracy pasted coords would otherwise read
+            // as INDOOR_DRIFT and light the highlight.
+            val needsPinpoint = !ManualPlacementPolicy.isManualSource(draft.gpsSource) &&
+                AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
             _captureState.value = CaptureUiState.AwaitingName(
                 draftId = draftId,
                 highlightPinAdjust = needsPinpoint,
@@ -683,10 +689,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         startRefinement: Boolean = false,
     ) {
         try {
-            // A manual pin (v3.3.9) is already exactly where the technician
-            // put it — never nag them to roof-snap their own placement.
+            // A manual pin (v3.3.9) / pasted coordinate (v3.3.13) is already
+            // exactly where the technician put it — never nag them to
+            // roof-snap their own placement.
             val showRoofSnapPrompt =
-                fix.source != LiveCapturePolicy.SOURCE_MANUAL_PIN &&
+                !ManualPlacementPolicy.isManualSource(fix.source) &&
                     AccuracyTierPolicy.shouldHighlightRoofSnap(fix.accuracyMeters)
             val draft = repository.createDraft(fix)
             if (showRoofSnapPrompt) roofSnapDrafts += draft.id
@@ -720,8 +727,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startDraftRefinement(draft: CustomerLocationEntity) {
         stopDraftRefinementAndClearPill()
         activeRefinementDraftId = draft.id
-        val pinnedManually = draft.gpsSource.equals("pin_adjusted", ignoreCase = true) ||
-            draft.gpsSource.equals(LiveCapturePolicy.SOURCE_MANUAL_PIN, ignoreCase = true)
+        // v3.3.13: one pure rule for "placed by a human" — manual pin,
+        // pin-adjust, pasted link/coords and CSV-import coordinates are
+        // NEVER silently overwritten by live GPS refinement.
+        val pinnedManually = ManualPlacementPolicy.isManualSource(draft.gpsSource)
         if (pinnedManually) manuallyAdjustedDrafts += draft.id
         draftPinManuallyAdjusted = manuallyAdjustedDrafts.contains(draft.id) || pinnedManually
         val initialAccuracy = draft.accuracyMeters
@@ -1028,6 +1037,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         withContext(NonCancellable) {
             customerPhotoStore.delete(path)
         }
+    }
+
+    // ---- v3.3.13 paste-by-link / share-to-app ----
+
+    /**
+     * Shared text from the Android share sheet (`ACTION_SEND` +
+     * `text/plain`), consumed exactly once by [com.oneclick.locationfinder.ui.AppRoot]
+     * so screen rotation or a re-delivered intent never re-triggers the
+     * Paste sheet. MainActivity clears `EXTRA_TEXT` after reading it.
+     */
+    private val _pendingSharedText = MutableStateFlow<String?>(null)
+    val pendingSharedText: StateFlow<String?> = _pendingSharedText.asStateFlow()
+
+    fun onSharedTextReceived(text: String) {
+        if (text.isNotBlank()) _pendingSharedText.value = text
+    }
+
+    fun consumePendingSharedText(): String? {
+        val text = _pendingSharedText.value ?: return null
+        _pendingSharedText.value = null
+        return text
+    }
+
+    /**
+     * Persists a technician-pasted coordinate (from a Google Maps link or a
+     * raw `lat, lng` pair) as a durable draft: `gpsSource = pasted_link` /
+     * `pasted_coords`, `accuracyMeters = null`, and — via
+     * [ManualPlacementPolicy] — marked manually placed so live GPS
+     * refinement NEVER overwrites it and no roof-snap nag appears for the
+     * technician's own placement. The draft survives sheet dismissal /
+     * crash / restart (draft-first contract); the PPPoE Naming & Review
+     * Sheet opens through the normal [CaptureUiState.AwaitingName] state.
+     */
+    fun savePastedLocation(latitude: Double, longitude: Double, fromLink: Boolean) {
+        viewModelScope.launch {
+            try {
+                Validation.requireValidCoordinate(latitude, longitude)
+                val fix = LocationFix(
+                    latitude = latitude,
+                    longitude = longitude,
+                    accuracyMeters = null,
+                    source = if (fromLink) {
+                        ManualPlacementPolicy.SOURCE_PASTED_LINK
+                    } else {
+                        ManualPlacementPolicy.SOURCE_PASTED_COORDS
+                    },
+                    fixTimeMillis = System.currentTimeMillis(),
+                    elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
+                )
+                val draft = repository.createDraft(fix)
+                _captureState.value = CaptureUiState.AwaitingName(draftId = draft.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _captureState.value = CaptureUiState.Failed(CaptureFailure.UNKNOWN)
+            }
+        }
+    }
+
+    // ---- v3.3.13 zero-server team sync: smart merge ----
+
+    /** Preview/applied counts of one smart-merge import. */
+    data class MergePreview(val inserted: Int, val merged: Int, val unchanged: Int)
+
+    /** Read-only preview (`X new · Y merged/updated · Z unchanged`); no writes. */
+    suspend fun previewSmartMerge(
+        incoming: List<CustomerLocationEntity>,
+    ): MergePreview = withContext(Dispatchers.IO) {
+        val plan = repository.previewSmartMerge(incoming)
+        MergePreview(plan.inserted, plan.merged, plan.unchanged)
+    }
+
+    /** Applies the smart merge in ONE Room transaction; returns actual counts. */
+    suspend fun applySmartMerge(
+        incoming: List<CustomerLocationEntity>,
+    ): MergePreview = withContext(Dispatchers.IO) {
+        val result = repository.smartMerge(incoming)
+        MergePreview(result.inserted, result.merged, result.unchanged)
     }
 
     // ---- Optional address lookup (never blocks GPS saving) ----

@@ -83,6 +83,20 @@ or billing, no GPU/OpenGL heat, with a persistent on-device tile cache.
 - **Backup & restore** — plain or password-encrypted (PBKDF2/AES-GCM)
   backup files with validated preview and non-destructive merge import,
   including legacy v2 web-app backups.
+- **Add by Google Maps link or coordinates (v3.3.13)** — paste any Google
+  Maps link (`maps.app.goo.gl`, `goo.gl`, full `google.com/maps` URLs), a raw
+  `23.4670, 91.1657` pair, or a whole WhatsApp message into **Paste Link /
+  Coords** and get an instant validated preview; short links resolve safely
+  (HTTPS-only, Google-host allowlist) and **Continue to Save** drops the
+  pinpoint straight into the PPPoE sheet. **Share a location from WhatsApp or
+  Google Maps** to open the same sheet pre-filled. Manually placed points are
+  never moved by GPS refinement.
+- **Zero-server team sync (v3.3.13)** — import a teammate's backup or an ISP
+  `.csv` spreadsheet (Settings → Team Sync). The pure **Smart Merge** matches
+  on the normalized PPPoE ID (so `PNCM059` and `pncm-059` are one customer,
+  never duplicated), fills only blank fields, prefers newer records on
+  conflicts, and protects local photos + finalized coordinates — all in one
+  transaction, entirely on-device.
 - **Automatic updates** — the app checks `version.json` on GitHub and, for
   mandatory releases, blocks normal use until the verified signed update
   is installed through Android's official installer (see below). A

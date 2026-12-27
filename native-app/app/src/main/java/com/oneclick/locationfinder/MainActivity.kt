@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oneclick.locationfinder.app.MainViewModel
 import com.oneclick.locationfinder.core.update.UpdateNotificationManager
 import com.oneclick.locationfinder.core.update.UpdateNotificationPolicy
@@ -31,8 +30,13 @@ import kotlinx.coroutines.withContext
 /**
  * Single-activity native Compose app. Edge-to-edge with proper status-bar
  * and navigation-bar insets handled by the material scaffold.
+ *
+ * v3.3.13: also the receiver of `ACTION_SEND` text/plain shares (WhatsApp /
+ * Google Maps "Share location") — the shared text is consumed exactly once
+ * and handed to [MainViewModel] so AppRoot opens the Paste sheet pre-filled.
  */
 class MainActivity : ComponentActivity() {
+    private val mainViewModel: MainViewModel by viewModels()
     private val updateViewModel: UpdateViewModel by viewModels()
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -43,8 +47,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestNotificationPermissionOnce()
         handleUpdateIntent(intent)
+        handleShareIntent(intent)
         setContent {
-            val viewModel: MainViewModel = viewModel()
+            val viewModel: MainViewModel = mainViewModel
             val themeMode by viewModel.themeMode.collectAsState()
             PlusnetTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -58,6 +63,23 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleUpdateIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    /**
+     * v3.3.13 share-to-app: `ACTION_SEND` + `text/plain` (manifest
+     * intent-filter). The text is read, then `EXTRA_TEXT` is REMOVED from
+     * the (singleTop, `setIntent`-ed) intent so neither rotation nor a
+     * re-delivery ever re-triggers the Paste sheet. Blank/non-text shares
+     * are ignored without consuming anything unexpected.
+     */
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        if (intent.type != MIME_TEXT_PLAIN) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (text.isNullOrBlank()) return
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        mainViewModel.onSharedTextReceived(text)
     }
 
     private fun requestNotificationPermissionOnce() {
@@ -104,5 +126,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(UpdateNotificationManager.EXTRA_OPEN_UPDATE)
             updateViewModel.checkManually()
         }
+    }
+
+    private companion object {
+        /** The only share MIME type this app accepts (manifest intent-filter). */
+        const val MIME_TEXT_PLAIN = "text/plain"
     }
 }

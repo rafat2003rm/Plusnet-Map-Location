@@ -105,8 +105,29 @@ like a crown jewel (RELEASE_GUIDE.md).
   Google Maps requests only in a build explicitly configured with a Google
   Maps key); Nominatim reverse-geocode requests (coordinates only, ≤1 req/s)
   when you explicitly tap "Find address"; the public manifest/APK GETs
-  described above. Fused location uses the device's installed Google Play
-  Services provider and does not upload customer records through this app.
+  described above; and — v3.3.13 — a single HTTPS GET of the Google Maps
+  short link YOU explicitly paste or share (see below). Fused location uses
+  the device's installed Google Play Services provider and does not upload
+  customer records through this app.
+- **Google Maps link resolution (v3.3.13) sends only the pasted link:** when
+  you paste/share a `maps.app.goo.gl` or `goo.gl` link and tap Continue, the
+  app resolves it to coordinates over HTTPS with a strict host allowlist
+  (exactly `maps.app.goo.gl`, `goo.gl`, `google.com`, `www.google.com`,
+  `maps.google.com`, `m.google.com`), enforced on the initial URL and every
+  redirect hop before connecting (SSRF hardening: no other host, scheme,
+  userinfo, port, lookalike or trailing-dot domain is ever contacted). Max
+  5 hops, 5 s timeouts, a generic User-Agent, and at most a 64 KB body read.
+  No customer name, coordinate, note, backup or device identifier is ever
+  transmitted — the only payload is the link text you chose to share, and
+  only Google's own servers receive it. Direct coordinate parses (raw
+  `lat, lng`, full Maps URLs, DMS) and every other feature work with the
+  network completely disabled.
+- **Team-sync imports (v3.3.13) stay on-device:** backup and CSV imports are
+  read locally through the system file picker (SAF, 50 MB capped) and merged
+  into the local Room database by `CustomerMergePolicy` — importing a
+  teammate's spreadsheet never uploads anything and never sends your records
+  anywhere; sharing data between phones remains a manual, user-initiated
+  file transfer (the phone is still the server).
 - **Core features never require those requests:** GPS capture (device
   hardware), saving/searching, distance sorting, photo processing,
   PDF/CSV/KML and backup/restore are fully local.

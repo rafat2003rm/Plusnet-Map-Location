@@ -125,6 +125,9 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         mutableStateOf<com.oneclick.locationfinder.core.database.CustomerLocationEntity?>(null)
     }
     var pinAdjustLayer by remember { mutableStateOf<MapLayerMode?>(null) }
+    // v3.3.13 paste-by-link sheet (Home action + Android share sheet).
+    var showPasteSheet by remember { mutableStateOf(false) }
+    var pasteSheetSeed by remember { mutableStateOf("") }
     val strings = stringsFor(language)
     val locale = Intents.localeFor(language.code)
     val stringsState by rememberUpdatedState(strings)
@@ -211,6 +214,19 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
     LaunchedEffect(Unit) {
         viewModel.messages.collect { key ->
             snackbarHostState.showSnackbar(stringsState.message(key))
+        }
+    }
+
+    // v3.3.13: shared text (ACTION_SEND text/plain from WhatsApp / Google
+    // Maps) opens the Paste sheet pre-filled + auto-parsed, consumed exactly
+    // once so rotation never re-triggers it.
+    LaunchedEffect(Unit) {
+        viewModel.pendingSharedText.collect { text ->
+            if (!text.isNullOrBlank()) {
+                viewModel.consumePendingSharedText()
+                pasteSheetSeed = text
+                showPasteSheet = true
+            }
         }
     }
 
@@ -334,6 +350,10 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                     captureState = captureState,
                     contentPadding = padding,
                     onShowOnMap = showOnMap,
+                    onAddByLink = {
+                        pasteSheetSeed = ""
+                        showPasteSheet = true
+                    },
                 )
             }
             composable(Routes.MAP) {
@@ -464,9 +484,13 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
                 )
             } else if (draft != null) {
                 val accuracyTier = draft.accuracyMeters?.let { AccuracyTierPolicy.tier(it) }
-                val needsRoofSnap = draft.gpsSource != "pin_adjusted" &&
-                    draft.gpsSource != "manual_pin" &&
-                    AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
+                // v3.3.13: one pure rule — manually placed drafts (pasted
+                // link/coords, CSV import, manual pin/pin-adjust) are never
+                // nagged to roof-snap their own placement.
+                val needsRoofSnap =
+                    !com.oneclick.locationfinder.core.location.ManualPlacementPolicy
+                        .isManualSource(draft.gpsSource) &&
+                        AccuracyTierPolicy.shouldHighlightRoofSnap(draft.accuracyMeters)
                 CaptureNameSheet(
                     draft = draft,
                     strings = strings,
@@ -586,6 +610,22 @@ fun AppRoot(viewModel: MainViewModel, updateViewModel: UpdateViewModel) {
         }
 
         CaptureUiState.Idle -> Unit
+    }
+
+    // ---- v3.3.13 paste-by-link sheet (Home action + share sheet) ----
+    if (showPasteSheet) {
+        com.oneclick.locationfinder.feature.home.PasteLocationSheet(
+            strings = strings,
+            initialText = pasteSheetSeed,
+            onDismiss = { showPasteSheet = false },
+            onContinue = { latitude, longitude, fromLink ->
+                showPasteSheet = false
+                // Persist the manually placed draft, then the existing
+                // CaptureUiState.AwaitingName overlay opens the PPPoE Naming
+                // & Review Sheet (with Review/Adjust Pin on Map) above it.
+                viewModel.savePastedLocation(latitude, longitude, fromLink)
+            },
+        )
     }
 }
 

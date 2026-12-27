@@ -48,6 +48,12 @@ cd native-app
 | `UpdateCacheSweepTest` (v3.3.12 STB-5) | Missing `cacheDir/updates` is a no-op; an empty keep-set sweeps every stale APK/`.part` file; the named current-release artifact survives while older APKs and stranded `.part` files are deleted; already-removed files are tolerated. |
 | `GeoUriTest` (v3.3.12 SEC-3) | Parentheses and other reserved/sub-delims are percent-encoded, RFC 3986 unreserved characters stay literal, Bangla labels UTF-8-encode byte-exact, astral-plane emoji encode as one surrogate-pair-aware sequence, and `viewUri` keeps exactly the two label delimiters literal. |
 | `CustomerRepositoryTest` preview slice (v3.3.12 STB-6) | `getInRangeLimited` returns the first N rows chronologically (out-of-range rows excluded), matches the full `getInRange` order when the limit exceeds the range, and a zero limit returns nothing. |
+| `LocationInputParserTest` (v3.3.13) | All five priorities in order (pin `!3d/!4d` beats the viewport in the same URL; `q=`/`query=`/`ll=`/`destination=`/`center=` with plain and `%2C`-encoded commas and trailing place ids; `/@lat,lng`; full DMS incl. decimal degrees and S/W hemispheres; raw comma/semicolon/space pairs); coordinates inside Bangla WhatsApp messages extract; direct text beats a short link in the same message; `maps.app.goo.gl`/`goo.gl` detection (incl. embedded links and http variants); (0,0)/out-of-range/NaN rejected with fall-through; integer-only pairs ("Room 12, Flat 3") never match; blank/junk → `NotFound`. |
+| `GoogleMapsLinkResolverHostTest` (v3.3.13) | HTTPS-only + exact host allowlist: all six allowed hosts pass (case-normalised); `http://` rejected; lookalikes (`maps.app.goo.gl.evil.com`, `goo.gl.evil.tld`), `www.goo.gl`, loopback/private/metadata hosts rejected; userinfo tricks and non-443 ports rejected; trailing-dot/malformed/empty/`javascript:`/scheme-relative inputs rejected; 5-hop / 5 s / 64 KB safety budgets pinned. |
+| `ManualPlacementPolicyTest` (v3.3.13) | `manual_pin`, `pin_adjusted`, `pasted_link`, `pasted_coords`, `csv_import` are manual (trim + case-insensitive); GPS/backup sources and null/blank are not; the persisted source strings are pinned so a rename cannot silently re-enable GPS refinement over human-placed drafts. |
+| `CustomerMergePolicyTest` (v3.3.13) | `PNCM059` vs `pncm-059` vs `pncm 059` merge into the existing row (zero duplicates, existing display text kept); all-blank incoming is an honest no-op; blank incoming never wipes populated name/phone/box/floor/address/notes; blank existing fields fill; newer `updatedAt` wins conflicts, older incoming never overrides; identical re-import = unchanged; local `photoPath` preserved; finalized coordinates immutable while drafts adopt incoming coordinates and finalize; different codes never merge; id-collision inserts get a fresh id; same-file duplicate codes merge into one insert. |
+| `CsvImporterTest` (v3.3.13) | Our own `CsvExporter` output round-trips; ISP aliases (`PPPoE ID`/`Name`/`Mobile`/`Lat`/`Lon`/`TJ Box`/`Remarks`/`Cat`) map case-insensitively; a bare `ID` row-number column loses to `Customer Code`; RFC 4180 embedded commas/quotes/CRLF-newlines honoured; BOM + bare LF handled; invalid rows (missing/non-numeric/out-of-range/(0,0)) skipped with honest counts while empty lines are not data; identity-less rows become drafts; missing lat/lng columns and empty files fail cleanly; length caps enforced; merge integration — re-importing an updated spreadsheet never duplicates (`pncm-059` merges into `PNCM059`, blank name never wipes, newer phone wins, photo + finalized coords safe); formula-looking cells stored verbatim and re-neutralised on export. |
+| `CustomerRepositoryTest` smart merge (v3.3.13) | `previewSmartMerge`/`smartMerge` through the fake DAO: separator-variant PPPoE IDs merge without duplicates (original row id kept, blank name never wipes, newer phone wins, blank box fills, local photo + finalized coordinates safe), unmatched rows insert, identical rows stay untouched (unchanged count), and (0,0) coordinates are rejected at the repository boundary. |
 | `CustomerRepositoryTest` live refinement (v3.3.8) | `refineDraftCoordinates` updates latitude, longitude, accuracy and updatedAt for an unnamed draft; after `completeDraft` a late better fix returns false and leaves finalized coordinates/accuracy unchanged. |
 | `PrecisionFixAveragerTest` (v3.2.10, extended v3.3.3/v3.3.5/v3.3.8) | Plus the existing v3.2.8 convergence cases and the Tier-1 fast-lock cases: 2–3 fixes with `<= 10.0 m` accuracy and pairwise spread `<= 6.0 m` fast-lock (returns a fix, 10 m/9.5 m boundary accepted), spread `> 6 m` or accuracy `> 10 m` returns null, `< 2` samples and network-only fixes return null. v3.3.5 adds the indoor-fused matrix: a fused fix (`accuracy = 8.5f`, `usedInFix = 0`, 42 visible) is accepted and fast-locks cleanly; a raw `gps` fix stays `RejectedSatellites` at `usedInFix = 3`; fused fixes are eligible to 12 m while a GPS fix at 11.5 m is `RejectedAccuracy`; a falling satellite count never clears a fused burst; `canFinalizePartial` allows a fused burst at the hard cap with the satellite gate never passed; `isFusedFix`/`isPlatformGpsFix` classify the two sources. v3.3.8 pins the capture spinner timeout at 12 000 ms. |
 | `WifiScanStatusRuleTest` (v3.3.5) | Pure rule: Wi-Fi OFF is the only state that raises the tip, Wi-Fi enabled never reports throttling, a missing WifiManager stays UNKNOWN. |
@@ -265,6 +271,37 @@ proof — reports must say which ran.
     - Open a customer whose label contains parentheses (e.g. "Rahim
       (shop)") in any maps app via Show-on-map/Directions: the place must
       open correctly (no mis-parsed label).
+
+23. **v3.3.13 paste-by-link, share sheet & team sync:**
+    - Home → "Paste Link / Coords": paste `23.467039, 91.165739` → green
+      check + the pair appears instantly; **Continue to Save** → the PPPoE
+      sheet opens; after saving, the record's source shows "Pasted
+      coordinates" and its coordinate is NEVER moved by GPS refinement
+      (re-open the draft — no "Refining GPS…" pill, no roof-snap nag).
+    - Paste a whole WhatsApp message containing a coordinate → the same
+      preview; paste junk ("hello") → the honest "no valid coordinate" hint
+      and Continue stays disabled.
+    - Paste `https://maps.app.goo.gl/…` (online) → "Resolving Google Maps
+      link…" spinner → resolved coordinate preview → Continue saves with
+      source "Google Maps link". Offline → a retryable error (no crash);
+      Retry works after reconnecting. Paste an `http://` or non-Google link
+      → the honest "only secure https:// Google Maps links" error.
+    - From WhatsApp/Google Maps: "Share" a location text → chooser lists
+      Plusweb Location → the sheet opens pre-filled and auto-parsed; rotate
+      the phone → the sheet must NOT re-open/re-trigger; Back keeps the
+      saved draft.
+    - Settings → Import backup: the preview shows the **Smart Merge**
+      segment selected by default with `X new · Y merged/updated · Z
+      unchanged`; switch to Add-only → the legacy counts appear; importing
+      the same backup twice must not duplicate any PPPoE ID and must not
+      wipe populated fields or local photos.
+    - Settings → Team Sync → "Import CSV (Excel)": pick an ISP `.csv`
+      (mixed valid/invalid rows) → preview shows row count, invalid-row skip
+      count and the merge summary; after confirm, re-importing the same file
+      changes nothing (zero duplicates). A >50 MB file → the localized
+      "too large" dialog; a non-CSV file → a clean parse error.
+    - A CSV-imported draft keeps its spreadsheet coordinate (source "CSV
+      import") — GPS refinement must never move it.
 
 ## Legacy web app (reference only; run when `src/` is touched)
 

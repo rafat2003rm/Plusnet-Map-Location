@@ -91,6 +91,15 @@ private class FakeDao : CustomerLocationDao {
         entities.forEach { rows += it }
     }
 
+    // v3.3.13 smart merge: full-row update by primary key (the interface's
+    // default applyMergePlan composes insertAll + updateAll, so the fake
+    // exercises the exact same write path as Room).
+    override suspend fun updateAll(entity: CustomerLocationEntity) {
+        val i = rows.indexOfFirst { it.id == entity.id }
+        check(i >= 0) { "updateAll on a missing row: ${entity.id}" }
+        rows[i] = entity
+    }
+
     override suspend fun completeDraft(
         id: String,
         name: String,
@@ -694,6 +703,85 @@ class CustomerRepositoryTest {
             repo.getInRangeLimited(0L, 5_000L, limit = 99).map { it.id },
         )
         assertEquals(emptyList<CustomerLocationEntity>(), repo.getInRangeLimited(0L, 5_000L, limit = 0))
+    }
+
+    // ---- v3.3.13 zero-server team sync: repository smart merge ----
+
+    @Test
+    fun `smart merge never duplicates a normalized PPPoE id and fills non-destructively (v3_3_13)`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        dao.rows += entity("row-a", "Rahim", 23.810332, 90.412518, customerCode = "PNCM059")
+            .copy(
+                phone = "01711",
+                boxInfo = "",
+                photoPath = "/data/local/gate.webp",
+                updatedAt = 1_000L,
+            )
+
+        // Same customer, different separator form, newer data, blank name.
+        val incoming = entity("row-b", "", 23.810332, 90.412518, customerCode = "pncm-059")
+            .copy(
+                phone = "01899-777",
+                boxInfo = "BOX-9",
+                updatedAt = 9_000L,
+                photoPath = "/foreign/should/be/ignored.webp",
+            )
+
+        val preview = repo.previewSmartMerge(listOf(incoming))
+        assertEquals(0, preview.inserted)
+        assertEquals(1, preview.merged)
+        assertEquals(0, preview.unchanged)
+
+        val result = repo.smartMerge(listOf(incoming))
+        assertEquals(0, result.inserted)
+        assertEquals(1, result.merged)
+        assertEquals(0, result.unchanged)
+
+        // ZERO duplicates: still exactly one row, the original one.
+        assertEquals(1, dao.rows.size)
+        val merged = dao.rows.single()
+        assertEquals("row-a", merged.id)
+        assertEquals("Rahim", merged.name)              // blank never wipes
+        assertEquals("01899-777", merged.phone)         // newer record wins
+        assertEquals("BOX-9", merged.boxInfo)           // blank existing filled
+        assertEquals("/data/local/gate.webp", merged.photoPath) // local photo safe
+        assertEquals(23.810332, merged.latitude, 0.0)   // finalized coords immutable
+        assertEquals(90.412518, merged.longitude, 0.0)
+        assertEquals(9_000L, merged.updatedAt)
+    }
+
+    @Test
+    fun `smart merge inserts unmatched rows and leaves identical rows untouched (v3_3_13)`() = runBlocking {
+        val dao = FakeDao()
+        val repo = CustomerRepository(dao)
+        val existing = entity("row-a", "Rahim", 23.810332, 90.412518, customerCode = "PNCM059")
+            .copy(updatedAt = 1_000L)
+        dao.rows += existing
+
+        val identical = existing.copy(id = "row-b")
+        val fresh = entity("row-c", "Karim", 24.0, 91.0, customerCode = "PNCM077")
+
+        val result = repo.smartMerge(listOf(identical, fresh))
+
+        assertEquals(1, result.inserted)
+        assertEquals(0, result.merged)
+        assertEquals(1, result.unchanged)
+        assertEquals(2, dao.rows.size)
+        assertEquals("Rahim", dao.rows.first { it.id == "row-a" }.name)
+        assertEquals("Karim", dao.rows.first { it.id == "row-c" }.name)
+    }
+
+    @Test
+    fun `smart merge rejects invalid coordinates at the repository boundary (v3_3_13)`() = runBlocking {
+        val repo = CustomerRepository(FakeDao())
+        val bad = entity("row-x", "Bad", 0.0, 0.0, customerCode = "PNCM999")
+        try {
+            repo.smartMerge(listOf(bad))
+            fail("(0,0) must be rejected by smart merge")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
     }
 
     private fun assertNotEquals(expected: Any?, actual: Any?) {

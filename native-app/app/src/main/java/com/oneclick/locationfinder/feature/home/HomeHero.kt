@@ -14,12 +14,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.oneclick.locationfinder.ui.components.AppCard
 import com.oneclick.locationfinder.ui.components.StatCard
 import com.oneclick.locationfinder.ui.strings.AppStrings
+import com.oneclick.locationfinder.ui.strings.pasteLinkAction
 
 /**
  * Compact Home capture hero + 3 KPI counters (v3.2.3 redesign, v3.3.10
@@ -57,6 +60,7 @@ internal fun HomeCaptureHero(
     todayCount: Int,
     pendingCount: Int,
     onCaptureClick: () -> Unit,
+    onAddByLinkClick: () -> Unit,
 ) {
     val gpsReady = hasPermission && locationOn && !isLocating
     val gpsWarning = !isLocating && (!hasPermission || !locationOn)
@@ -176,6 +180,31 @@ internal fun HomeCaptureHero(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // v3.3.13: compact secondary action right below Capture — add a
+        // pinpoint from a Google Maps link / raw coords / shared text.
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onAddByLinkClick,
+            enabled = !isLocating,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.LocationOn,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = strings.pasteLinkAction,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

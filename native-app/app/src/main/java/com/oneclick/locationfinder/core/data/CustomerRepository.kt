@@ -14,6 +14,19 @@ data class ImportResult(
 )
 
 /**
+ * v3.3.13: actual applied counts of one zero-server smart-merge import
+ * (backup "Smart Merge" mode or bulk CSV). `inserted` rows are brand-new
+ * customers, `merged` existing rows received a non-destructive field fill or
+ * a newer-record conflict resolution, `unchanged` rows already matched
+ * exactly. Nothing existing is ever overwritten destructively.
+ */
+data class SmartMergeResult(
+    val inserted: Int,
+    val merged: Int,
+    val unchanged: Int,
+)
+
+/**
  * Business layer over [CustomerLocationDao]. All persistence rules live here:
  *
  * - **Draft-first capture:** [createDraft] writes the GPS fix to Room
@@ -328,18 +341,7 @@ class CustomerRepository(
         // Validate everything up front so a bad file cannot half-import.
         // Phone is sanitized (never throws): odd characters from foreign
         // backups are dropped instead of failing the whole import.
-        val sanitized = incoming.map { record ->
-            record.copy(
-                phone = Validation.sanitizePhone(record.phone),
-                customerCode = record.customerCode.trim()
-                    .take(Validation.MAX_CUSTOMER_CODE_LENGTH),
-                floorFlat = record.floorFlat.trim()
-                    .take(Validation.MAX_FLOOR_FLAT_LENGTH),
-                boxInfo = record.boxInfo.trim()
-                    .take(Validation.MAX_BOX_INFO_LENGTH),
-                photoPath = "",
-            )
-        }
+        val sanitized = sanitizeForImport(incoming)
         sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
 
         val existing = dao.getAllOnce()
@@ -374,5 +376,69 @@ class CustomerRepository(
         }
         if (toInsert.isNotEmpty()) dao.insertAll(toInsert)
         return ImportResult(imported = imported, skippedDuplicates = skipped)
+    }
+
+    // ---- v3.3.13 zero-server team sync: non-destructive smart merge ----
+
+    /**
+     * Tolerant import sanitization shared by the legacy duplicate-skipping
+     * import and the v3.3.13 smart merge: phone is sanitized (never throws —
+     * odd characters from foreign spreadsheets/backups are dropped instead
+     * of failing the whole import), identity/box fields are trimmed and
+     * length-capped, and `photoPath` is always cleared (imports never carry
+     * local photos).
+     */
+    private fun sanitizeForImport(incoming: List<CustomerLocationEntity>): List<CustomerLocationEntity> =
+        incoming.map { record ->
+            record.copy(
+                phone = Validation.sanitizePhone(record.phone),
+                customerCode = record.customerCode.trim()
+                    .take(Validation.MAX_CUSTOMER_CODE_LENGTH),
+                floorFlat = record.floorFlat.trim()
+                    .take(Validation.MAX_FLOOR_FLAT_LENGTH),
+                boxInfo = record.boxInfo.trim()
+                    .take(Validation.MAX_BOX_INFO_LENGTH),
+                photoPath = "",
+            )
+        }
+
+    /**
+     * v3.3.13: read-only smart-merge preview — the exact plan
+     * [smartMerge] would apply, for the Settings import preview summary
+     * (`X new · Y merged/updated · Z unchanged`). No writes.
+     */
+    suspend fun previewSmartMerge(
+        incoming: List<CustomerLocationEntity>,
+    ): CustomerMergePolicy.MergePlan =
+        CustomerMergePolicy.planMerge(dao.getAllOnce(), validateImportCoordinates(sanitizeForImport(incoming)))
+
+    /**
+     * v3.3.13: applies the non-destructive smart merge (backup Smart Merge
+     * mode + bulk CSV import) in a SINGLE Room transaction
+     * ([CustomerLocationDao.applyMergePlan]), so a team-sync import can
+     * never half-apply and a matching normalized PPPoE ID can never create
+     * a duplicate row. Everything is validated up front — a bad file cannot
+     * half-import.
+     */
+    suspend fun smartMerge(
+        incoming: List<CustomerLocationEntity>,
+    ): SmartMergeResult {
+        val plan = CustomerMergePolicy.planMerge(
+            dao.getAllOnce(),
+            validateImportCoordinates(sanitizeForImport(incoming)),
+        )
+        dao.applyMergePlan(plan.toInsert, plan.toUpdate)
+        return SmartMergeResult(
+            inserted = plan.inserted,
+            merged = plan.merged,
+            unchanged = plan.unchanged,
+        )
+    }
+
+    private fun validateImportCoordinates(
+        sanitized: List<CustomerLocationEntity>,
+    ): List<CustomerLocationEntity> {
+        sanitized.forEach { Validation.requireValidCoordinate(it.latitude, it.longitude) }
+        return sanitized
     }
 }

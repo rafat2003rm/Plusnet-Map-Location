@@ -76,6 +76,7 @@ fun HomeScreen(
     captureState: CaptureUiState,
     contentPadding: PaddingValues,
     onShowOnMap: (CustomerLocationEntity) -> Unit = {},
+    onAddByLink: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -180,6 +181,7 @@ fun HomeScreen(
                 todayCount = todayCount,
                 pendingCount = drafts.size,
                 onCaptureClick = ::onCaptureTapped,
+                onAddByLinkClick = onAddByLink,
             )
             Spacer(Modifier.height(16.dp))
         }
